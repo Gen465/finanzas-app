@@ -198,15 +198,50 @@ status:'confirmed'}`. Do **not** send `from_account`, `month_year` or `currency`
      - **Display:** expected entries appear in Activity as muted rows with Confirm (edit date/amount, then `status:'confirmed'`) and Skip (delete). They never count in totals until confirmed. Bank matching comes in P2.
 7. Out of scope for this session: offline queue, Inbox, reconciliation, mortgage split.
 8. Testing: synthetic fixtures only (stub Supabase REST in Playwright). Every existing tab must keep working.
-   Done: `OUT=<dir> node tests/ui-smoke.js [step1 step2 step3 tabs reduced]` serves a test copy of
-   `index.html` (SRI attribute removed, supabase-js / Chart.js / MSAL replaced by `tests/stubs/`) and answers
-   REST calls from `tests/fake-rest.js` (synthetic data, mirrors the `tx_sync` trigger, flags any write that
-   sends `from_account` / `month_year` / `currency`). Extend it for item 6.
+   Done: `OUT=<dir> node tests/ui-smoke.js [step1 step2 step3 recurringUI generation expectedUI neverCounted
+   importDedup tabs reduced]` serves a test copy of `index.html` (SRI attribute removed, supabase-js / Chart.js /
+   MSAL replaced by `tests/stubs/`) and answers REST calls from `tests/fake-rest.js` (synthetic data, mirrors the
+   `tx_sync` trigger and the `recurring_rules` CHECKs, enforces the unique `(recurring_id, recurring_due)` pair,
+   atomic batch inserts, flags any write that sends `from_account` / `month_year` / `currency`). `newPage` takes
+   `{ now, seed }` for a fixed clock and extra synthetic rows. `node tests/recurring-dates.test.js` runs the pure
+   date logic (45 cases) straight from the block marked `<recurring-pure>` in `index.html`.
 
-Status of the items above (2026-11-30): 1–5 built and tested; 6 not started (Sonnet high, fresh session).
-UI notes for item 6: the Add tab's sheet (`openEntrySheet` / `openTransferSheet`, `saveSheet`, `presentSheet`)
-and `dbDelete` / `afterMoneyWrite` / `showUndo` are reusable; the account editor only edits existing accounts
-(creating one needs a currency, which the UI does not set).
+Status of the items above (2026-11-30): 1–6 built and tested with the synthetic suite. The owner's phone check is not recorded for any of them yet.
+UI notes: the Add tab's sheet (`openEntrySheet` / `openTransferSheet` / `openConfirmSheet`, `saveSheet`,
+`presentSheet`) and `dbDelete` / `afterMoneyWrite` / `showUndo(text, id, revert)` are reusable; the account editor
+only edits existing accounts (creating one needs a currency, which the UI does not set).
+
+**Item 6 as built** (decisions an incoming session should not re-derive):
+- **Where:** Settings → Recurring (`renderRecurring`, rule form `recForm`); generation `generateExpected()` runs on
+  app start (after accounts load) and after a rule is saved or resumed, serialised so runs never overlap; Activity
+  shows an Expected card above the confirmed list.
+- **Date rules** (`recurringOccurrences`, pure): weekly = every N weeks on the start date's weekday; monthly /
+  yearly = every N months / years from the start month on `day_of_month` (empty = the start date's day), days
+  29–31 clamp to the month end without drifting (31 → 28 Feb → 31 Mar; 29 Feb → 28 Feb → 29 Feb 2028).
+  Start and end dates are inclusive; an occurrence before `start_date` is never produced.
+- **Generation** (`recurringPlan`): occurrences after `generated_until` (or from `start_date` if never generated)
+  up to today + 35 days, minus the `(recurring_id, recurring_due)` pairs already present, inserted as one atomic
+  batch per rule (retried once on a unique-pair conflict, i.e. another device raced), then `generated_until` moves
+  forward. **`generated_until` is what makes Skip stick** (Skip deletes the row; the pair is gone, the date is
+  still covered). A rule that has never generated back-fills from its start date; the form warns and refuses
+  more than 120 past entries.
+- **Generates nothing:** paused rules, rules whose `end_date` is before today (even if an occurrence before the
+  end was never generated, e.g. the app was closed for weeks: extend the end date to catch up), and rules on an
+  archived account (tagged in the list). Resuming sets `generated_until` to yesterday: the paused period is not
+  back-filled. Pausing leaves already generated expected entries in place (Skip them).
+- **Editing a rule** deletes its still-expected entries dated today or later and steps `generated_until` back to
+  yesterday, so they are recreated from the new schedule. Confirmed entries and earlier (overdue) expected ones
+  are never touched. The form says so. There is no delete-rule in the UI (pause instead).
+- **Confirm** = PATCH `date`, `amount`, `notes`, `status:'confirmed'` (+ `amount2` for a cross-currency transfer)
+  with `status=eq.expected` in the filter. `recurring_id` / `recurring_due` / `source:'recurring'` stay, so the P2
+  matcher can use `recurring_due` as the scheduled date and `date` as what actually happened. **Skip** = DELETE
+  (same status guard). Both show Undo for ~5 s.
+- **Never counted:** every total reads through `txGet` / `txGetAllCcy` (`status=eq.confirmed`). Two reads that did
+  not are now confirmed-only: the 1Money import dedup (an expected row used to swallow an identical imported row)
+  and the Add grid's category list. `neverCounted` compares every tab and its chart data with vs without
+  expected entries. Budget reads `budget_targets` only (spent-per-category is on the Dashboard).
+- **Known, left for later:** the 1Money import still writes `from_account` / `month_year` / `currency` (the
+  trigger accepts it; P3 moves it to ids). A rule's cross-currency transfer leaves `amount2` empty until Confirm.
 
 ### P2 — Inbox and reconciliation (Opus high to design the matcher, Sonnet to build UI)
 - **Inbox:** drop/upload files on phone or desktop → private bucket.
@@ -221,6 +256,17 @@ and `dbDelete` / `afterMoneyWrite` / `showUndo` are reusable; the account editor
 - **Review queue:** one card per flag with the recommended fix; accept / edit / dismiss.
 - **Balance check:** per account per month, bank vs app; remaining difference
   must equal open flags.
+
+**Before P2 starts** (written at the end of P1 UI item 6; the owner's items are the only ones a session cannot do):
+- Owner: phone-check P1 and merge the P1 branch to `master`; P2 builds on `expected` / `recurring_due` (Confirm keeps
+  the scheduled date, so the matcher can compare it with the bank date).
+- Owner: opening balances for the accounts added in P1 (they start at 0) — the month-end balance check needs them.
+- Owner: how each bank file identifies its account (IBAN or last digits) → stored **in the database** (e.g. on
+  `accounts` or `app_settings`), never in the repo. Format samples for parser fixtures must be synthetic (same
+  columns as the Data sources table, invented rows).
+- Design session (Opus, high): matcher rules and tolerances, the flag / proposal data model and its migration + RLS,
+  the Inbox tables around the existing private bucket. Build sessions (Sonnet, medium): CSV parsers and the
+  review-queue UI against that spec. PDF / screenshot reading stays in P4.
 
 ### P3 — Mortgage link and polish
 - Auto principal/interest split for mortgage payments from the existing schedule.
@@ -263,7 +309,7 @@ One phase (or one sub-task) per session; start fresh sessions instead of one lon
 |---|---|---|
 | Design skills installed | done | `.claude/skills/` (apple-design, hallmark, impeccable text-only); see `.claude/skills/SOURCES.md` |
 | P0 | done (2026-11-30) | Exit criteria met: anonymous access refused on every table/verb (incl. wipe path) and on the inbox bucket; owner signed in on desktop and phone (persistent sessions). Auth = native passkey + email code; owner-only RLS on all 16 tables; account names in `app_settings.account_config`; Windows import retired; hosting = option a (public repo, history squashed to one commit). |
-| P1 | in progress (2026-11-30) | Data/schema part done (see P1 data layer). **UI items 1–5 done** (branch `claude/zealous-goodall-iiax64`): Add tab (category grid + bottom-sheet input, keypad, last-used account, sub-category, date, note, Undo), transfers (amount2 across currencies), accounts overview by type with pesos separate, account editor in Settings. Synthetic Playwright smoke test `tests/ui-smoke.js` (61 checks, all tabs). Owner to check on the phone, then merge. **Next: item 6 (recurring rules) on Sonnet high in a fresh session.** |
+| P1 | built, awaiting owner's phone check (2026-11-30) | Data/schema done (see P1 data layer). **UI items 1–5 done** (owner's phone check not recorded): Add tab (category grid + bottom-sheet input), transfers (amount2 across currencies), accounts overview by type with pesos separate, account editor. **Item 6 done** (branch `claude/clever-einstein-q4jbi4`, on top of `claude/zealous-goodall-iiax64`): Settings → Recurring (rules, pause, form), expected entries generated on app start (idempotent, 35-day horizon, `generated_until`), Activity Expected card with Confirm / Skip / Undo, never counted on any tab (see "Item 6 as built"). Tests, all synthetic: `tests/recurring-dates.test.js` (45 cases) and `tests/ui-smoke.js` (178 checks). **Owner: check items 1–6 on the phone (item 6 list in the session summary), then merge to master. Next: P2.** |
 | P2 | not started | |
 | P3 | not started | |
 | P4 | not started | |
