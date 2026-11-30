@@ -18,7 +18,8 @@ const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if
 
 // opts.now  = fixed "today" for the page AND the fixtures (deterministic recurring dates)
 // opts.seed = (db) => void, adds synthetic rows before the page loads
-async function newPage(browser, { now, seed, ...opts } = {}) {
+async function newPage(browser, { now, seed, down, ...opts } = {}) {
+  const net = { mode: down || null, hits: 0 };   // 'abort' = unreachable, 'gateway' = 540 HTML, 'perm' = 403 JSON
   const rest = createFakeRest(fixtures(now));
   if (seed) seed(rest.db);
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, ...opts });
@@ -29,6 +30,12 @@ async function newPage(browser, { now, seed, ...opts } = {}) {
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 200)); });
   await page.route('**/*', async route => {
     const req = route.request(), url = req.url();
+    if ((url.includes('/rest/v1/') || url.includes('/storage/v1/')) && net.mode) {
+      net.hits++;
+      if (net.mode === 'abort') return route.abort('failed');
+      if (net.mode === 'gateway') return route.fulfill({ status: 540, contentType: 'text/html', body: '<html>Project paused</html>' });
+      return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: 'permission denied for table accounts' }) });
+    }
     if (url.includes('/rest/v1/')) {
       const r = rest.handle(req.method(), url, req.postData(), req.headers()['prefer'] || '');
       const headers = r.count != null && (req.headers()['prefer'] || '').includes('count=exact') ? { 'content-range': `*/${r.count}`, 'access-control-allow-origin': '*', 'access-control-expose-headers': 'Content-Range' } : {};   // PostgREST exposes Content-Range to browsers
@@ -51,7 +58,7 @@ async function newPage(browser, { now, seed, ...opts } = {}) {
     return route.abort();
   });
   await page.goto(ORIGIN + '/index.html');
-  return { page, ctx, rest, errors };
+  return { page, ctx, rest, errors, net };
 }
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png') });
 const sheetOpen = page => page.evaluate(() => document.getElementById('sheet').classList.contains('open'));
@@ -1553,6 +1560,66 @@ async function mortgageSplit(browser) {
   await ctx.close();
 }
 
+// ── P3 sub-task 4: error states (database asleep vs real errors; writes never retried automatically) ──
+async function dbAsleep(browser) {
+  console.log('\n— Error states: database asleep');
+  const TABS = [['dashboard', '#dashContent'], ['transactions', '#txContent'], ['budget', '#budContent'], ['balances', '#balContent'], ['runway', '#runwayContent'], ['mortgage', '#mtgContent'], ['inbox', '#inboxContent']];
+  const { page, ctx, net, errors } = await newPage(browser, { down: 'abort' });
+  await page.waitForSelector('#addContent .db-asleep');
+  ok(/Database is asleep/.test(await page.textContent('#addContent .db-asleep h2')) && await page.isVisible('#addContent .db-retry'), 'Add: asleep card with a retry button when the fetch fails');
+  for (const [t, sel] of TABS) {
+    await page.click(`.nav-btn[data-tab="${t}"]`);
+    await page.waitForSelector(`${sel} .db-retry`, { timeout: 5000 });
+    const txt = await page.textContent(sel);
+    ok(/asleep/i.test(txt) && !/Failed to fetch|Load failed|NetworkError/i.test(txt), `${t}: asleep message, no raw "Failed to fetch"`);
+    ok((await (await page.$(`${sel} .db-retry`)).boundingBox()).height >= 44, `${t}: retry target is thumb-sized`);
+  }
+  await shot(page, 'db-asleep-inbox');
+  const hits = net.hits; await page.waitForTimeout(2500);
+  ok(net.hits === hits, 'no automatic retry while the database is down');
+
+  // retry reloads the CURRENT tab only
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('#dashContent .db-retry');
+  net.mode = null;
+  await page.click('#dashContent .db-retry');
+  await page.waitForSelector('#dashContent .db-asleep', { state: 'detached', timeout: 5000 });
+  await page.waitForFunction(() => !document.querySelector('#dashContent .spinner') && document.querySelector('#dashContent').children.length > 0);
+  ok(await page.evaluate(() => activeTab === 'dashboard') && !/asleep|Error/.test(await page.textContent('#dashContent')), 'retry reloads the dashboard once the database is back');
+  ok(errors.length === 0 || errors.every(e => /Failed to load resource|ERR_FAILED|fetch failed: Database is asleep/.test(e)), 'no JS errors besides the blocked requests' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+
+  // gateway answer (paused project) is the same state
+  const g = await newPage(browser, { down: 'gateway' });
+  await g.page.waitForSelector('#addContent .db-asleep');
+  ok(true, 'HTTP 540 HTML answer is treated as asleep');
+  await g.ctx.close();
+
+  // a real error keeps its own message and is not "asleep"
+  const p = await newPage(browser, { down: 'perm' });
+  await p.page.waitForSelector('#addContent .db-retry');
+  const pt = await p.page.textContent('#addContent');
+  ok(/permission denied/.test(pt) && !/asleep/i.test(pt) && !(await p.page.$('#addContent .db-asleep')), 'permission error keeps its own message (not asleep)');
+  await p.ctx.close();
+
+  // writes: never silent, never auto-retried
+  const w = await newPage(browser);
+  await w.page.waitForSelector('#addContent .cat-grid');
+  await w.page.click('.cat:has(.name:text-is("Super"))'); await settle(w.page);
+  for (const k of ['7']) await w.page.click(`.key[data-k="${k}"]`);
+  const before = w.rest.db.transactions.length;
+  w.net.mode = 'abort'; w.net.hits = 0;
+  await w.page.click('#sheetSave');
+  await w.page.waitForFunction(() => /asleep/.test(document.getElementById('sheetErr').textContent));
+  const n1 = w.net.hits; await w.page.waitForTimeout(2500);
+  ok(await sheetOpen(w.page) && /Nothing was changed/.test(await w.page.textContent('#sheetErr')), 'failed save: sheet stays open, message says nothing was changed');
+  ok(w.net.hits === n1 && n1 <= 2 && w.rest.db.transactions.length === before, 'failed save is not retried automatically and writes nothing');
+  w.net.mode = null;
+  await w.page.click('#sheetSave');
+  await w.page.waitForSelector('#undoBar.show');
+  ok(w.rest.db.transactions.length === before + 1, 'owner taps again: saved exactly once');
+  await w.ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -1568,7 +1635,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

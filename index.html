@@ -741,7 +741,9 @@
       border-bottom:1px solid var(--border); font-size:0.82rem; }
     .pk-row:last-child { border-bottom:none; }
     .pk-row button { background:none; border:none; color:var(--red); font:inherit; font-size:0.75rem; cursor:pointer; }
-  </style>
+  .db-retry{margin-top:12px;min-height:44px;padding:0 22px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
+.db-asleep .db-retry{background:var(--accent,#3b82f6);border-color:transparent;color:#fff}
+</style>
 </head>
 <body class="locked">
 <div class="auth-gate" id="authGate" aria-live="polite">
@@ -1031,29 +1033,74 @@ const CAT_GROUPS = [
   { label:'Fixed',              cats:['House Expenses','Fixed Expenses','Gym'] }
 ];
 
+// ── DB errors: "database asleep" vs real errors ─────────────────────────────
+// <db-err-pure>
+const DB_ASLEEP_TITLE = 'Database is asleep';
+const DB_ASLEEP_MSG   = 'Database is asleep. Nothing was changed; try again in a minute.';
+const DB_NET_RE = /failed to fetch|load failed|networkerror|network request failed|fetch failed|internet connection appears to be offline|network connection was lost|err_internet_disconnected/i;
+// Gateway statuses a paused / unreachable project answers with (Cloudflare 52x, 540 paused, 502-504), when the body is not a PostgREST JSON error.
+function dbStatusAsleep(status, text) {
+  const gw = status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 540);
+  if (!gw) return false;
+  try { const j = JSON.parse(text); if (j && (j.code || j.message || j.hint)) return status === 540; } catch (_) {}
+  return true;
+}
+function dbMakeError(status, text) {
+  const e = new Error(dbStatusAsleep(status, text) ? DB_ASLEEP_MSG : text);
+  e.status = status; e.kind = dbStatusAsleep(status, text) ? 'asleep' : 'db';
+  return e;
+}
+// 'asleep' = unreachable (paused, no network); anything else keeps its own message. A signed-out error (401 / "Not signed in") is never 'asleep'.
+function dbErrKind(e) {
+  if (e && e.kind) return e.kind;
+  const m = String((e && e.message) || e || '');
+  return DB_NET_RE.test(m) ? 'asleep' : 'other';
+}
+const dbIsAsleep = e => dbErrKind(e) === 'asleep';
+// Message for a failed read or write: the asleep text, else the error's own message unchanged.
+function dbErrText(e) { return dbIsAsleep(e) ? DB_ASLEEP_MSG : String((e && e.message) || 'Unknown error'); }
+// </db-err-pure>
+async function dbFetch(url, opts) {
+  try { return await fetch(url, opts); }
+  catch (e) { const x = new Error(DB_ASLEEP_MSG); x.kind = dbErrKind(e) === 'asleep' ? 'asleep' : 'other'; if (x.kind !== 'asleep') x.message = String(e && e.message || e); throw x; }
+}
+async function dbHttpError(r) { return dbMakeError(r.status, await r.text()); }
+// Retry = reload the current tab. Never runs by itself; the owner taps it.
+function dbRetry() { switchTab(activeTab); }
+function dbErrCard(e) {
+  if (dbIsAsleep(e)) {
+    const off = typeof navigator !== 'undefined' && navigator.onLine === false;
+    return `<div class="placeholder db-asleep" role="alert"><div class="icon">\u{1F4A4}</div><h2>${off ? 'No connection' : DB_ASLEEP_TITLE}</h2>
+      <p>${off ? 'Check the connection, then tap to retry.' : 'The free database pauses after a few days without use. Waking it can take about a minute.'}</p>
+      <button class="db-retry" onclick="dbRetry()">Tap to retry</button></div>`;
+  }
+  return `<div class="placeholder"><div class="icon">\u26A0\uFE0F</div><h2>Error</h2><p>${escHtml(dbErrText(e))}</p><button class="db-retry" onclick="dbRetry()">Retry</button></div>`;
+}
+const dbRetryBtn = () => '<button class="db-retry" onclick="dbRetry()">Retry</button>';
+
 // ── DB helpers ──────────────────────────────────────────────────────────────
 async function dbGet(table, qs = '') {
-  const r = await fetch(`${SB_URL}/rest/v1/${table}${qs}`, { headers: await authHeaders() });
-  if (!r.ok) throw new Error(await r.text());
+  const r = await dbFetch(`${SB_URL}/rest/v1/${table}${qs}`, { headers: await authHeaders() });
+  if (!r.ok) throw await dbHttpError(r);
   return r.json();
 }
 async function dbPost(table, data, upsert = false, onConflict = '') {
-  const r = await fetch(`${SB_URL}/rest/v1/${table}${onConflict ? '?on_conflict=' + encodeURIComponent(onConflict) : ''}`, {
+  const r = await dbFetch(`${SB_URL}/rest/v1/${table}${onConflict ? '?on_conflict=' + encodeURIComponent(onConflict) : ''}`, {
     method: 'POST',
     headers: await authHeaders({ Prefer: upsert ? 'resolution=merge-duplicates,return=representation' : 'return=representation' }),
     body: JSON.stringify(data)
   });
-  if (!r.ok) throw new Error(await r.text());
+  if (!r.ok) throw await dbHttpError(r);
   if (r.status === 204) return [];
   return r.json();
 }
 async function dbPatch(table, qs, data) {
-  const r = await fetch(`${SB_URL}/rest/v1/${table}${qs}`, {
+  const r = await dbFetch(`${SB_URL}/rest/v1/${table}${qs}`, {
     method: 'PATCH',
     headers: await authHeaders({ Prefer: 'return=representation' }),
     body: JSON.stringify(data)
   });
-  if (!r.ok) throw new Error(await r.text());
+  if (!r.ok) throw await dbHttpError(r);
   return r.json();
 }
 
@@ -1738,7 +1785,7 @@ async function loadDashboard() {
     }
 
   } catch(e) {
-    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${e.message}</p></div>`;
+    el.innerHTML = dbErrCard(e);
   }
 }
 
@@ -2280,7 +2327,7 @@ async function loadBalances() {
       ${groupCards}${otherCards}`;
     applyNWBlur();
   } catch(e) {
-    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${e.message}</p></div>`;
+    el.innerHTML = dbErrCard(e);
   }
 }
 
@@ -2298,7 +2345,7 @@ async function editAccountBalance(id, current) {
     loadImportLog();   // refresh Settings
     if (activeTab === 'balances')   loadBalances();
     if (activeTab === 'dashboard')  loadDashboard();
-  } catch(e) { toast('Error: ' + e.message); }
+  } catch(e) { toast('Error: ' + dbErrText(e)); }
 }
 
 // ── Transactions ─────────────────────────────────────────────────────────────
@@ -2522,7 +2569,7 @@ async function loadTransactions() {
              <div style="font-size:0.83rem;margin-top:4px">${multiActive ? [...txMultiMonths].join(' · ') : curMk}</div>
            </div>`}`;
   } catch(e) {
-    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${e.message}</p></div>`;
+    el.innerHTML = dbErrCard(e);
   }
 }
 
@@ -2624,7 +2671,7 @@ async function loadBudget() {
       </div>
       ${groupHTML}`;
   } catch(e) {
-    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${e.message}</p></div>`;
+    el.innerHTML = dbErrCard(e);
   }
 }
 
@@ -2645,7 +2692,7 @@ async function editBudget(category) {
     await dbPost('budget_history', [{ year: activeYear, category, monthly_budget: num, effective_from: today }]).catch(() => {});
     toast('Budget updated ✓');
     loadBudget();
-  } catch(e) { toast('Error: ' + e.message); }
+  } catch(e) { toast('Error: ' + dbErrText(e)); }
 }
 
 async function editGroupBudget(groupLabel) {
@@ -2666,7 +2713,7 @@ async function editGroupBudget(groupLabel) {
     await dbPost('budget_history', [{ year: activeYear, category: grpKey, monthly_budget: num, effective_from: today2 }]).catch(() => {});
     toast('Envelope updated ✓');
     loadBudget();
-  } catch(e) { toast('Error: ' + e.message); }
+  } catch(e) { toast('Error: ' + dbErrText(e)); }
 }
 
 // ── Runway ────────────────────────────────────────────────────────────────────
@@ -2685,7 +2732,7 @@ async function saveRunwaySettings() {
     ], true);
     toast('Settings saved ✓');
   } catch(e) {
-    toast('Sync error: ' + e.message);
+    toast('Sync error: ' + dbErrText(e));
     console.error('Settings sync failed:', e);
   }
   loadRunway();
@@ -2956,7 +3003,7 @@ async function loadRunway() {
     renderActualVsTargetChart(displayPastMks, expByMonth, target, recentNetBurn, now, runwayTarget, runwayRecent, incomeAmt, incomeMos);
 
   } catch(e) {
-    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${e.message}</p></div>`;
+    el.innerHTML = dbErrCard(e);
   }
 }
 
@@ -3558,7 +3605,7 @@ async function loadMortgage() {
       ${rateTrackerHTML}
       ${hvTrackerHTML}`;
   } catch(e) {
-    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${e.message}</p></div>`;
+    el.innerHTML = dbErrCard(e);
   }
 }
 
@@ -3629,7 +3676,7 @@ async function logMortgageEvent(type) {
     loadMortgage();
     if (activeTab === 'balances')  loadBalances();
     if (activeTab === 'settings')  loadImportLog();
-  } catch(e) { toast('Error: ' + e.message); }
+  } catch(e) { toast('Error: ' + dbErrText(e)); }
 }
 
 // ── OneDrive Import ──────────────────────────────────────────────────────────
@@ -3781,7 +3828,7 @@ async function importFromOneDrive() {
     loadImportLog();
     if (activeTab === 'dashboard') loadDashboard();
   } catch(e) {
-    toast('Import failed: ' + e.message);
+    toast('Import failed: ' + dbErrText(e));
   } finally {
     btn.disabled = false;
     btn.textContent = '⬇ Import Latest CSV';
@@ -3794,14 +3841,14 @@ async function wipeTransactions() {
   const confirmed2 = confirm('Are you sure? This deletes everything.');
   if (!confirmed2) return;
   try {
-    const r = await fetch(`${SB_URL}/rest/v1/transactions?date=gte.2000-01-01`, {
+    const r = await dbFetch(`${SB_URL}/rest/v1/transactions?date=gte.2000-01-01`, {
       method: 'DELETE', headers: await authHeaders()
     });
-    if (!r.ok) throw new Error(await r.text());
+    if (!r.ok) throw await dbHttpError(r);
     toast('✅ All transactions wiped');
     loadImportLog();
     if (activeTab === 'dashboard') loadDashboard();
-  } catch(e) { toast('Wipe failed: ' + e.message); }
+  } catch(e) { toast('Wipe failed: ' + dbErrText(e)); }
 }
 
 // ── CSV Import ──────────────────────────────────────────────────────────────
@@ -3956,7 +4003,7 @@ async function confirmImport() {
     loadImportLog();
     if (activeTab === 'dashboard') loadDashboard();
   } catch(err) {
-    toast('Import failed: ' + err.message);
+    toast('Import failed: ' + dbErrText(err));
     if (btn) { btn.disabled = false; btn.textContent = 'Retry'; }
   }
 }
@@ -3995,7 +4042,7 @@ async function updateBalancesOnly() {
     toast('✅ Balances updated');
     cancelImport();
     if (activeTab === 'balances') loadBalances();
-  } catch(err) { toast('Error: ' + err.message); }
+  } catch(err) { toast('Error: ' + dbErrText(err)); }
 }
 
 function cancelImport() {
@@ -4143,8 +4190,8 @@ function lsGet(k)    { try { return localStorage.getItem(k); } catch(e) { return
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch(e) {} }
 
 async function dbDelete(table, qs) {
-  const r = await fetch(`${SB_URL}/rest/v1/${table}${qs}`, { method: 'DELETE', headers: await authHeaders() });
-  if (!r.ok) throw new Error(await r.text());
+  const r = await dbFetch(`${SB_URL}/rest/v1/${table}${qs}`, { method: 'DELETE', headers: await authHeaders() });
+  if (!r.ok) throw await dbHttpError(r);
 }
 
 const liveAccounts = () => ACCOUNTS.filter(a => !a.archived);
@@ -4241,7 +4288,7 @@ async function loadAdd() {
     el.dataset.ready = '1';
     el.querySelectorAll('.cat').forEach(b => b.addEventListener('click', () => openEntrySheet(cats[+b.dataset.i], addState.type)));
   } catch(e) {
-    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${escHtml(e.message)}</p></div>`;
+    el.innerHTML = dbErrCard(e);
   }
 }
 
@@ -4449,7 +4496,7 @@ async function saveSheet() {
     afterMoneyWrite();
   } catch(e) {
     s.saving = false; updSheet();
-    document.getElementById('sheetErr').textContent = 'Not saved: ' + (e.message || 'network error') + '. Try again.';
+    document.getElementById('sheetErr').textContent = dbIsAsleep(e) ? DB_ASLEEP_MSG : 'Not saved: ' + e.message + '. Try again.';
   }
 }
 
@@ -4483,7 +4530,7 @@ async function undoLast() {
     if (revert) { await revert(); toast('Undone'); }
     else { await dbDelete('transactions', `?id=eq.${encodeURIComponent(id)}`); toast('Entry removed'); }
     afterMoneyWrite();
-  } catch(e) { toast('Undo failed: ' + e.message); }
+  } catch(e) { toast('Undo failed: ' + dbErrText(e)); }
 }
 
 // ── Sheet presentation: springs, drag-to-dismiss, reduced motion ───────────
@@ -4598,7 +4645,7 @@ async function renderAccountEditor() {
   const box = document.getElementById('acctEditor');
   if (!box) return;
   try { if (!ACCOUNTS.length) await loadAccounts(); await bkLoad(); }
-  catch(e) { box.innerHTML = `<div class="ae-msg">Could not load accounts: ${escHtml(bkErrText(e))}</div>`; document.getElementById('ruleEditor').hidden = true; return; }
+  catch(e) { box.innerHTML = `<div class="ae-msg">Could not load accounts: ${escHtml(bkErrText(e))}</div>${dbRetryBtn()}`; document.getElementById('ruleEditor').hidden = true; return; }
   acctDraw();
   if (!acctWired) { acctWired = true; bkWire(box, document.getElementById('ruleEditor')); }
 }
@@ -4672,7 +4719,7 @@ async function saveAccountEdit(id) {
     toast('Account saved');
   } catch(e) {
     v('aeSave').disabled = false; v('aeSave').textContent = 'Save';
-    err('Not saved: ' + e.message);
+    err('Not saved: ' + dbErrText(e));
   }
 }
 async function renameInAccountConfig(oldName, newName) {
@@ -4711,6 +4758,7 @@ function bkCheckValue(kind, v) {
   return '';
 }
 function bkErrText(e) {
+  if (dbIsAsleep(e)) return DB_ASLEEP_MSG;
   let m = (e && e.message) || 'Unknown error';
   try { const j = JSON.parse(m); if (j && j.message) m = j.message; } catch(_) {}
   return m;
@@ -4956,20 +5004,20 @@ function ibSkipText(errors) {
 }
 
 async function dbPostIgnore(table, rows, onConflict, select) {
-  const r = await fetch(`${SB_URL}/rest/v1/${table}?on_conflict=${encodeURIComponent(onConflict)}&select=${encodeURIComponent(select)}`, {
+  const r = await dbFetch(`${SB_URL}/rest/v1/${table}?on_conflict=${encodeURIComponent(onConflict)}&select=${encodeURIComponent(select)}`, {
     method: 'POST', headers: await authHeaders({ Prefer: 'resolution=ignore-duplicates,return=representation' }), body: JSON.stringify(rows) });
-  if (!r.ok) throw new Error(await r.text());
+  if (!r.ok) throw await dbHttpError(r);
   return r.json();
 }
 async function dbCount(table, qs) {
-  const r = await fetch(`${SB_URL}/rest/v1/${table}${qs}`, { method: 'HEAD', headers: await authHeaders({ Prefer: 'count=exact' }) });
+  const r = await dbFetch(`${SB_URL}/rest/v1/${table}${qs}`, { method: 'HEAD', headers: await authHeaders({ Prefer: 'count=exact' }) });
   if (!r.ok) throw new Error('Could not count rows');
   const m = /\/(\d+)$/.exec(r.headers.get('content-range') || '');
   return m ? +m[1] : 0;
 }
 async function ibStoragePut(path, file, mime) {
   const h = await authHeaders(); h['Content-Type'] = mime; h['x-upsert'] = 'false';
-  const r = await fetch(`${SB_URL}/storage/v1/object/inbox/${path}`, { method: 'POST', headers: h, body: file });
+  const r = await dbFetch(`${SB_URL}/storage/v1/object/inbox/${path}`, { method: 'POST', headers: h, body: file });
   if (!r.ok) throw new Error(bkErrText({ message: await r.text() }));
 }
 // The binary .xls is read in the browser with SheetJS (xlsx.core, pinned, integrity-checked), loaded only when an .xls is uploaded.
@@ -4992,14 +5040,14 @@ async function ibXlsText(bytes) {                                       // first
 }
 async function ibStorageGet(path) {
   const h = await authHeaders(); delete h['Content-Type'];
-  const r = await fetch(`${SB_URL}/storage/v1/object/authenticated/inbox/${path}`, { headers: h });
+  const r = await dbFetch(`${SB_URL}/storage/v1/object/authenticated/inbox/${path}`, { headers: h });
   if (!r.ok) throw new Error('Could not download the stored file');
   const bytes = await r.arrayBuffer();
   return ibExt(path) === 'xls' ? ibXlsText(bytes) : csvDecode(new Uint8Array(bytes));
 }
 async function ibStorageDelete(path) {
   const h = await authHeaders(); delete h['Content-Type'];
-  const r = await fetch(`${SB_URL}/storage/v1/object/inbox/${path}`, { method: 'DELETE', headers: h });
+  const r = await dbFetch(`${SB_URL}/storage/v1/object/inbox/${path}`, { method: 'DELETE', headers: h });
   if (!r.ok) throw new Error('Could not remove the stored file');
 }
 
@@ -5138,7 +5186,7 @@ function ibPanel(f, unk) {
 }
 function ibDraw() {
   const box = document.getElementById('inboxContent');
-  if (IB.loadError) { box.innerHTML = `<div class="card"><div class="ae-msg">Could not load the Inbox: ${escHtml(IB.loadError)}</div></div>`; return; }
+  if (IB.loadError) { box.innerHTML = `<div class="card"><div class="ae-msg">Could not load the Inbox: ${escHtml(IB.loadError)}</div>${dbRetryBtn()}</div>`; return; }
   box.innerHTML = `
     <div class="section-label">Upload</div>
     <div class="card ib-drop" id="ibDrop">
@@ -5244,8 +5292,8 @@ let RQ = { open: [], lines: {}, txs: {}, matched: { n: 0, rows: [], show: false,
   status: '', tone: '', editId: null, err: {}, amtText: {}, monthOpen: {}, loadError: '', wired: false, filter: null };
 
 async function dbRpc(fn, args) {
-  const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify(args) });
-  if (!r.ok) throw new Error(await r.text());
+  const r = await dbFetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify(args) });
+  if (!r.ok) throw await dbHttpError(r);
   return r.json();
 }
 // All rows of a query, a page at a time (the API returns at most 1000 per request). qs needs a stable order.
@@ -5613,7 +5661,7 @@ function rqCard(p) {
   </div>`;
 }
 function rqQueueHtml() {
-  if (RQ.loadError) return `<div class="card"><div class="ae-msg">Could not load the review queue: ${escHtml(RQ.loadError)}</div></div>`;
+  if (RQ.loadError) return `<div class="card"><div class="ae-msg">Could not load the review queue: ${escHtml(RQ.loadError)}</div>${dbRetryBtn()}</div>`;
   if (!RQ.open.length) return '<div class="card"><div class="ae-msg">Nothing to review. Upload a statement and tap Reconcile.</div></div>';
   const F = RQ.filter, list = F ? RQ.open.filter(p => F.ids.has(p.id)) : RQ.open;
   const bar = F ? `<div class="rq-filter" id="rqFilter"><span>Showing ${list.length} of ${RQ.open.length}: <b>${escHtml(F.label)}</b></span><button type="button" class="ex-btn bk-sm" data-rq="unfilter">Show all</button></div>` : '';
@@ -5971,7 +6019,7 @@ function bcRowHtml(r) {
     ${act ? `<div class="rq-actions">${act}</div>` : ''}</div>`;
 }
 function bcHtml() {
-  if (BC.loadError) return `<div class="card"><div class="ae-msg">Could not load the balance check: ${escHtml(BC.loadError)}</div></div>`;
+  if (BC.loadError) return `<div class="card"><div class="ae-msg">Could not load the balance check: ${escHtml(BC.loadError)}</div>${dbRetryBtn()}</div>`;
   if (!BC.loaded) return '<div class="card"><div class="ae-msg">Checking balances…</div></div>';
   const rows = BC.rows.filter(r => r.month === BC.month).sort((x, y) => (ACCT_BY_ID[x.account_id].sort ?? 999) - (ACCT_BY_ID[y.account_id].sort ?? 999) || (x.account_id < y.account_id ? -1 : 1));
   const tally = {}; BC.rows.forEach(r => { if (!(r.stored && r.stored.closed_at)) tally[r.month] = (tally[r.month] || 0) + (r.status === 'unexplained' ? 1 : 0); });
@@ -7069,7 +7117,7 @@ async function renderRecurring() {
     if (!ACCOUNTS.length) await loadAccounts();
     await loadRules();
     if (recEditId) await loadCategoryMeta();
-  } catch(e) { box.innerHTML = `<div class="ae-msg">Could not load recurring rules: ${escHtml(e.message)}</div>`; return; }
+  } catch(e) { box.innerHTML = `<div class="ae-msg">Could not load recurring rules: ${escHtml(dbErrText(e))}</div>${dbRetryBtn()}`; return; }
   const sorted = [...RULES].sort((a, b) => (ruleRunning(b) - ruleRunning(a)) || ruleTitle(a).localeCompare(ruleTitle(b), 'es'));
   box.innerHTML =
     (recEditId === 'new' ? recForm(null) : `<button class="rec-new" id="recNew">＋ New recurring rule</button>`) +
@@ -7095,7 +7143,7 @@ async function toggleRule(id) {
     await dbPatch('recurring_rules', `?id=eq.${encodeURIComponent(id)}`, patch);
     toast(r.active ? 'Rule paused' : 'Rule resumed');
     if (!r.active) await generateExpected();
-  } catch(e) { toast('Could not update the rule: ' + e.message); }
+  } catch(e) { toast('Could not update the rule: ' + dbErrText(e)); }
   renderRecurring();
 }
 
@@ -7265,7 +7313,7 @@ async function saveRule() {
     toast('Rule saved');
   } catch(e) {
     btn.disabled = false; btn.textContent = 'Save';
-    errEl.textContent = 'Not saved: ' + e.message;
+    errEl.textContent = 'Not saved: ' + dbErrText(e);
   }
 }
 
@@ -7323,7 +7371,7 @@ async function runGeneration() {
       if (!failed.length) toast(`${made} expected ${made === 1 ? 'entry' : 'entries'} added: review in Activity`);
       if (activeTab === 'transactions') loadTransactions();
     }
-  } catch(e) { toast('Recurring entries not updated: ' + e.message); }
+  } catch(e) { toast('Recurring entries not updated: ' + dbErrText(e)); }
   return made;
 }
 // Runs are queued so app start and a rule save never overlap.
@@ -7394,7 +7442,7 @@ async function confirmExpected() {
     afterMoneyWrite();
   } catch(e) {
     s.saving = false; updSheet();
-    document.getElementById('sheetErr').textContent = 'Not confirmed: ' + (e.message || 'network error') + '. Try again.';
+    document.getElementById('sheetErr').textContent = dbIsAsleep(e) ? DB_ASLEEP_MSG : 'Not confirmed: ' + e.message + '. Try again.';
   }
 }
 function expectedToBody(r) {                  // re-creates a skipped entry for Undo (same write contract as generation)
@@ -7412,7 +7460,7 @@ async function skipExpected(id) {
   try {
     await dbDelete('transactions', `?id=eq.${encodeURIComponent(id)}&status=eq.expected`);
     showUndo(`Skipped · ${expLabel(row)}`, null, () => dbPost('transactions', expectedToBody(row)));
-  } catch(e) { toast('Could not skip: ' + e.message); }
+  } catch(e) { toast('Could not skip: ' + dbErrText(e)); }
   txAvailableMonths = null;
   loadTransactions();
 }
