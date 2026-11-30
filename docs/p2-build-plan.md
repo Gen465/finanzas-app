@@ -71,6 +71,8 @@ Prompt:
 
 ### 2 — Settings → Bank accounts (Sonnet, medium)
 
+> **Later change:** the Bank accounts section was merged into Settings → Accounts (one row per account; bank details inside the account's panel). Names below are the original ones.
+
 **Needs:** migration applied. After the build, the owner types the identifiers and opening balances.
 
 Prompt:
@@ -99,7 +101,7 @@ Prompt:
 > - CSV: detect, parse, resolve accounts with `account_identifiers`, compute `bank_ref`s, insert `bank_statements` and
 >   `bank_lines` in batches (`on_conflict=account_id,bank_ref` + `ignore-duplicates`, so overlapping exports add only
 >   new lines); set `status` `parsed` / `failed` with a readable error; show per account: lines new / already known,
->   period, chain ok. Unknown-account lines: show "Add an identifier in Settings → Bank accounts", then "Re-parse".
+>   period, chain ok. Unknown-account lines: show "Add an identifier in Settings → Accounts", then "Re-parse".
 > - Images / PDFs: stored with `status:'uploaded'` for P4; nothing else.
 > - List: newest first, kind, status, counts; delete (row + object; its lines go with it via cascade, but refuse when
 >   one of its lines is linked through an accepted proposal, and say so).
@@ -202,7 +204,7 @@ Inbox → *Balance check* section above Review (`bc*` helpers in `index.html`, t
 - **Close / Reopen:** Close month is enabled only for ok / explained, a fully covered month and a stored current row; the PATCH itself carries
   `closed_at=is.null&unexplained=eq.0&status=in.(ok,explained)`. Reopen clears `closed_at`. Both show Undo. A closed row is never rewritten: if
   the numbers move afterwards the block says "The numbers changed since you closed it" (live numbers shown) until it is reopened.
-- **No anchor:** the chip says so and points to Settings → Bank accounts / the opening-balance suggestion; the bank balance of such a month is not
+- **No anchor:** the chip says so and points to Settings → Accounts / the opening-balance suggestion; the bank balance of such a month is not
   shown (the matcher spec returns `no_anchor` before it looks at the bank).
 - **Not built / known:** no "ignored" marking UI (the sum is 0 until a line is marked in the database); no list of all months as a grid; the
   anchor used is the latest one only (no chaining through intermediate statements); the bank balance is the last line's balance on or before

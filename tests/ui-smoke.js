@@ -635,17 +635,41 @@ async function importDedup(browser) {
 }
 
 async function bankAccounts(browser) {
-  console.log('\n— Settings → Bank accounts');
+  console.log('\n— Settings → Accounts (account fields + bank details)');
   const { page, ctx, rest, errors } = await newPage(browser);
   const logs = [];
   page.on('console', m => logs.push(m.text()));
   await page.waitForSelector('#addContent .cat-grid');
   await page.click('.nav-btn[data-tab="settings"]');
-  await page.waitForSelector('#bankEditor .bk-acct');
-  const ids = await page.$$eval('#bankEditor .bk-acct', els => els.map(e => e.dataset.id));
-  ok(ids.join() === 'a-deb1,a-deb2,a-card,a-pot,a-brk,a-mxn,a-mxc,a-house,a-mtg', `one row per non-archived account, ordered by sort (${ids.length})`);
+  await page.waitForSelector('#acctEditor .bk-acct');
+  const ids = await page.$$eval('#acctEditor .bk-acct', els => els.map(e => e.dataset.id));
+  ok(ids.filter(i => i !== 'a-old').join() === 'a-deb1,a-deb2,a-card,a-pot,a-brk,a-mxn,a-mxc,a-house,a-mtg' && ids.includes('a-old'), `one row per account (archived included), same order as the editor (${ids.length})`);
+  ok(new Set(ids).size === ids.length && ids.length === 10, 'each account appears exactly once in Settings');
+  ok(!(await page.$('#bank' + 'Editor')) && !(await page.$$eval('.section-label', e => e.some(x => /Bank accounts/.test(x.textContent)))), 'no separate Bank accounts section');
+  const metaOf = id => page.$eval(`.bk-acct[data-id="${id}"] .ae-meta`, e => e.textContent);
+  ok(/^Debit · EUR · no identifiers · no opening balance$/.test(await metaOf('a-deb1')) && /^Debit · EUR · archived$/.test(await metaOf('a-old')) && /MXN/.test(await metaOf('a-mxn')), 'row meta combines type, currency, identifiers and opening balance (archived: the flag only)');
+  ok(await page.$$eval('#acctEditor .ae-row', els => els.every(e => e.getBoundingClientRect().height >= 44)), 'rows are at least 44px tall');
   const row = id => `.bk-acct[data-id="${id}"]`;
   const open = async id => { await page.click(`${row(id)} > .ae-row`); await page.waitForSelector(`${row(id)} .bk-panel`); };
+  await open('a-deb1');
+  ok(await page.$(`${row('a-deb1')} form.ae-form #aeName`) && await page.$(`${row('a-deb1')} .bk-panel`) && (await page.$$('#acctEditor .bk-panel')).length === 1, 'one panel: account fields, then Bank details');
+  ok(await page.$eval(`${row('a-deb1')} form.ae-form`, f => f.nextElementSibling.classList.contains('bk-panel')), 'bank details follow the account form');
+  await page.fill('#aeShort', 'Draft');
+  await page.fill(`${row('a-deb1')} form[data-form="ident"] input[name=value]`, 'draft01');
+  await page.click(`${row('a-deb1')} form[data-form="ident"] [type=submit]`);
+  await page.waitForSelector(`${row('a-deb1')} .bk-val:text-is("DRAFT01")`);
+  ok(await page.$eval('#aeShort', e => e.value) === 'Draft' && await page.$(`${row('a-deb1')} .bk-panel`), 'open panel and unsaved account fields survive a re-render');
+  await page.click(`${row('a-deb1')} .bk-item:has(.bk-val:text-is("DRAFT01")) [data-act="ident-del"]`);
+  await page.waitForSelector('#undoBar.show');
+  await page.click(`${row('a-deb1')} [data-act="acct-cancel"]`);
+  ok(!(await page.$('.ae-form')) && !rest.log.some(l => l.method === 'PATCH' && l.table === 'accounts'), 'Cancel closes the panel and writes nothing to accounts');
+  await open('a-deb1');
+  await open('a-deb2');
+  ok((await page.$$('#acctEditor .bk-panel')).length === 1 && !(await page.$(`${row('a-deb1')} .bk-panel`)), 'only one panel open at a time');
+  await page.click(`${row('a-old')} > .ae-row`); await page.waitForSelector(`${row('a-old')} #aeName`);
+  ok(!(await page.$(`${row('a-old')} .bk-panel`)) && await page.$eval('#aeArch', e => e.checked), 'archived account: account fields only, no bank details');
+  await page.click(`${row('a-old')} > .ae-row`);
+  rest.db.account_identifiers.length = 0;
   const idErr = id => page.textContent(`${row(id)} form[data-form="ident"] [data-err]`);
   const addIdent = async (id, kind, value) => {
     await page.selectOption(`${row(id)} form[data-form="ident"] select[name=kind]`, kind);
@@ -827,7 +851,7 @@ async function inbox(browser) {
   ok(db.bank_lines.find(l => l.file_id === f3.id && l.currency === 'MXN').account_id === 'a-mxn', 'MXN line stays in MXN on the MXN account');
   ok(db.bank_lines.filter(l => l.file_id === f3.id && l.account_id == null).length === 1, 'the unmatched line is kept with no account');
   const panel = await page.textContent('.bk-panel');
-  ok(/1 line without an account/.test(panel) && /U 222-22222/.test(panel) && /no identifier yet/.test(panel) && /Settings → Bank accounts/.test(panel), 'panel lists the account text that needs an identifier');
+  ok(/1 line without an account/.test(panel) && /U 222-22222/.test(panel) && /no identifier yet/.test(panel) && /Settings → Accounts/.test(panel), 'panel lists the account text that needs an identifier');
   ok(await page.isVisible('.bk-panel [data-act="reparse"]') && /Needs account/.test(await page.textContent(`.bk-acct[data-file="${f3.id}"] .ae-row`)), 'Needs-account tag and Re-parse button');
   await shot(page, 'inbox-2-unknown');
   // Re-parse after the owner adds the identifier in Settings → Bank accounts (simulated)
@@ -1159,7 +1183,7 @@ async function balanceCheck(browser) {
   ok(/October 2026/.test(await page.$eval('#bcMonth', s => s.selectedOptions[0].textContent)), 'the newest month with statements is selected (October 2026)');
   ok((await page.$$eval('#bcBox .bc-acct', a => a.map(x => x.dataset.acct))).join() === 'CUR,SAV1', 'one block per account with statements, in account order (CUR, SAV1)');
   ok(await chip('CUR') === 'No bank' && await chip('SAV1') === 'No anchor', 'status chips: CUR has an opening balance but no bank balance; SAV1 has no opening balance');
-  ok(/Settings → Bank accounts/.test(await txt('SAV1')) && /Open Settings/.test(await txt('SAV1')), 'no anchor: points to Settings → Bank accounts');
+  ok(/Settings → Accounts/.test(await txt('SAV1')) && /Open Settings/.test(await txt('SAV1')), 'no anchor: points to Settings → Accounts');
   ok(check('CUR').status === 'no_bank' && check('SAV1').status === 'no_anchor' && db.balance_checks.length === 2, 'balance_checks has one row per account and month (2)');
   ok(check('CUR').month === M && check('CUR').closed_at == null && check('CUR').bank_balance == null, 'rows store the first day of the month; not closed');
   ok(!/Close month/.test(await txt('CUR')) || await page.$eval(card('CUR') + ' [data-bc="close"]', b => b.disabled), 'no Close month while there is no bank balance');

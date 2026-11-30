@@ -45,7 +45,7 @@ REFERENCES / TRIGGER for `authenticated`. Amounts are `numeric(14,2)` in the acc
 
 Used twice: the parser maps each line's own-account column to an account (exactly one match, else
 `unknown_account`), and the matcher maps a line's **counterparty** to an own account (transfers, card settlement).
-**Nothing identifying is in the repo, tests or docs**: the owner types the values in Settings → Bank accounts.
+**Nothing identifying is in the repo, tests or docs**: the owner types the values in Settings → Accounts.
 A suffix is enough to tell the owner's own accounts apart and keeps the full IBAN out of the database too.
 
 ### `inbox_files` — every upload
@@ -167,7 +167,7 @@ Dismiss is a plain PATCH of `status` (nothing else changes). Links written by th
 
 ## How bank accounts are identified (no identifier in the repo)
 
-1. The owner opens Settings → Bank accounts and, for each account with a bank file, types an identifier: the last
+1. The owner opens Settings → Accounts and, for each account with a bank file, types an identifier: the last
    4–6 characters of its IBAN (`iban_suffix`), or for the savings file the value of its "Account" column (`file_label`), and
    for the card the settlement text that appears on the current account and the card's last 4 digits.
 2. The parser reads the file's own-account column for each line and keeps the account whose identifier matches;
