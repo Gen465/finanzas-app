@@ -657,6 +657,7 @@
       background:var(--accent-light); color:var(--text); font-size:var(--fs-base); line-height:1.35; }
     .ib-next b { font-weight:700; }
     .ib-next .ex-btn { flex:none; }
+    .ib-next[hidden], .nav-btn[hidden] { display:none; }
     .ib-fold { margin-top:6px; }
     .ib-fold > summary { list-style:none; display:flex; align-items:center; gap:10px; min-height:48px; padding:0 4px; cursor:pointer; -webkit-tap-highlight-color:transparent; }
     .ib-fold > summary::-webkit-details-marker { display:none; }
@@ -910,7 +911,9 @@
           <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
           <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
         </div>
-        <p class="bk-help" style="margin-top:10px">Auto follows your phone's setting.</p>
+        <p class="bk-help" style="margin:10px 0 14px">Auto follows your phone's setting.</p>
+        <label class="ae-check" style="margin:0"><input type="checkbox" id="runwayToggle"> Show the Runway tab</label>
+        <p class="bk-help" style="margin-top:6px">Off by default. Turn it back on any time; nothing is lost.</p>
       </div>
 
       <div class="section-label">Accounts</div>
@@ -975,20 +978,20 @@
     <button class="nav-btn" data-tab="transactions">
       <span class="nav-icon">💸</span>Activity
     </button>
-    <button class="nav-btn" data-tab="inbox">
-      <span class="nav-icon">📥</span>Inbox
-    </button>
     <button class="nav-btn" data-tab="budget">
       <span class="nav-icon">🎯</span>Budget
     </button>
     <button class="nav-btn" data-tab="balances">
       <span class="nav-icon">💰</span>Balances
     </button>
-    <button class="nav-btn" data-tab="runway">
-      <span class="nav-icon">📉</span>Runway
-    </button>
     <button class="nav-btn" data-tab="mortgage">
       <span class="nav-icon">🏠</span>Mortgage
+    </button>
+    <button class="nav-btn" data-tab="runway" hidden>
+      <span class="nav-icon">📉</span>Runway
+    </button>
+    <button class="nav-btn" data-tab="inbox">
+      <span class="nav-icon">📥</span>Inbox
     </button>
     <button class="nav-btn" data-tab="settings">
       <span class="nav-icon">⚙️</span>Settings
@@ -1235,6 +1238,9 @@ function navFade() {   // more tabs off-screen? fade that edge so the bar reads 
 }
 document.addEventListener('DOMContentLoaded', () => {
   themeApply(themeMode(), false);
+  runwayApply();
+  const rt = document.getElementById('runwayToggle');
+  if (rt) rt.addEventListener('change', () => { lsSet(RUNWAY_KEY, rt.checked ? '1' : '0'); runwayApply(); });
   const seg = document.getElementById('themeSeg');
   if (seg) seg.addEventListener('click', ev => { const b = ev.target.closest('[data-theme-set]'); if (b) themeApply(b.dataset.themeSet, true); });
   if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (themeMode() === 'auto') themeApply('auto', false); });
@@ -4881,6 +4887,15 @@ function themeApply(mode, save) {   // mode: 'auto' | 'light' | 'dark'
   document.querySelectorAll('meta[name="theme-color"]').forEach(m => { m.content = mode === 'auto' ? (m.media.includes('dark') ? '#2f5fd6' : '#1e40af') : col; });
   document.querySelectorAll('#themeSeg button').forEach(b => { const on = b.dataset.themeSet === mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   chartTheme();
+}
+const RUNWAY_KEY = 'fin.showRunway';   // this phone only; the Runway tab is off until you switch it on in Settings
+const runwayOn = () => lsGet(RUNWAY_KEY) === '1';
+function runwayApply() {
+  const on = runwayOn();
+  const btn = document.querySelector('nav [data-tab="runway"]'); if (btn) btn.hidden = !on;
+  const cb = document.getElementById('runwayToggle'); if (cb) cb.checked = on;
+  if (!on && typeof activeTab !== 'undefined' && activeTab === 'runway') switchTab('add');
+  if (typeof navFade === 'function') navFade();
 }
 const themeMode = () => { const t = lsGet(THEME_KEY); return t === 'light' || t === 'dark' ? t : 'auto'; };
 function chartGrid() { return isDark() ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)'; }

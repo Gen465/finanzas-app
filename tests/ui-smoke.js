@@ -18,11 +18,12 @@ const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if
 
 // opts.now  = fixed "today" for the page AND the fixtures (deterministic recurring dates)
 // opts.seed = (db) => void, adds synthetic rows before the page loads
-async function newPage(browser, { now, seed, down, ...opts } = {}) {
+async function newPage(browser, { now, seed, down, defaultTabs, ...opts } = {}) {   // defaultTabs: keep the app's own default (Runway tab hidden); other tests turn it on so they can reach it
   const net = { mode: down || null, hits: 0 };   // 'abort' = unreachable, 'gateway' = 540 HTML, 'perm' = 403 JSON
   const rest = createFakeRest(fixtures(now));
   if (seed) seed(rest.db);
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, ...opts });
+  if (!defaultTabs) await ctx.addInitScript(() => { try { if (localStorage.getItem('fin.showRunway') === null) localStorage.setItem('fin.showRunway', '1'); } catch (e) {} });
   const page = await ctx.newPage();
   if (now) await ctx.clock.setFixedTime(now);      // context level: survives reloads
   const errors = [];
@@ -1818,6 +1819,33 @@ async function addScreen(browser) {
   return;
 }
 
+// ── Tabs: order, and the Runway switch (off by default, back on from Settings) ──
+async function tabOrder(browser) {
+  console.log('\n— Tabs: order and the Runway switch');
+  const { page, ctx, errors } = await newPage(browser, { defaultTabs: true });
+  await page.waitForSelector('#addContent .cat-grid');
+  const tabsNow = () => page.$$eval('nav .nav-btn', bs => bs.filter(b => !b.hidden && getComputedStyle(b).display !== 'none').map(b => b.dataset.tab));
+  ok((await tabsNow()).join() === 'add,dashboard,transactions,budget,balances,mortgage,inbox,settings', `default tabs: Runway hidden, Inbox second to last, Settings last (${(await tabsNow()).join(', ')})`);
+  await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#runwayToggle');
+  ok(!(await page.$eval('#runwayToggle', c => c.checked)), 'the Runway switch is off');
+  await page.check('#runwayToggle');
+  ok((await tabsNow()).join() === 'add,dashboard,transactions,budget,balances,mortgage,runway,inbox,settings', 'switching it on puts Runway before Inbox');
+  ok(await page.evaluate(() => localStorage.getItem('fin.showRunway')) === '1', 'the choice is kept on this phone');
+  await page.click('.nav-btn[data-tab="runway"]'); await page.waitForTimeout(900);
+  ok(await page.isVisible('#tab-runway') && (await page.textContent('#tab-runway')).length > 50, 'the Runway tab still works');
+  await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#runwayToggle');
+  await page.uncheck('#runwayToggle');
+  ok(!(await tabsNow()).includes('runway'), 'switching it off hides the tab again');
+  await page.click('.nav-btn[data-tab="runway"]', { force: true, trial: true }).catch(() => {});
+  await page.reload(); await page.waitForSelector('#addContent .cat-grid');
+  ok(!(await tabsNow()).includes('runway'), 'still hidden after a reload');
+  // switching it off while looking at Runway moves you to Add (reachable through the switch only from Settings, so check the helper directly)
+  await page.evaluate(() => { lsSet(RUNWAY_KEY, '1'); runwayApply(); switchTab('runway'); lsSet(RUNWAY_KEY, '0'); runwayApply(); });
+  ok(await page.isVisible('#tab-add') && !(await page.isVisible('#tab-runway')), 'turning it off while on Runway lands on Add');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -1833,7 +1861,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
