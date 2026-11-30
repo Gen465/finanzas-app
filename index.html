@@ -393,6 +393,102 @@
       .kpi-value { font-size: 1.1rem; }
     }
 
+    /* ── Add tab: month header + category grid ───────────── */
+    .add-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+    .month-step { width:44px; height:44px; border-radius:12px; border:1px solid var(--border); background:var(--card);
+      color:var(--text); font-size:1.2rem; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    .month-step:active { background:var(--bg); transform:scale(0.96); }
+    .month-name { font-size:1rem; font-weight:700; letter-spacing:-0.01em; }
+    .add-total { background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px; margin-bottom:12px; }
+    .add-total .lbl { font-size:0.72rem; font-weight:600; color:var(--muted); }
+    .add-total .val { font-size:1.75rem; font-weight:800; letter-spacing:-0.02em; font-variant-numeric:tabular-nums; margin-top:2px; }
+    .add-total .ccy-line { font-size:0.75rem; color:var(--muted); margin-top:4px; font-variant-numeric:tabular-nums; }
+    .add-bar { display:flex; gap:8px; margin-bottom:14px; }
+    .seg { flex:1; display:flex; background:var(--border); border-radius:12px; padding:3px; }
+    .seg button { flex:1; min-height:40px; border:none; background:none; border-radius:10px; font:inherit; font-size:0.88rem;
+      font-weight:600; color:var(--muted); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    .seg button.on { background:var(--card); color:var(--text); box-shadow:0 1px 3px rgba(15,23,42,.12); }
+    .xfer-btn { min-height:46px; padding:0 16px; border-radius:12px; border:1px solid var(--border); background:var(--card);
+      font:inherit; font-size:0.88rem; font-weight:600; color:var(--accent); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    .xfer-btn:active { background:var(--accent-light); }
+    .cat-grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:14px 6px; }
+    @media (min-width:600px) { .cat-grid { grid-template-columns:repeat(6, 1fr); } }
+    .cat { display:flex; flex-direction:column; align-items:center; gap:6px; border:none; background:none; padding:2px 0;
+      font:inherit; color:var(--text); cursor:pointer; -webkit-tap-highlight-color:transparent; min-width:0; }
+    .cat .dot { width:64px; height:64px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+      background:color-mix(in srgb, var(--c) 12%, white); color:var(--c); font-size:0.78rem; font-weight:700;
+      font-variant-numeric:tabular-nums; letter-spacing:-0.01em; transition:transform 0.1s ease-out; padding:0 4px; text-align:center; }
+    .cat.spent .dot { background:var(--c); color:#fff; }
+    .cat:active .dot { transform:scale(0.92); }
+    .cat:focus-visible { outline:none; }
+    .cat:focus-visible .dot { outline:3px solid var(--accent-2); outline-offset:2px; }
+    .cat .name { font-size:0.72rem; font-weight:500; line-height:1.2; text-align:center; max-width:100%;
+      display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+    .add-empty { text-align:center; color:var(--muted); font-size:0.85rem; padding:24px 8px; line-height:1.5; }
+
+    /* ── Input sheet ─────────────────────────────────────── */
+    .scrim { position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:590; opacity:0; display:none; touch-action:none; }
+    .sheet { position:fixed; left:0; right:0; bottom:0; margin:0 auto; width:100%; max-width:520px; z-index:600;
+      background:var(--card); border-radius:20px 20px 0 0; box-shadow:0 -10px 32px rgba(15,23,42,.2);
+      display:none; flex-direction:column; max-height:94vh; max-height:94dvh; outline:none;
+      padding-bottom:env(safe-area-inset-bottom, 0px); will-change:transform; }
+    .sheet.open, .scrim.open { display:flex; }
+    .scrim.open { display:block; }
+    .sheet-grab { touch-action:none; cursor:grab; padding:8px 16px 4px; user-select:none; -webkit-user-select:none; }
+    .sheet-grab::before { content:''; display:block; width:38px; height:5px; border-radius:3px; background:var(--border); margin:0 auto 8px; }
+    .sheet-title { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .sheet-title h3 { font-size:1.05rem; font-weight:700; letter-spacing:-0.01em; display:flex; align-items:center; gap:8px; min-width:0; }
+    .sheet-title h3 .swatch { width:12px; height:12px; border-radius:50%; background:var(--c, var(--accent)); flex:none; }
+    .sheet-title h3 span.t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .sheet-x { width:36px; height:36px; border-radius:50%; border:none; background:var(--bg); color:var(--muted); font-size:1.1rem; cursor:pointer; flex:none; }
+    .sheet-scroll { overflow-y:auto; overscroll-behavior:contain; padding:4px 16px 8px; flex:1 1 auto; min-height:0; }
+    .amt-row { display:flex; gap:8px; margin:6px 0 12px; }
+    .amt { flex:1; min-width:0; border:2px solid transparent; border-radius:14px; background:var(--bg); padding:8px 12px; text-align:right;
+      font:inherit; cursor:pointer; color:var(--text); }
+    .amt.on { border-color:var(--accent-2); background:var(--card); }
+    .amt .cap { display:block; font-size:0.68rem; font-weight:600; color:var(--muted); text-align:left; }
+    .amt .num { display:block; font-size:2.1rem; font-weight:800; letter-spacing:-0.03em; font-variant-numeric:tabular-nums; line-height:1.15;
+      white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .amt-row.two .amt .num { font-size:1.45rem; }
+    .amt .num.zero { color:var(--muted); font-weight:600; }
+    .fld-lbl { font-size:0.7rem; font-weight:600; color:var(--muted); margin:10px 0 6px; display:flex; justify-content:space-between; }
+    .chips { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; margin:0 -16px; padding:0 16px 2px; scroll-snap-type:x proximity; scroll-padding-inline:16px; }
+    .chips::-webkit-scrollbar { display:none; }
+    .chip { flex:none; min-height:38px; padding:0 14px; border-radius:999px; border:1px solid var(--border); background:var(--card);
+      font:inherit; font-size:0.85rem; font-weight:500; color:var(--text); cursor:pointer; white-space:nowrap; scroll-snap-align:start;
+      -webkit-tap-highlight-color:transparent; display:inline-flex; align-items:center; gap:6px; }
+    .chip small { font-size:0.68rem; color:var(--muted); font-weight:600; }
+    .chip.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+    .chip.on small { color:#dbeafe; }
+    .chip:disabled { opacity:0.35; cursor:default; }
+    .chip input[type=date] { border:none; background:transparent; font:inherit; color:inherit; min-height:36px; }
+    .note-in { width:100%; font:inherit; font-size:1rem; padding:11px 12px; border:1px solid var(--border); border-radius:12px;
+      background:var(--card); color:var(--text); }
+    .note-in:focus, .amt:focus-visible, .chip:focus-visible, .key:focus-visible, .sheet-save:focus-visible { outline:3px solid var(--accent-2); outline-offset:1px; }
+    .sheet-err { min-height:1.1em; font-size:0.75rem; color:var(--red); margin-top:8px; }
+    .sheet-foot { padding:6px 12px 10px; border-top:1px solid var(--border); background:var(--card); flex:none; }
+    .keypad { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
+    .key { height:52px; border:none; border-radius:12px; background:var(--bg); font:inherit; font-size:1.45rem; font-weight:500;
+      color:var(--text); cursor:pointer; font-variant-numeric:tabular-nums; -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+    .key:active { background:var(--border); transform:scale(0.96); }
+    .sheet-save { width:100%; margin-top:8px; min-height:52px; border:none; border-radius:14px; background:var(--accent); color:#fff;
+      font:inherit; font-size:1rem; font-weight:700; cursor:pointer; touch-action:manipulation; }
+    .sheet-save:disabled { background:var(--border); color:var(--muted); cursor:default; }
+    .sheet-save:not(:disabled):active { transform:scale(0.98); }
+    @media (prefers-reduced-motion: reduce) {
+      .sheet, .scrim { transition:opacity 180ms ease; }
+      .key:active, .cat:active .dot, .sheet-save:active, .month-step:active { transform:none; }
+    }
+
+    /* ── Undo bar ─────────────────────────────────────────── */
+    .undo-bar { position:fixed; left:50%; bottom:calc(76px + env(safe-area-inset-bottom, 0px)); transform:translate(-50%, 16px);
+      background:#0f172a; color:#fff; border-radius:14px; padding:6px 6px 6px 16px; display:flex; align-items:center; gap:12px;
+      font-size:0.875rem; z-index:450; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; max-width:calc(100% - 32px); }
+    .undo-bar.show { opacity:1; transform:translate(-50%, 0); pointer-events:auto; }
+    .undo-bar span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .undo-bar button { border:none; background:none; color:#93c5fd; font:inherit; font-weight:700; padding:10px 12px; cursor:pointer; border-radius:10px; flex:none; }
+    .undo-bar button:active { background:rgba(255,255,255,.08); }
+
     /* ── Auth gate ───────────────────────────────────────── */
     .auth-gate { position:fixed; inset:0; z-index:1000; background:var(--bg);
       display:none; align-items:center; justify-content:center;
@@ -442,7 +538,7 @@
 
   <header>
     <div class="header-row">
-      <h1>Finanzas<span id="tabLabel">Dashboard</span></h1>
+      <h1>Finanzas<span id="tabLabel">Add</span></h1>
       <div class="header-actions">
         <div style="position:relative" id="yearWrap">
           <button class="year-pill" id="yearBtn" onclick="toggleYearMenu()">2026</button>
@@ -455,8 +551,13 @@
 
   <main>
 
+    <!-- Add (input home) -->
+    <div class="tab-panel active" id="tab-add">
+      <div id="addContent"><div class="spinner"></div></div>
+    </div>
+
     <!-- Dashboard -->
-    <div class="tab-panel active" id="tab-dashboard">
+    <div class="tab-panel" id="tab-dashboard">
       <div id="dashContent"><div class="spinner"></div></div>
     </div>
 
@@ -541,7 +642,10 @@
   </main>
 
   <nav>
-    <button class="nav-btn active" data-tab="dashboard">
+    <button class="nav-btn active" data-tab="add">
+      <span class="nav-icon">➕</span>Add
+    </button>
+    <button class="nav-btn" data-tab="dashboard">
       <span class="nav-icon">📊</span>Dashboard
     </button>
     <button class="nav-btn" data-tab="transactions">
@@ -566,6 +670,9 @@
 
 </div>
 <div class="toast" id="toast"></div>
+<div class="undo-bar" id="undoBar" role="status" aria-live="polite"><span></span><button onclick="undoLast()">Undo</button></div>
+<div class="scrim" id="scrim" onclick="closeSheet()"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true" tabindex="-1"></div>
 
 <script>
 const SB_URL = 'https://amkactcllziblbxocoik.supabase.co';
@@ -596,7 +703,7 @@ async function authHeaders(extra = {}) {
 }
 
 let activeYear = 2026;
-let activeTab  = 'dashboard';
+let activeTab  = 'add';
 let dashView   = 'month';
 let dashMonth  = new Date().getMonth();
 let txYear     = new Date().getFullYear();
@@ -732,7 +839,7 @@ function monthKey(m, yr) { return `${MONTHS_ES[m]}-${yy(yr)}`; }
 
 // ── Tab switching ───────────────────────────────────────────────────────────
 const TAB_LABELS = {
-  dashboard:'Dashboard', transactions:'Activity', budget:'Budget',
+  add:'Add', dashboard:'Dashboard', transactions:'Activity', budget:'Budget',
   balances:'Balances', runway:'Runway', mortgage:'Mortgage', settings:'Settings'
 };
 
@@ -743,6 +850,7 @@ function switchTab(tab) {
   document.querySelector(`[data-tab="${tab}"]`).classList.add('active');
   document.getElementById('tabLabel').textContent = TAB_LABELS[tab];
   activeTab = tab;
+  if (tab === 'add')          loadAdd();
   if (tab === 'dashboard')    loadDashboard();
   if (tab === 'transactions') loadTransactions();
   if (tab === 'budget')       loadBudget();
@@ -3748,6 +3856,432 @@ async function signOut() {
   await sb.auth.signOut({ scope: 'local' });
 }
 
+// ── Add tab: category grid + input sheet (P1) ───────────────────────────────
+// Writes follow the P1 contract: never send from_account, month_year or
+// currency (the tx_sync trigger sets them); amounts stay in the account's own
+// currency and are never converted.
+const LAST_ACCT_KEY = 'fin.lastAccountId';
+const addState = { type: 'Expense', y: new Date().getFullYear(), m: new Date().getMonth() };
+let CAT_ROWS  = null;   // rows of public.categories (category, sub_category)
+let CATS_SEEN = null;   // { Expense:Set, Income:Set } categories used per type
+const CAT_TONE = ['#c2410c', '#0e7490', '#6d28d9'];   // CAT_GROUPS order
+const TONE_OTHER = '#475569', TONE_INCOME = '#047857';
+
+function lsGet(k)    { try { return localStorage.getItem(k); } catch(e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch(e) {} }
+
+async function dbDelete(table, qs) {
+  const r = await fetch(`${SB_URL}/rest/v1/${table}${qs}`, { method: 'DELETE', headers: await authHeaders() });
+  if (!r.ok) throw new Error(await r.text());
+}
+
+const liveAccounts = () => ACCOUNTS.filter(a => !a.archived);
+const acctLabel    = a => a ? (a.short_name || a.name) : '?';
+function defaultAccountId() {
+  const last = lsGet(LAST_ACCT_KEY);
+  if (last && ACCT_BY_ID[last] && !ACCT_BY_ID[last].archived) return last;
+  const live = liveAccounts();
+  return (live.find(a => a.type === 'debit') || live[0] || {}).id || null;
+}
+function ccySymbol(ccy) {
+  try { return new Intl.NumberFormat('de-DE', { style:'currency', currency: ccy }).formatToParts(0).find(p => p.type === 'currency').value; }
+  catch(e) { return ccy; }
+}
+function isoLocal(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function catTone(cat, type) {
+  if (type === 'Income') return TONE_INCOME;
+  const i = CAT_GROUPS.findIndex(g => g.cats.includes(cat));
+  return i >= 0 ? CAT_TONE[i] : TONE_OTHER;
+}
+const subCats = cat => (CAT_ROWS || []).filter(r => r.category === cat && r.sub_category).map(r => r.sub_category);
+
+async function loadCategoryMeta(force = false) {
+  if (CAT_ROWS && CATS_SEEN && !force) return;
+  const [cats, seen] = await Promise.all([
+    dbGet('categories', '?select=category,sub_category&order=category.asc,sub_category.asc'),
+    dbGet('transactions', '?type=in.(Expense,Income)&select=type,category&order=date.desc&limit=5000')
+  ]);
+  CAT_ROWS = cats;
+  CATS_SEEN = { Expense: new Set(), Income: new Set() };
+  seen.forEach(r => { if (r.category && CATS_SEEN[r.type]) CATS_SEEN[r.type].add(r.category); });
+}
+function gridCategories(type) {
+  const byName = (a, b) => a.localeCompare(b, 'es');
+  if (type === 'Income') return [...CATS_SEEN.Income].sort(byName);
+  const ordered = CAT_GROUPS.flatMap(g => g.cats);
+  return [...ordered, ...[...CATS_SEEN.Expense].filter(c => !ordered.includes(c)).sort(byName)];
+}
+
+function addStep(delta) {
+  const d = new Date(addState.y, addState.m + delta, 1);
+  addState.y = d.getFullYear(); addState.m = d.getMonth();
+  loadAdd();
+}
+function addSetType(t) { addState.type = t; loadAdd(); }
+
+let _addSeq = 0;
+async function loadAdd() {
+  const el = document.getElementById('addContent');
+  const seq = ++_addSeq;
+  if (!el.dataset.ready) el.innerHTML = '<div class="spinner"></div>';
+  try {
+    if (!ACCOUNTS.length) await loadAccounts();
+    await loadCategoryMeta();
+    const mk   = monthKey(addState.m, addState.y);
+    const rows = await txGetAllCcy(`?month_year=eq.${mk}&type=eq.${addState.type}&select=category,amount,currency`);
+    if (seq !== _addSeq) return;   // a newer render started (fast month switching)
+
+    const byCat = {}, otherCcy = {};
+    let total = 0;
+    rows.forEach(r => {
+      if (r.currency === BASE_CCY) { total += +r.amount; byCat[r.category] = (byCat[r.category] || 0) + +r.amount; }
+      else otherCcy[r.currency] = (otherCcy[r.currency] || 0) + +r.amount;   // never added to EUR
+    });
+    const cats   = gridCategories(addState.type);
+    const isExp  = addState.type === 'Expense';
+    const ccyLine = Object.entries(otherCcy).map(([c, v]) =>
+      `<div class="ccy-line">${c === 'MXN' ? 'Pesos' : c}: ${fmt(v, 0, c)} · not in the total</div>`).join('');
+
+    el.innerHTML = `
+      <div class="add-head">
+        <button class="month-step" onclick="addStep(-1)" aria-label="Previous month">‹</button>
+        <div class="month-name">${MONTHS_FULL[addState.m]} ${addState.y}</div>
+        <button class="month-step" onclick="addStep(1)" aria-label="Next month">›</button>
+      </div>
+      <div class="add-total">
+        <div class="lbl">All accounts · ${isExp ? 'spent' : 'received'} in ${MONTHS_ES[addState.m]}-${yy(addState.y)}</div>
+        <div class="val">${fmt(total, 2)}</div>
+        ${ccyLine}
+      </div>
+      <div class="add-bar">
+        <div class="seg" role="tablist" aria-label="Entry type">
+          <button role="tab" aria-selected="${isExp}" class="${isExp ? 'on' : ''}" onclick="addSetType('Expense')">Expenses</button>
+          <button role="tab" aria-selected="${!isExp}" class="${!isExp ? 'on' : ''}" onclick="addSetType('Income')">Income</button>
+        </div>
+      </div>
+      ${cats.length ? `<div class="cat-grid">${cats.map((c, i) => {
+        const v = byCat[c] || 0;
+        return `<button class="cat${v ? ' spent' : ''}" style="--c:${catTone(c, addState.type)}" data-i="${i}" aria-label="${escHtml(c)}${v ? ', ' + fmt(v, 2) : ''}">
+          <span class="dot">${v ? fmt(v, 0) : '—'}</span><span class="name">${escHtml(c)}</span></button>`;
+      }).join('')}</div>`
+      : `<div class="add-empty">No ${isExp ? 'expense' : 'income'} categories yet.<br>They appear here once the 1Money import or the database has some.</div>`}`;
+    el.dataset.ready = '1';
+    el.querySelectorAll('.cat').forEach(b => b.addEventListener('click', () => openEntrySheet(cats[+b.dataset.i], addState.type)));
+  } catch(e) {
+    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${escHtml(e.message)}</p></div>`;
+  }
+}
+
+// ── Sheet state + rendering ─────────────────────────────────────────────────
+const sheet = { mode: 'entry', type: 'Expense', category: null, sub: null, acct: null, to: null,
+                amt: '', amt2: '', field: 'amt', date: '', note: '', saving: false };
+const parseAmt = s => s ? parseFloat(s.replace(',', '.')) : 0;
+function amtText(s, ccy) {
+  if (!s) return { txt: `0 ${ccySymbol(ccy)}`, zero: true };
+  const [i, d] = s.split(',');
+  const int = (i || '0').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return { txt: `${int}${d !== undefined ? ',' + d : ''} ${ccySymbol(ccy)}`, zero: false };
+}
+const sheetCcy  = () => ACCT_BY_ID[sheet.acct]?.currency || BASE_CCY;
+const sheetCcy2 = () => ACCT_BY_ID[sheet.to]?.currency || BASE_CCY;
+const crossCcy  = () => sheet.mode === 'transfer' && sheet.acct && sheet.to && sheetCcy() !== sheetCcy2();
+
+function acctChips(selId, attr, disableId) {
+  return liveAccounts().map(a => `<button class="chip${a.id === selId ? ' on' : ''}" data-${attr}="${a.id}"
+      aria-pressed="${a.id === selId}"${a.id === disableId ? ' disabled' : ''}>${escHtml(acctLabel(a))}${a.currency !== BASE_CCY ? ` <small>${a.currency}</small>` : ''}</button>`).join('');
+}
+function dateChips() {
+  const t = new Date(), today = isoLocal(t), yest = isoLocal(new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1));
+  const other = sheet.date !== today && sheet.date !== yest;
+  return `<button class="chip${sheet.date === today ? ' on' : ''}" data-date="${today}">Today</button>
+    <button class="chip${sheet.date === yest ? ' on' : ''}" data-date="${yest}">Yesterday</button>
+    <label class="chip${other ? ' on' : ''}" aria-label="Pick a date"><input type="date" id="sheetDate" value="${other ? sheet.date : ''}" max="2100-12-31"></label>`;
+}
+
+function renderSheet() {
+  const s = sheet, isX = s.mode === 'transfer';
+  const tone = isX ? 'var(--accent)' : catTone(s.category, s.type);
+  const title = isX ? 'Transfer' : `${escHtml(s.category)}${s.type === 'Income' ? ' · income' : ''}`;
+  const subs = isX ? [] : subCats(s.category);
+  document.getElementById('sheet').innerHTML = `
+    <div class="sheet-grab" id="sheetGrab">
+      <div class="sheet-title">
+        <h3 id="sheetTitle"><span class="swatch" style="--c:${tone}"></span><span class="t">${title}</span></h3>
+        <button class="sheet-x" onclick="closeSheet()" aria-label="Close">✕</button>
+      </div>
+    </div>
+    <div class="sheet-scroll">
+      <div class="amt-row" id="amtRow"></div>
+      ${isX ? `
+        <div class="fld-lbl">From</div><div class="chips" id="chipsFrom"></div>
+        <div class="fld-lbl">To</div><div class="chips" id="chipsTo"></div>`
+      : `<div class="fld-lbl">Account</div><div class="chips" id="chipsFrom"></div>`}
+      ${subs.length ? `<div class="fld-lbl">Sub-category <span>optional</span></div>
+        <div class="chips" id="chipsSub">${subs.map((x, i) => `<button class="chip${x === s.sub ? ' on' : ''}" data-sub="${i}" aria-pressed="${x === s.sub}">${escHtml(x)}</button>`).join('')}</div>` : ''}
+      <div class="fld-lbl">Date</div><div class="chips" id="chipsDate">${dateChips()}</div>
+      <div class="fld-lbl">Note</div>
+      <input class="note-in" id="sheetNote" type="text" maxlength="200" autocomplete="off" enterkeyhint="done"
+        placeholder="${!isX && s.category === 'Otros' ? 'What was it?' : 'Optional'}" value="${escHtml(s.note)}">
+      <div class="sheet-err" id="sheetErr" role="alert"></div>
+    </div>
+    <div class="sheet-foot">
+      <div class="keypad" id="keypad">
+        ${['1','2','3','4','5','6','7','8','9',',','0','back'].map(k =>
+          `<button class="key" data-k="${k}" aria-label="${k === 'back' ? 'Delete' : k === ',' ? 'Decimal comma' : k}">${k === 'back' ? '⌫' : k}</button>`).join('')}
+      </div>
+      <button class="sheet-save" id="sheetSave" onclick="saveSheet()">Save</button>
+    </div>`;
+  wireSheet(subs);
+  updSheet();
+}
+
+function updSheet() {
+  const s = sheet;
+  const a1 = amtText(s.amt, sheetCcy());
+  let html = `<button class="amt${s.field === 'amt' ? ' on' : ''}" data-f="amt" aria-label="Amount">
+      ${crossCcy() ? `<span class="cap">They send (${sheetCcy()})</span>` : ''}<span class="num${a1.zero ? ' zero' : ''}">${a1.txt}</span></button>`;
+  if (crossCcy()) {
+    const a2 = amtText(s.amt2, sheetCcy2());
+    html += `<button class="amt${s.field === 'amt2' ? ' on' : ''}" data-f="amt2" aria-label="Amount received">
+      <span class="cap">They receive (${sheetCcy2()}) · optional</span><span class="num${a2.zero ? ' zero' : ''}">${a2.txt}</span></button>`;
+  } else if (s.field === 'amt2') s.field = 'amt';
+  const row = document.getElementById('amtRow');
+  row.className = 'amt-row' + (crossCcy() ? ' two' : '');
+  row.innerHTML = html;
+  row.querySelectorAll('.amt').forEach(b => b.addEventListener('click', () => { s.field = b.dataset.f; updSheet(); }));
+
+  document.getElementById('chipsFrom').innerHTML = acctChips(s.acct, 'from', null);
+  const to = document.getElementById('chipsTo');
+  if (to) to.innerHTML = acctChips(s.to, 'to', s.acct);
+
+  const save = document.getElementById('sheetSave');
+  const why = sheetProblem();
+  save.disabled = !!why || s.saving;
+  save.textContent = s.saving ? 'Saving…' : (why && parseAmt(s.amt) > 0 ? why
+    : `Save${parseAmt(s.amt) > 0 ? ' ' + fmt(parseAmt(s.amt), 2, sheetCcy()) : ''}`);
+}
+function sheetProblem() {
+  const s = sheet;
+  if (!(parseAmt(s.amt) > 0)) return 'Enter an amount';
+  if (!s.acct || !ACCT_BY_ID[s.acct]) return s.mode === 'transfer' ? 'Pick the From account' : 'Pick an account';
+  if (s.mode === 'transfer') {
+    if (!s.to) return 'Pick the To account';
+    if (s.to === s.acct) return 'From and To must differ';
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s.date)) return 'Pick a date';
+  return '';
+}
+
+function keyIn(k) {
+  const f = sheet.field;
+  let v = sheet[f];
+  if (k === 'back') v = v.slice(0, -1);
+  else if (k === ',') { if (!v.includes(',')) v = (v || '0') + ','; }
+  else {
+    if (v.includes(',') && v.split(',')[1].length >= 2) return;
+    if (v.replace(',', '').length >= 9) return;
+    v = v === '0' ? k : v + k;
+  }
+  sheet[f] = v;
+  document.getElementById('sheetErr').textContent = '';
+  updSheet();
+}
+
+function wireSheet(subs) {
+  const el = document.getElementById('sheet');
+  el.querySelector('#keypad').addEventListener('click', e => { const b = e.target.closest('.key'); if (b) keyIn(b.dataset.k); });
+  el.querySelector('#chipsFrom').addEventListener('click', e => {
+    const b = e.target.closest('[data-from]'); if (!b) return;
+    sheet.acct = b.dataset.from;
+    if (sheet.to === sheet.acct) sheet.to = null;
+    updSheet();
+  });
+  el.querySelector('#chipsTo')?.addEventListener('click', e => {
+    const b = e.target.closest('[data-to]'); if (!b || b.disabled) return;
+    sheet.to = b.dataset.to; updSheet();
+  });
+  el.querySelector('#chipsSub')?.addEventListener('click', e => {
+    const b = e.target.closest('[data-sub]'); if (!b) return;
+    const v = subs[+b.dataset.sub];
+    sheet.sub = sheet.sub === v ? null : v;
+    el.querySelectorAll('#chipsSub .chip').forEach(c => { const on = subs[+c.dataset.sub] === sheet.sub; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
+  });
+  const dates = el.querySelector('#chipsDate');
+  dates.addEventListener('click', e => {
+    const b = e.target.closest('[data-date]'); if (!b) return;
+    sheet.date = b.dataset.date; dates.innerHTML = dateChips(); updSheet();
+  });
+  dates.addEventListener('change', e => {
+    if (e.target.id !== 'sheetDate' || !e.target.value) return;
+    sheet.date = e.target.value; dates.innerHTML = dateChips(); updSheet();
+  });
+  const note = el.querySelector('#sheetNote');
+  note.addEventListener('input', () => { sheet.note = note.value; });
+  note.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); note.blur(); } });
+  initSheetDrag(el.querySelector('#sheetGrab'));
+}
+
+function openEntrySheet(category, type) {
+  Object.assign(sheet, { mode:'entry', type, category, sub:null, acct: defaultAccountId(), to:null,
+    amt:'', amt2:'', field:'amt', date: isoLocal(new Date()), note:'', saving:false });
+  renderSheet();
+  presentSheet(category === 'Otros' ? 'sheetNote' : null);
+}
+
+async function saveSheet() {
+  const s = sheet, why = sheetProblem();
+  if (why || s.saving) { document.getElementById('sheetErr').textContent = why; return; }
+  const body = { date: s.date, type: s.mode === 'transfer' ? 'Transfer' : s.type, account_id: s.acct,
+                 amount: Math.round(parseAmt(s.amt) * 100) / 100, source: 'manual', status: 'confirmed' };
+  if (s.mode === 'transfer') {
+    body.to_account_id = s.to;                       // the trigger sets category = destination name
+    if (crossCcy() && parseAmt(s.amt2) > 0) body.amount2 = Math.round(parseAmt(s.amt2) * 100) / 100;
+  } else {
+    body.category = s.category;
+    if (s.sub) body.sub_category = s.sub;
+  }
+  const note = s.note.trim();
+  if (note) body.notes = note;
+
+  s.saving = true; updSheet();
+  try {
+    const [row] = await dbPost('transactions', body);
+    lsSet(LAST_ACCT_KEY, s.acct);
+    const what = s.mode === 'transfer'
+      ? `${acctLabel(ACCT_BY_ID[s.acct])} → ${acctLabel(ACCT_BY_ID[s.to])}`
+      : s.category;
+    closeSheet();
+    showUndo(`Saved ${fmt(body.amount, 2, sheetCcy())} · ${what}`, row && row.id);
+    afterMoneyWrite();
+  } catch(e) {
+    s.saving = false; updSheet();
+    document.getElementById('sheetErr').textContent = 'Not saved: ' + (e.message || 'network error') + '. Try again.';
+  }
+}
+
+async function afterMoneyWrite() {
+  txAvailableMonths = null;                 // Activity's month list may have changed
+  CATS_SEEN = null;
+  try { await loadAccounts(); } catch(e) {}
+  if (activeTab === 'add')          loadAdd();
+  if (activeTab === 'balances')     loadBalances();
+  if (activeTab === 'transactions') loadTransactions();
+}
+
+// ── Undo bar (~5 s) ─────────────────────────────────────────────────────────
+let _undoT = null, _undoId = null;
+function showUndo(text, id) {
+  const bar = document.getElementById('undoBar');
+  _undoId = id || null;
+  bar.querySelector('span').textContent = text;
+  bar.querySelector('button').style.display = _undoId ? '' : 'none';
+  bar.classList.add('show');
+  clearTimeout(_undoT);
+  _undoT = setTimeout(hideUndo, 5000);
+}
+function hideUndo() { document.getElementById('undoBar').classList.remove('show'); _undoId = null; }
+async function undoLast() {
+  const id = _undoId;
+  if (!id) return;
+  hideUndo();
+  try { await dbDelete('transactions', `?id=eq.${encodeURIComponent(id)}`); toast('Entry removed'); afterMoneyWrite(); }
+  catch(e) { toast('Undo failed: ' + e.message); }
+}
+
+// ── Sheet presentation: springs, drag-to-dismiss, reduced motion ───────────
+const SH = { y: 0, h: 0, raf: 0, open: false, lastFocus: null };
+const reducedMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+function setSheetY(y) {
+  SH.y = y;
+  document.getElementById('sheet').style.transform = `translate3d(0, ${y}px, 0)`;
+  document.getElementById('scrim').style.opacity = String(Math.max(0, Math.min(1, 1 - y / (SH.h || 1))));
+}
+// Spring from the current on-screen value (interruptible). response = seconds, damping = ratio.
+function springSheet(to, v0, response, damping, done) {
+  cancelAnimationFrame(SH.raf);
+  const k = Math.pow(2 * Math.PI / response, 2), c = 4 * Math.PI * damping / response;
+  let x = SH.y, v = v0, last = performance.now();
+  const step = now => {
+    const dt = Math.min(0.032, (now - last) / 1000); last = now;
+    v += (-k * (x - to) - c * v) * dt; x += v * dt;
+    if (Math.abs(x - to) < 0.5 && Math.abs(v) < 20) { setSheetY(to); if (done) done(); return; }
+    setSheetY(x); SH.raf = requestAnimationFrame(step);
+  };
+  SH.raf = requestAnimationFrame(step);
+}
+function presentSheet(focusId) {
+  const el = document.getElementById('sheet'), scrim = document.getElementById('scrim');
+  SH.lastFocus = document.activeElement;
+  el.classList.add('open'); scrim.classList.add('open');
+  el.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+  SH.open = true;
+  SH.h = el.getBoundingClientRect().height;
+  if (focusId) document.getElementById(focusId).focus();   // synchronous: keeps the keyboard on iOS
+  else el.focus({ preventScroll: true });
+  if (reducedMotion()) {
+    cancelAnimationFrame(SH.raf); el.style.transform = 'none';
+    el.style.opacity = '0'; scrim.style.opacity = '0';
+    requestAnimationFrame(() => { el.style.opacity = '1'; scrim.style.opacity = '1'; });
+    return;
+  }
+  el.style.opacity = '1';
+  setSheetY(SH.h);
+  springSheet(0, 0, 0.35, 1);
+}
+function closeSheet(v0 = 0) {
+  if (!SH.open) return;
+  SH.open = false;
+  const el = document.getElementById('sheet'), scrim = document.getElementById('scrim');
+  const finish = () => {
+    el.classList.remove('open'); scrim.classList.remove('open');
+    el.setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = '';
+    if (SH.lastFocus && SH.lastFocus.focus) SH.lastFocus.focus({ preventScroll: true });
+  };
+  if (reducedMotion()) { el.style.opacity = '0'; scrim.style.opacity = '0'; setTimeout(finish, 180); return; }
+  SH.h = el.getBoundingClientRect().height;
+  springSheet(SH.h, Math.max(v0, 0), 0.3, 1, finish);
+}
+function rubberband(over, dim, c = 0.55) { return (over * dim * c) / (dim + c * Math.abs(over)); }
+function initSheetDrag(grab) {
+  let startY = 0, startSheetY = 0, hist = [], dragging = false;
+  grab.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    dragging = true; grab.setPointerCapture(e.pointerId);
+    cancelAnimationFrame(SH.raf);                       // grab it mid-flight
+    startY = e.clientY; startSheetY = SH.y; hist = [{ y: e.clientY, t: e.timeStamp }];
+    SH.h = document.getElementById('sheet').getBoundingClientRect().height;
+  });
+  grab.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const raw = startSheetY + (e.clientY - startY);
+    setSheetY(raw < 0 ? rubberband(raw, SH.h) : raw);   // resist above the open position
+    hist.push({ y: e.clientY, t: e.timeStamp }); if (hist.length > 6) hist.shift();
+  });
+  const end = e => {
+    if (!dragging) return;
+    dragging = false;
+    const a = hist[0], b = hist[hist.length - 1];
+    const v = b && a && b.t > a.t ? (b.y - a.y) / ((b.t - a.t) / 1000) : 0;   // px/s
+    const projected = SH.y + (v / 1000) * 0.99 / (1 - 0.99);
+    if (reducedMotion()) { if (SH.y > SH.h * 0.3) closeSheet(); else setSheetY(0); return; }
+    if (projected > SH.h * 0.4) closeSheet(v);
+    else springSheet(0, v, 0.3, 0.8);
+  };
+  grab.addEventListener('pointerup', end);
+  grab.addEventListener('pointercancel', end);
+}
+document.addEventListener('keydown', e => {
+  if (!SH.open) return;
+  if (e.key === 'Escape') { closeSheet(); return; }
+  if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+  if (/^[0-9]$/.test(e.key)) { keyIn(e.key); e.preventDefault(); }
+  else if (e.key === ',' || e.key === '.') { keyIn(','); e.preventDefault(); }
+  else if (e.key === 'Backspace') { keyIn('back'); e.preventDefault(); }
+  else if (e.key === 'Enter') { saveSheet(); e.preventDefault(); }
+});
+
 // ── App start ───────────────────────────────────────────────────────────────
 let appStarted = false;
 async function startApp() {
@@ -3764,7 +4298,7 @@ async function startApp() {
     dot.title = 'Connection failed';
     toast('Cannot connect to database');
   }
-  loadDashboard();
+  loadAdd();
   renderSecurity();
   const { data } = await sb.auth.passkey.list();
   if (data && data.length === 0 && window.PublicKeyCredential) toast('Tip: add a passkey in Settings → Security');
