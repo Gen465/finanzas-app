@@ -30,7 +30,7 @@ build plan `docs/p2-build-plan.md`.
 |---|---|---|---|
 | **matched** | Same account, same signed amount, confirmed leg within the date tolerance. | None: a link only (`bank_lines.tx_id`). Shown as "Matched (n)", collapsed, each one can be unlinked. | 0 |
 | **recurring_match** | Line matches an **expected** leg: date compared with `recurring_due` (±5 days), amount exact or within the recurring tolerance. | Same as Confirm in P1: patch `status:'confirmed'`, `date` = bank date, `amount` = bank amount when it differs. `recurring_id` / `recurring_due` stay. Link. | the leg (the entry starts to count) |
-| **confirm_proposed** | Line matches a **proposed** row (P4 receipt / screenshot). | Patch `status:'confirmed'` (+ date / amount from the bank when they differ). Link. | the leg |
+| **confirm_proposed** | Line matches a **proposed** row (P4 receipt / screenshot). | Patch `status:'confirmed'`; the receipt's date stays. A near match (pass 4) also sets the bank amount, or the bank date when it is 4–10 days away. Link. | the leg |
 | **mismatch** | An app entry is clearly this line but one field is off: `amount`, `date`, `account`, or `amount2` (cross-currency transfer). | Patch that one field to the bank's value, with `expect` = the old value (stale-check). Link. | new leg − old leg |
 | **transfer_pair** | A line's counterparty is one of the owner's own accounts (or two opposite lines on two own accounts), and the app has no transfer. | Insert one Transfer from → to (`amount2` only from a line in the destination currency, never computed). Link the line(s). | both legs |
 | **card_settlement** | A current-account line whose counterparty resolves to a **credit_card** account (settlement text or learned rule). | Insert Transfer current → card for the bank amount. Link. If a current → card transfer already exists with another amount: **mismatch** (amount) instead. | both legs |
@@ -66,7 +66,7 @@ All in one constant (`RECON_TOL`) so they can be tuned without touching logic.
 | Amount mismatch, ordinary entries | Within 5 % or the absolute tolerance, date ±3, **and** similarity ≥ 0.5. |
 | Date mismatch | Exact amount, 4–10 days apart, similarity ≥ 0.5. |
 | Transfer amount mismatch | Same from/to accounts (line counterparty resolves to the other account), date ±5, any amount (card bills are often estimated). |
-| Wrong account | Exact amount, date ±3, same currency, and similarity ≥ 0.5 or the entry's account has no coverage on that date. |
+| Wrong account | Exact amount, date ±3, same currency, and similarity ≥ 0.5 or the entry's account has no coverage on that date. A line whose counterparty is an own account only considers transfers to that account. |
 | Grace at the end of coverage | Legs dated in the last 3 days of coverage are "pending", not missing in bank (card payments book 1–3 days later). |
 | Duplicate window | ±2 days. |
 
@@ -82,7 +82,9 @@ sees what earlier passes left unmatched. Within a pass, candidate pairs are sort
 greedily one-to-one. For identical amounts on nearby days this pairs them in date order (the minimum total distance).
 
 1. **Exact**: same account, same signed amount, date window by status. confirmed → link; proposed →
-   `confirm_proposed`; expected → `recurring_match`.
+   `confirm_proposed`; expected → `recurring_match`. Exception: a confirmed **transfer** leg whose line names (by
+   identifier) a different own account than the transfer's other side → `mismatch(account)` on that other side
+   (e.g. logged from SAV2, the bank says SAV1).
 2. **Recurring, near amount**: expected legs vs lines, ±5 days from `recurring_due`, recurring amount tolerance.
 3. **Transfers, near**: unmatched transfer legs vs lines whose counterparty resolves to the leg's other account:
    amount differs → `mismatch(amount)`; the `to` leg of a cross-currency transfer with `amount2` null →
@@ -175,8 +177,9 @@ bank(M)     = balance_after of the last line ≤ M (or a value the owner types)
 difference  = bank(M) − app(M)
 flags       = Σ effects (dated ≤ M) of the account's open proposals
 timing      = Σ linked pairs that straddle M (+line if the bank booked it ≤ M and the entry is later; −leg if the reverse)
-pending     = −Σ unmatched confirmed legs ≤ M that are inside the grace days or not covered yet
-unexplained = difference − flags − timing − pending           → 0.00 = ok
+pending     = −Σ confirmed legs ≤ M that are neither linked nor in an open proposal (grace days, no coverage yet)
+ignored     = Σ lines ≤ M the owner marked "not tracked in the app"
+unexplained = difference − flags − timing − pending − ignored  → 0.00 = ok
 ```
 
 Status: `ok` (difference 0), `explained` (difference ≠ 0, unexplained 0), `unexplained`, `no_anchor`, `no_bank`.
@@ -208,5 +211,7 @@ Coverage: CUR and SAV1 2026-10-01 … 2026-10-31. CARD and MXS none. Learned rul
 | E14 | CUR 10-05 −15.00 "GYM VIDA" | Expense **SAV1** 10-05 15.00 note "gym vida" | **mismatch(account)**: SAV1 → CUR |
 | E15 | CUR 10-01 −75.00 "SUPER DEMO" | Expense CUR 10-09 75.00 Super | **mismatch(date)** 10-09 → 10-01 (8 days, rule agrees) |
 
-The prototype tests run these cases (and more: month ends, leap day, ties, Skip, proposed rows), see
-`tests/recon-matcher.test.js`.
+The prototype tests run these cases and more (month ends, leap day, year end, ties, weekly rules, Skip, proposed
+rows, pinned / tied rules, broken balance chains, re-runs, the balance check): `node tests/recon-matcher.test.js`
+(65 cases). A dismissed proposal is matched by `dedupe_key`; the caller inserts with `on_conflict=dedupe_key` and
+`ignore-duplicates`, then marks open proposals whose key is no longer produced as `superseded`.

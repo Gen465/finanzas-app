@@ -4561,6 +4561,473 @@ function recurringPlan(rule, todayISO, existingDue = []) {
 }
 // </recurring-pure>
 
+// ── Reconciliation: matcher (pure: no DOM, no network) ──────────────────────
+// Spec: docs/p2-matcher.md. tests/recon-matcher.test.js evaluates exactly this block between the markers.
+// Nothing calls it yet (P2 build sessions wire it to the Inbox and the review queue).
+// <recon-pure>
+const RECON_VERSION = 'm1';
+const RECON_TOL = {
+  dateDays: 3,          // bank date vs entry date (confirmed / proposed)
+  recurringDays: 5,     // bank date vs recurring_due (expected)
+  transferDays: 5,      // transfer legs whose counterparty is the other own account
+  wideDateDays: 10,     // exact amount, date mismatch
+  graceDays: 3,         // last days of coverage: unmatched entries are pending, not missing
+  dupDays: 2,
+  recurringPct: 0.10,
+  amountPct: 0.05,
+  simMin: 0.5,
+  abs: { EUR: 100, MXN: 2000 }   // absolute amount tolerance in cents of each currency
+};
+const RECON_NOISE = new Set(['SEPA', 'IDEAL', 'PAS', 'TERMINAL', 'NR', 'REF', 'TRANSACTIE', 'BV', 'NV', 'CCV', 'EUR',
+  'BETAALAUTOMAAT', 'DATUM', 'OMSCHRIJVING', 'IBAN', 'BIC', 'KENMERK', 'MACHTIGING', 'INCASSO']);
+const RECON_RANK = { confirmed: 0, proposed: 1, expected: 2 };
+
+const rnCents = x => Math.round(Number(x) * 100);
+const rnUnits = c => Math.round(c) / 100;
+const rnDay   = s => { const [y, m, d] = s.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000); };
+const rnMonth = s => s.slice(0, 8) + '01';
+const rnId    = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const rnCmp   = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+// Text → comparable tokens: no accents, upper case, no numbers / references / payment-rail noise.
+function reconNorm(s) {
+  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ').split(' ')
+    .filter(t => t.length > 1 && (t.match(/\d/g) || []).length < 4 && !/^\d+$/.test(t) && !RECON_NOISE.has(t));
+}
+
+// Key for learned rules: the counterparty's account identifier when there is one, else its name.
+function reconCpKey(line) {
+  const id = rnId(line.counterparty_ident);
+  if (id.length >= 6) return 'IBAN:' + id;
+  const t = reconNorm(line.counterparty_name || line.description).slice(0, 3);
+  return t.length ? 'NAME:' + t.join(' ') : null;
+}
+
+// A transaction seen from each account it touches. cents: signed, in that account's currency;
+// null = unknown (cross-currency transfer without amount2). anchor: the date compared with the bank.
+function reconLegs(txs, acc) {
+  const out = [];
+  for (const t of txs) {
+    const amt = rnCents(t.amount);
+    const base = { tx: t, status: t.status, anchor: t.status === 'expected' && t.recurring_due ? t.recurring_due : t.date };
+    if (t.type === 'Transfer') {
+      const cross = (acc[t.account_id] || {}).currency !== (acc[t.to_account_id] || {}).currency;
+      out.push({ ...base, leg: 'from', account: t.account_id, other: t.to_account_id, cross, cents: -amt });
+      out.push({ ...base, leg: 'to', account: t.to_account_id, other: t.account_id, cross,
+                 cents: cross ? (t.amount2 == null ? null : rnCents(t.amount2)) : amt });
+    } else {
+      out.push({ ...base, leg: 'from', account: t.account_id, other: null, cross: false, cents: t.type === 'Income' ? amt : -amt });
+    }
+  }
+  out.forEach(g => { g.key = g.tx.id + ':' + g.leg; });
+  return out;
+}
+
+// What accepting a change does to confirmed balances: after − before, per account and date.
+function reconEffects(before, after, acc) {
+  const m = new Map();
+  const add = (tx, sign) => tx && reconLegs([tx], acc).forEach(g => {
+    if (g.status !== 'confirmed' || g.cents == null) return;
+    const k = g.account + '|' + g.tx.date;
+    m.set(k, (m.get(k) || 0) + sign * g.cents);
+  });
+  add(before, -1); add(after, 1);
+  return [...m].filter(([, c]) => c !== 0).map(([k, c]) => { const [account_id, date] = k.split('|'); return { account_id, date, amount: rnUnits(c) }; })
+    .sort((a, b) => rnCmp(a.account_id + a.date, b.account_id + b.date));
+}
+
+// input: { accounts, identifiers, rules, lines, txs, statements, anchors, tol }
+//  lines: { id, account_id, date, amount (signed), counterparty_name, counterparty_ident, description, bank_ref,
+//           tx_id, tx_leg, ignored }
+//  statements: { account_id, period_from, period_to, opening_balance, chain_ok } (coverage)
+//  anchors: { account_id, as_of, kind }: an account's opening anchor is where reconciliation starts
+// returns { links: [{line_id, tx_id, leg, kind:'matched'}], proposals: [...] }
+function reconcile(input) {
+  const T = { ...RECON_TOL, ...(input.tol || {}), abs: { ...RECON_TOL.abs, ...((input.tol || {}).abs || {}) } };
+  const acc = {}; (input.accounts || []).forEach(a => { acc[a.id] = a; });
+  const idents = input.identifiers || [], rules = input.rules || [];
+  const stmts = (input.statements || []).filter(s => s.chain_ok !== false);
+  const start = {};
+  (input.statements || []).forEach(s => { if (!start[s.account_id] || s.period_from < start[s.account_id]) start[s.account_id] = s.period_from; });
+  (input.anchors || []).filter(a => a.kind === 'opening').forEach(a => { start[a.account_id] = a.as_of; });
+  const inScope = (account, d) => !start[account] || d >= start[account];
+  const rc = l => rnCents(l.amount);
+  const ccyOf = id => (acc[id] || {}).currency;
+  const coverOf = (account, d) => stmts.find(s => s.account_id === account && s.period_from <= d && d <= s.period_to) || null;
+
+  const allLines = [...(input.lines || [])].sort((a, b) => rnCmp(a.date, b.date) || rnCmp(a.account_id || '', b.account_id || '') || rnCmp(a.id, b.id));
+  const txs = [...(input.txs || [])].sort((a, b) => rnCmp(a.date, b.date) || rnCmp(a.id, b.id));
+  const legs = reconLegs(txs, acc);
+  const linked = new Set(allLines.filter(l => l.tx_id).map(l => l.tx_id + ':' + l.tx_leg));
+  const lines = allLines.filter(l => !l.tx_id && !l.ignored && l.account_id && inScope(l.account_id, l.date));
+  const lineDone = new Set(), legDone = new Set(linked);
+  legs.forEach(g => { if (!inScope(g.account, g.anchor)) legDone.add(g.key); });
+  const links = [], props = [], patchByTx = {};
+
+  // ── helpers ──
+  const guessCache = new Map();
+  function guess(l) {
+    const key = reconCpKey(l);
+    if (!key) return null;
+    const ck = key + '|' + l.account_id;
+    if (guessCache.has(ck)) return guessCache.get(ck);
+    const c = rules.filter(r => r.key === key && (!r.account_id || r.account_id === l.account_id))
+      .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.hits || 0) - (a.hits || 0));
+    let r = c[0] || null;
+    if (r && !r.pinned && c[1] && !c[1].pinned && (c[1].hits || 0) === (r.hits || 0)) r = null;   // tie: no guess
+    guessCache.set(ck, r);
+    return r;
+  }
+  function ownOf(l) {                       // the own account a line's counterparty is, or null
+    const ci = rnId(l.counterparty_ident);
+    if (ci) {
+      const hit = new Set(idents.filter(i => (i.kind === 'iban' && rnId(i.value) === ci) ||
+                                             (i.kind === 'iban_suffix' && rnId(i.value) && ci.endsWith(rnId(i.value))))
+        .map(i => i.account_id));
+      if (hit.size === 1) { const a = [...hit][0]; if (a !== l.account_id) return { account: a, via: 'identifier' }; }
+    }
+    const text = ' ' + reconNorm(`${l.counterparty_name || ''} ${l.description || ''}`).join(' ') + ' ';
+    const st = new Set(idents.filter(i => i.kind === 'settlement_text').filter(i => {
+      const v = reconNorm(i.value).join(' ');
+      return v && text.includes(' ' + v + ' ');
+    }).map(i => i.account_id));
+    if (st.size === 1) { const a = [...st][0]; if (a !== l.account_id) return { account: a, via: 'settlement' }; }
+    const r = guess(l);
+    if (r && r.type === 'Transfer' && r.to_account_id && r.to_account_id !== l.account_id) return { account: r.to_account_id, via: 'rule' };
+    return null;
+  }
+  function sim(l, g) {
+    const a = new Set(reconNorm(`${l.counterparty_name || ''} ${l.description || ''}`));
+    const t = g.tx;
+    const b = new Set(reconNorm(`${t.notes || ''} ${t.type === 'Transfer' ? '' : t.category || ''} ${t.sub_category || ''}`));
+    let inter = 0; a.forEach(x => { if (b.has(x)) inter++; });
+    const uni = a.size + b.size - inter;
+    let s = uni ? inter / uni : 0;
+    const r = guess(l);
+    if (r && r.type !== 'Transfer' && t.type !== 'Transfer' && r.category === t.category) s = Math.max(s, 0.9);
+    if (r && r.type === 'Transfer' && t.type === 'Transfer' && r.to_account_id === g.other) s = Math.max(s, 0.9);
+    const o = ownOf(l);
+    if (o && t.type === 'Transfer' && o.account === g.other) s = Math.max(s, 0.9);
+    return s;
+  }
+  const dd = (l, g) => Math.abs(rnDay(l.date) - rnDay(g.anchor));
+  const tolAmt = (g, pct) => Math.max(T.abs[ccyOf(g.account)] || 0, Math.round(Math.abs(g.cents) * pct));
+  const freeLines = () => lines.filter(l => !lineDone.has(l.id));
+  const freeLegs = () => legs.filter(g => !legDone.has(g.key));
+  function take(pairs, fn) {
+    pairs.sort((x, y) => x.dd - y.dd || y.sim - x.sim || x.rank - y.rank || rnCmp(x.l.date, y.l.date) ||
+      rnCmp(x.g.anchor, y.g.anchor) || rnCmp(x.l.id, y.l.id) || rnCmp(x.g.key, y.g.key));
+    for (const p of pairs) {
+      if (lineDone.has(p.l.id) || legDone.has(p.g.key)) continue;
+      lineDone.add(p.l.id); legDone.add(p.g.key);
+      fn(p);
+    }
+  }
+  const linkOp = (l, txRef, leg) => ({ op: 'link', line_id: l.id, tx_id: txRef, leg });
+  const num = v => (v == null ? null : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v);
+  const expectOf = (tx, set) => Object.fromEntries([...new Set(['status', ...Object.keys(set)])].map(k => [k, num(tx[k] ?? null)]));
+  function prop(kind, o) {
+    const p = { kind, line_ids: [], tx_ids: [], fix: [], alternatives: [], reason: {}, confidence: 'medium', before: null, after: null, ...o };
+    props.push(p);
+    return p;
+  }
+  function link(l, g) {
+    links.push({ line_id: l.id, tx_id: g.tx.id, leg: g.leg, kind: 'matched' });
+    linked.add(g.key);
+  }
+  // A change to an existing entry (Confirm of an expected / proposed one, or a mismatch fix).
+  // A second leg of the same transaction joins the same proposal.
+  function addPatch(kind, l, g, set, confidence, reason) {
+    linked.add(g.key);
+    const ex = patchByTx[g.tx.id];
+    if (ex) {
+      Object.assign(ex.fix[0].set, set);
+      Object.assign(ex.fix[0].expect, expectOf(g.tx, set));
+      ex.after = { ...ex.after, ...set };
+      ex.line_ids.push(l.id); ex.fix.push(linkOp(l, g.tx.id, g.leg));
+      return ex;
+    }
+    const s = g.status === 'confirmed' ? { ...set } : { status: 'confirmed', ...set };
+    return patchByTx[g.tx.id] = prop(kind, {
+      date: l.date, line_ids: [l.id], tx_ids: [g.tx.id], confidence, reason,
+      fix: [{ op: 'patch_tx', id: g.tx.id, expect: expectOf(g.tx, s), set: s }, linkOp(l, g.tx.id, g.leg)],
+      before: g.tx, after: { ...g.tx, ...s }
+    });
+  }
+  const closeTx = tx => { legDone.add(tx.id + ':from'); legDone.add(tx.id + ':to'); };
+  const otherLinked = g => linked.has(g.tx.id + ':' + (g.leg === 'from' ? 'to' : 'from'));
+
+  // ── unknown account ──
+  allLines.filter(l => !l.account_id && !l.ignored && !l.tx_id).forEach(l =>
+    prop('unknown_account', { date: l.date, line_ids: [l.id], confidence: 'high', reason: { code: 'unknown_account' } }));
+
+  // ── opening anchors from statements ──
+  const hasOpening = new Set((input.anchors || []).filter(a => a.kind === 'opening').map(a => a.account_id));
+  const firstStmt = {};
+  (input.statements || []).forEach(s => {
+    if (s.opening_balance == null) return;
+    if (!firstStmt[s.account_id] || s.period_from < firstStmt[s.account_id].period_from) firstStmt[s.account_id] = s;
+  });
+  Object.values(firstStmt).filter(s => !hasOpening.has(s.account_id)).forEach(s => {
+    const asOf = (() => { const t = new Date((rnDay(s.period_from) - 1) * 86400000); return t.toISOString().slice(0, 10); })();
+    prop('opening_anchor', { date: s.period_from, confidence: 'medium', reason: { code: 'opening_from_statement', balance: Number(s.opening_balance) },
+      account_ids: [s.account_id], key_extra: s.account_id + '@' + asOf,
+      fix: [{ op: 'add_anchor', account_id: s.account_id, as_of: asOf, balance: Number(s.opening_balance), kind: 'opening' }] });
+  });
+
+  // ── 1. exact ──
+  let pairs = [];
+  for (const l of freeLines()) for (const g of freeLegs()) {
+    if (g.account !== l.account_id || g.cents == null || g.cents !== rc(l)) continue;
+    const d = dd(l, g);
+    if (d <= (g.status === 'expected' ? T.recurringDays : T.dateDays)) pairs.push({ l, g, dd: d, sim: sim(l, g), rank: RECON_RANK[g.status] ?? 3 });
+  }
+  take(pairs, ({ l, g }) => {
+    if (g.status === 'confirmed') {
+      // a transfer whose other side the bank names differently (logged from / to the wrong own account)
+      const o = g.tx.type === 'Transfer' ? ownOf(l) : null;
+      if (o && o.via === 'identifier' && o.account !== g.other && ccyOf(o.account) === ccyOf(g.other)) {
+        addPatch('mismatch', l, g, g.leg === 'from' ? { to_account_id: o.account } : { account_id: o.account }, 'medium',
+          { code: 'account', app: g.other, bank: o.account });
+      } else link(l, g);
+    } else if (g.status === 'proposed') addPatch('confirm_proposed', l, g, {}, 'high', { code: 'confirm' });
+    else addPatch('recurring_match', l, g, { date: l.date }, 'high', { code: 'confirm', due: g.tx.recurring_due, bank_date: l.date });
+  });
+
+  // ── 2. recurring, near amount ──
+  pairs = [];
+  for (const g of freeLegs()) {
+    if (g.status !== 'expected' || g.cents == null) continue;
+    const c = freeLines().filter(l => l.account_id === g.account && Math.sign(rc(l)) === Math.sign(g.cents) &&
+      dd(l, g) <= T.recurringDays && Math.abs(rc(l) - g.cents) <= tolAmt(g, T.recurringPct));
+    c.forEach(l => { const s = sim(l, g); if (c.length === 1 || s >= T.simMin) pairs.push({ l, g, dd: dd(l, g), sim: s, rank: 0 }); });
+  }
+  take(pairs, ({ l, g, sim: s }) => addPatch('recurring_match', l, g,
+    g.leg === 'to' && g.cross ? { date: l.date, amount2: rnUnits(Math.abs(rc(l))) } : { date: l.date, amount: rnUnits(Math.abs(rc(l))) },
+    s >= T.simMin ? 'high' : 'medium',
+    { code: 'amount', due: g.tx.recurring_due, bank_date: l.date, app: rnUnits(Math.abs(g.cents)), bank: rnUnits(Math.abs(rc(l))) }));
+
+  // ── 3. transfers, near (counterparty = the other own account) ──
+  pairs = [];
+  for (const g of freeLegs()) {
+    if (g.tx.type !== 'Transfer' || g.status === 'proposed') continue;
+    for (const l of freeLines()) {
+      if (l.account_id !== g.account || (g.leg === 'from' ? rc(l) > 0 : rc(l) < 0) || dd(l, g) > T.transferDays) continue;
+      const o = ownOf(l);
+      if (!o || o.account !== g.other) continue;
+      if (g.cents != null && g.cents !== rc(l) && !g.cross && otherLinked(g)) continue;   // the other side already agrees with the app
+      pairs.push({ l, g, dd: dd(l, g), sim: 1, rank: RECON_RANK[g.status] });
+    }
+  }
+  take(pairs, ({ l, g }) => {
+    const bank = rnUnits(Math.abs(rc(l)));
+    const field = g.leg === 'to' && g.cross ? 'amount2' : 'amount';
+    if (g.status === 'expected') {
+      const set = { date: l.date }; if (g.cents !== rc(l)) set[field] = bank;
+      return addPatch('recurring_match', l, g, set, 'high', { code: g.cents === rc(l) ? 'confirm' : field, due: g.tx.recurring_due, bank_date: l.date, bank });
+    }
+    if (g.cents === rc(l)) return link(l, g);
+    addPatch('mismatch', l, g, { [field]: bank }, g.cents == null ? 'high' : 'medium',
+      { code: field, app: g.cents == null ? null : rnUnits(Math.abs(g.cents)), bank });
+  });
+
+  // ── 4. near mismatch on the same account (amount, or date) ──
+  pairs = [];
+  for (const l of freeLines()) for (const g of freeLegs()) {
+    if (g.account !== l.account_id || g.cents == null || g.status === 'expected' || (g.leg === 'to' && g.cross)) continue;
+    if (Math.sign(g.cents) !== Math.sign(rc(l))) continue;
+    const d = dd(l, g), delta = Math.abs(rc(l) - g.cents);
+    const nearAmt = delta !== 0 && delta <= tolAmt(g, T.amountPct) && d <= T.dateDays;
+    const nearDate = delta === 0 && d > T.dateDays && d <= T.wideDateDays;
+    if (!nearAmt && !nearDate) continue;
+    if (nearAmt && g.tx.type === 'Transfer' && otherLinked(g)) continue;
+    const s = sim(l, g);
+    if (s >= T.simMin) pairs.push({ l, g, dd: d, sim: s, rank: RECON_RANK[g.status], field: nearAmt ? 'amount' : 'date' });
+  }
+  take(pairs, ({ l, g, field }) => {
+    const bank = field === 'amount' ? rnUnits(Math.abs(rc(l))) : l.date;
+    addPatch(g.status === 'proposed' ? 'confirm_proposed' : 'mismatch', l, g, { [field]: bank }, 'medium',
+      { code: field, app: field === 'amount' ? rnUnits(Math.abs(g.cents)) : g.tx.date, bank });
+  });
+
+  // ── 5. wrong account ──
+  pairs = [];
+  for (const l of freeLines()) {
+    const o = ownOf(l);
+    for (const g of freeLegs()) {
+      if (g.status !== 'confirmed' || g.account === l.account_id || g.cents !== rc(l) || ccyOf(g.account) !== ccyOf(l.account_id)) continue;
+      if (g.other === l.account_id || dd(l, g) > T.dateDays) continue;
+      if (o ? !(g.tx.type === 'Transfer' && g.other === o.account) : g.tx.type === 'Transfer') continue;
+      const s = o ? 1 : sim(l, g), noCov = !coverOf(g.account, g.anchor);
+      if (s >= T.simMin || noCov) pairs.push({ l, g, dd: dd(l, g), sim: s, rank: s >= T.simMin ? 0 : 1 });
+    }
+  }
+  take(pairs, ({ l, g, sim: s }) => addPatch('mismatch', l, g,
+    g.leg === 'from' ? { account_id: l.account_id } : { to_account_id: l.account_id }, s >= T.simMin ? 'medium' : 'low',
+    { code: 'account', app: g.account, bank: l.account_id }));
+
+  // ── 6. transfer pairs and card settlement (new transfers) ──
+  for (const l of freeLines()) {
+    if (lineDone.has(l.id)) continue;
+    const o = ownOf(l);
+    if (!o) continue;
+    const A = l.account_id, B = o.account, cross = ccyOf(A) !== ccyOf(B);
+    const p = freeLines().filter(q => q.id !== l.id && q.account_id === B && Math.sign(rc(q)) === -Math.sign(rc(l)) &&
+        (cross || rc(q) === -rc(l)) && Math.abs(rnDay(q.date) - rnDay(l.date)) <= T.dateDays &&
+        (() => { const w = ownOf(q); return cross ? !!w && w.account === A : !w || w.account === A; })())
+      .sort((x, y) => Math.abs(rnDay(x.date) - rnDay(l.date)) - Math.abs(rnDay(y.date) - rnDay(l.date)) || rnCmp(x.id, y.id))[0] || null;
+    lineDone.add(l.id); if (p) lineDone.add(p.id);
+    const out = rc(l) < 0;
+    const neg = out ? l : p, pos = out ? p : l;
+    const from = out ? A : B, to = out ? B : A;
+    const values = { date: (neg || l).date, type: 'Transfer', account_id: from, to_account_id: to,
+      amount: neg ? rnUnits(-rc(neg)) : (cross ? null : rnUnits(rc(l))), source: 'bank_csv' };
+    if (cross) values.amount2 = pos ? rnUnits(rc(pos)) : null;
+    if (neg && neg.bank_ref) values.bank_ref = neg.bank_ref;
+    const fix = [{ op: 'insert_tx', values }];
+    if (neg) fix.push(linkOp(neg, '$0', 'from'));
+    if (pos) fix.push(linkOp(pos, '$0', 'to'));
+    const card = (acc[from] || {}).type === 'credit_card' || (acc[to] || {}).type === 'credit_card';
+    prop(card ? 'card_settlement' : 'transfer_pair', {
+      date: values.date, line_ids: [l.id, ...(p ? [p.id] : [])],
+      confidence: values.amount == null ? 'low' : o.via === 'rule' ? 'medium' : 'high',
+      reason: { code: values.amount == null ? 'needs_amount' : p ? 'pair' : 'one_side', via: o.via },
+      fix, after: { id: 'new', ...values, status: 'confirmed' } });
+  }
+
+  // ── 7. duplicates ──
+  const sameKind = (a, b) => a.tx.type === b.tx.type && (a.tx.type === 'Transfer' ? a.other === b.other : a.tx.category === b.tx.category);
+  const linkedLegs = legs.filter(g => linked.has(g.key) && g.status === 'confirmed');
+  const dupOf = (g, twin, code) => {
+    closeTx(g.tx);
+    prop('duplicate', { date: g.tx.date, tx_ids: [g.tx.id, twin.tx.id], line_ids: [], confidence: code === 'linked_twin' ? 'high' : 'medium',
+      reason: { code, twin: twin.tx.id },
+      fix: [{ op: 'delete_tx', id: g.tx.id, expect: { status: 'confirmed', amount: num(g.tx.amount), date: g.tx.date } }],
+      alternatives: [{ label: 'keep_both', fix: [] }], before: g.tx, after: null });
+  };
+  for (const g of freeLegs()) {
+    if (g.status !== 'confirmed' || g.cents == null || legDone.has(g.key) || !coverOf(g.account, g.anchor)) continue;
+    const twin = linkedLegs.find(t => t.tx.id !== g.tx.id && t.account === g.account && t.cents === g.cents &&
+      Math.abs(rnDay(t.anchor) - rnDay(g.anchor)) <= T.dupDays && sameKind(t, g));
+    if (twin) dupOf(g, twin, 'linked_twin');
+  }
+  const rest = freeLegs().filter(g => g.status === 'confirmed' && g.cents != null && g.leg === 'from');
+  for (const g of rest) {
+    if (legDone.has(g.key)) continue;
+    const twin = rest.find(t => t !== g && !legDone.has(t.key) && t.account === g.account && t.cents === g.cents &&
+      t.anchor === g.anchor && sameKind(t, g) && t.tx.source !== g.tx.source);
+    if (!twin) continue;
+    // keep the owner's own entry over the backup import, then the older one
+    const score = x => [x.tx.source === '1money' ? 1 : 0, x.tx.created_at || '', x.tx.id];
+    const [sa, sb] = [score(g), score(twin)];
+    const drop = (rnCmp(sa[0], sb[0]) || rnCmp(sa[1], sb[1]) || rnCmp(sa[2], sb[2])) > 0 ? g : twin;
+    dupOf(drop, drop === g ? twin : g, 'same_day_other_source');
+  }
+
+  // ── 8. missing in app ──
+  for (const l of freeLines()) {
+    lineDone.add(l.id);
+    const type = rc(l) < 0 ? 'Expense' : 'Income';
+    const r = guess(l), use = r && r.type === type ? r : null;
+    const key = reconCpKey(l);
+    const values = { date: l.date, type, account_id: l.account_id, category: use ? use.category : 'Otros',
+      amount: rnUnits(Math.abs(rc(l))), source: 'bank_csv' };
+    if (use && use.sub_category) values.sub_category = use.sub_category;
+    const note = String(l.counterparty_name || l.description || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (note) values.notes = note;
+    if (l.bank_ref) values.bank_ref = l.bank_ref;
+    const fix = [{ op: 'insert_tx', values }, linkOp(l, '$0', 'from')];
+    if (key) fix.push({ op: 'learn_rule', key, type, category: values.category, sub_category: values.sub_category || null });
+    prop('missing_in_app', { date: l.date, line_ids: [l.id], confidence: use ? 'high' : 'low',
+      reason: { code: use ? 'rule' : 'no_rule', key }, fix, after: { id: 'new', ...values, status: 'confirmed' } });
+  }
+
+  // ── 9. missing in bank ──
+  const flagged = new Set();
+  for (const g of freeLegs()) {
+    if (g.status === 'proposed' || g.cents == null || flagged.has(g.tx.id)) continue;
+    const c = coverOf(g.account, g.anchor);
+    if (!c) continue;
+    if (g.status === 'confirmed' && rnDay(g.anchor) > rnDay(c.period_to) - T.graceDays) continue;           // pending
+    if (g.status === 'expected' && rnDay(g.anchor) + T.recurringDays > rnDay(c.period_to)) continue;        // not due yet
+    flagged.add(g.tx.id);
+    const del = { op: 'delete_tx', id: g.tx.id, expect: { status: g.status, amount: num(g.tx.amount), date: g.tx.date } };
+    if (g.status === 'expected') {
+      prop('missing_in_bank', { date: g.anchor, tx_ids: [g.tx.id], confidence: 'medium', reason: { code: 'overdue_expected', due: g.anchor },
+        fix: [del], alternatives: [{ label: 'keep', fix: [] }], before: g.tx, after: null });
+    } else if (g.tx.type === 'Transfer' && otherLinked(g)) {
+      prop('missing_in_bank', { date: g.anchor, tx_ids: [g.tx.id], confidence: 'low', reason: { code: 'transfer_half', leg: g.leg },
+        fix: [], alternatives: [{ label: 'delete', fix: [del] }], before: g.tx, after: g.tx });
+    } else {
+      prop('missing_in_bank', { date: g.anchor, tx_ids: [g.tx.id], confidence: 'low', reason: { code: 'not_in_bank' },
+        fix: [del], alternatives: [{ label: 'keep', fix: [] }], before: g.tx, after: null });
+    }
+  }
+
+  // ── finalise ──
+  const proposals = props.map(p => {
+    const accts = new Set(p.account_ids || []);
+    p.line_ids.forEach(id => { const l = allLines.find(x => x.id === id); if (l && l.account_id) accts.add(l.account_id); });
+    p.tx_ids.forEach(id => { const t = txs.find(x => x.id === id); if (t) { accts.add(t.account_id); if (t.to_account_id) accts.add(t.to_account_id); } });
+    const field = p.kind === 'mismatch' ? p.reason.code : '';
+    return {
+      kind: p.kind,
+      dedupe_key: [p.kind, field, [...p.line_ids].sort().join(','), [...p.tx_ids].sort().join(','), p.key_extra || ''].join('|'),
+      month: rnMonth(p.date),
+      account_ids: [...accts].sort(),
+      line_ids: p.line_ids, tx_ids: p.tx_ids,
+      fix: p.fix, alternatives: p.alternatives,
+      effects: reconEffects(p.before, p.after, acc),
+      reason: p.reason, confidence: p.confidence,
+      matcher_version: RECON_VERSION
+    };
+  });
+  return { links, proposals };
+}
+
+// Month-end check for one account (docs/p2-matcher.md §9). All in the account's currency.
+// input: { account_id, monthEnd, anchor: {as_of, balance} | null, bankBalance?, accounts, txs, lines, proposals (open) }
+function reconBalance(input) {
+  const { account_id, monthEnd: M, anchor } = input;
+  const acc = {}; (input.accounts || []).forEach(a => { acc[a.id] = a; });
+  const out = { account_id, month: rnMonth(M), bank_balance: null, app_balance: null, flags_sum: 0, timing_sum: 0,
+                pending_sum: 0, ignored_sum: 0, unexplained: null, status: 'no_anchor' };
+  if (!anchor) return out;
+  const inP = d => d > anchor.as_of && d <= M;
+  const lines = (input.lines || []).filter(l => l.account_id === account_id && l.date > anchor.as_of);
+  const last = lines.filter(l => l.date <= M && l.balance_after != null)
+    .sort((a, b) => rnCmp(a.date, b.date) || (a.line_no || 0) - (b.line_no || 0)).pop();
+  const bank = input.bankBalance != null ? rnCents(input.bankBalance) : last ? rnCents(last.balance_after) : null;
+  const txById = {}; (input.txs || []).forEach(t => { txById[t.id] = t; });
+  const legs = reconLegs(input.txs || [], acc).filter(g => g.account === account_id && g.status === 'confirmed' && g.cents != null);
+  const app = rnCents(anchor.balance) + legs.filter(g => inP(g.tx.date)).reduce((s, g) => s + g.cents, 0);
+  const open = (input.proposals || []).filter(p => !p.status || p.status === 'open');
+  const inProp = new Set(open.flatMap(p => p.tx_ids || []));
+  const flags = open.flatMap(p => p.effects || []).filter(e => e.account_id === account_id && inP(e.date))
+    .reduce((s, e) => s + rnCents(e.amount), 0);
+  const linkedKeys = new Set();
+  let timing = 0;
+  lines.forEach(l => {
+    if (!l.tx_id) return;
+    linkedKeys.add(l.tx_id + ':' + l.tx_leg);
+    const t = txById[l.tx_id];
+    if (!t || t.status !== 'confirmed') return;
+    if (l.date <= M && t.date > M) timing += rnCents(l.amount);
+    else if (t.date <= M && l.date > M && t.date > anchor.as_of) timing -= rnCents(l.amount);
+  });
+  const pending = -legs.filter(g => inP(g.tx.date) && !linkedKeys.has(g.key) && !inProp.has(g.tx.id)).reduce((s, g) => s + g.cents, 0);
+  const ignored = lines.filter(l => l.ignored && inP(l.date)).reduce((s, l) => s + rnCents(l.amount), 0);
+  out.app_balance = rnUnits(app); out.flags_sum = rnUnits(flags); out.timing_sum = rnUnits(timing);
+  out.pending_sum = rnUnits(pending); out.ignored_sum = rnUnits(ignored);
+  if (bank == null) { out.status = 'no_bank'; return out; }
+  const diff = bank - app, unexplained = diff - flags - timing - pending - ignored;
+  out.bank_balance = rnUnits(bank); out.unexplained = rnUnits(unexplained);
+  out.status = diff === 0 ? 'ok' : unexplained === 0 ? 'explained' : 'unexplained';
+  return out;
+}
+// </recon-pure>
+
 // ── Recurring rules (Settings) ──────────────────────────────────────────────
 // public.recurring_rules is used as it is. A rule describes the schedule; the
 // expected entries it produces are generated on app start (see below).

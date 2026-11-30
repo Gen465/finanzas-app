@@ -188,6 +188,7 @@ create table if not exists public.balance_checks (
   flags_sum     numeric(14,2) not null default 0,
   timing_sum    numeric(14,2) not null default 0,
   pending_sum   numeric(14,2) not null default 0,
+  ignored_sum   numeric(14,2) not null default 0,
   unexplained   numeric(14,2),
   status        text not null check (status in ('ok','explained','unexplained','no_anchor','no_bank')),
   computed_at   timestamptz not null default now(),

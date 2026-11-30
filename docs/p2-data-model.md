@@ -147,7 +147,7 @@ latest anchor plus confirmed legs. *(Later, P3: decide whether `accounts.balance
 |---|---|
 | `account_id`, `month` (first day) | unique |
 | `bank_balance`, `bank_source` (`statement` / `owner`) | |
-| `app_balance`, `flags_sum`, `timing_sum`, `pending_sum`, `unexplained` | see the matcher spec §9 |
+| `app_balance`, `flags_sum`, `timing_sum`, `pending_sum`, `ignored_sum`, `unexplained` | see the matcher spec §9 (`reconBalance` computes them) |
 | `status` | `ok`, `explained`, `unexplained`, `no_anchor`, `no_bank` |
 | `computed_at`, `closed_at` | `closed_at` = owner signed the month off |
 
