@@ -3263,11 +3263,12 @@ async function loadMortgage() {
     const todayMk = monthKey(now.getMonth(), now.getFullYear());
     const yr     = yy(activeYear);
 
-    const [accounts, txMtg, evts] = await Promise.all([
+    const [accounts, txMtg, evts, splitCfg] = await Promise.all([
       loadAccounts(),
       // Fetch all years so the table and projection have full history
       txGet('?type=eq.Expense&category=like.Mortgage%25&select=amount,category,month_year'),
-      dbGet('mortgage_events', '?order=effective_from.asc').catch(e => { console.error('mortgage_events fetch failed:', e.message); return []; })
+      dbGet('mortgage_events', '?order=effective_from.asc').catch(e => { console.error('mortgage_events fetch failed:', e.message); return []; }),
+      mtgGetCfg()
     ]);
 
 
@@ -3553,11 +3554,47 @@ async function loadMortgage() {
           </table>
         </div>
       </div>` : ''}
+      ${mtgSplitCardHtml(splitCfg)}
       ${rateTrackerHTML}
       ${hvTrackerHTML}`;
   } catch(e) {
     el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${e.message}</p></div>`;
   }
+}
+
+// Set-up of the automatic split: which account pays the mortgage and between which days of the month the payment lands.
+// Saved in app_settings.mtg_split. The split itself is only ever a proposal in Inbox → Review.
+function mtgSplitCardHtml(cfg) {
+  const accts = liveAccounts().filter(a => a.type !== 'mortgage' && a.type !== 'property');
+  const opts = accts.map(a => `<option value="${a.id}"${cfg && cfg.account_id === a.id ? ' selected' : ''}>${escHtml(acctLabel(a))} (${escHtml(a.currency)})</option>`).join('');
+  const inp = 'width:64px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit';
+  return `<div class="section-label">Automatic split of payments</div>
+    <div class="card" id="mtgSplitCard" style="margin-bottom:12px">
+      <p class="bk-help" style="margin:0 0 10px">When a bank line on the paying account looks like your mortgage payment, Inbox → Review suggests splitting it into interest (debt × rate ÷ 12) and principal. Nothing is saved until you accept.</p>
+      <label class="bk-lbl" style="display:block;margin-bottom:8px">Paid from
+        <select class="note-in" id="mtgCfgAcct"><option value="">— not set —</option>${opts}</select></label>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:0.82rem">
+        <span>Usually between day</span><input id="mtgCfgFrom" type="number" min="1" max="31" inputmode="numeric" value="${cfg ? cfg.day_from : 1}" style="${inp}">
+        <span>and</span><input id="mtgCfgTo" type="number" min="1" max="31" inputmode="numeric" value="${cfg ? cfg.day_to : 10}" style="${inp}"></div>
+      <div class="sheet-err" id="mtgCfgErr" role="alert"></div>
+      <div class="rq-actions"><button type="button" class="ex-btn primary" onclick="mtgSaveCfg()">Save</button>
+        ${cfg ? '<button type="button" class="ex-btn" onclick="mtgClearCfg()">Turn off</button>' : ''}</div>
+      <p class="bk-help" style="margin:10px 0 0">${cfg ? 'On. Tap Reconcile in Inbox to look for payments.' : 'Off.'}</p>
+    </div>`;
+}
+async function mtgSaveCfg() {
+  const acct = document.getElementById('mtgCfgAcct').value, from = parseInt(document.getElementById('mtgCfgFrom').value, 10),
+    to = parseInt(document.getElementById('mtgCfgTo').value, 10), err = document.getElementById('mtgCfgErr');
+  if (!acct) { err.textContent = 'Pick the account the mortgage is paid from.'; return; }
+  if (!(from >= 1 && to <= 31 && from <= to)) { err.textContent = 'Days must be between 1 and 31, the first not after the last.'; return; }
+  try {
+    await dbPost('app_settings', [{ key: 'mtg_split', value: JSON.stringify({ account_id: acct, day_from: from, day_to: to }) }], true);
+    toast('Saved ✓'); loadMortgage();
+  } catch(e) { err.textContent = 'Not saved: ' + bkErrText(e); }
+}
+async function mtgClearCfg() {
+  try { await dbDelete('app_settings', '?key=eq.mtg_split'); toast('Turned off'); loadMortgage(); }
+  catch(e) { document.getElementById('mtgCfgErr').textContent = 'Not saved: ' + bkErrText(e); }
 }
 
 async function logMortgageEvent(type) {
@@ -5199,9 +5236,9 @@ const RQ_LINE_COLS = 'id,account_id,date,amount,balance_after,line_no,counterpar
 const RQ_TX_COLS = 'id,date,type,status,account_id,to_account_id,amount,amount2,category,sub_category,notes,source,created_at,recurring_id,recurring_due';
 const RQ_KIND = { recurring_match: 'Recurring entry paid', confirm_proposed: 'Suggested entry confirmed', transfer_pair: 'Transfer between your accounts',
   card_settlement: 'Credit card payment', duplicate: 'Possible duplicate', missing_in_app: 'In the bank, not in the app', missing_in_bank: 'In the app, not in the bank',
-  opening_anchor: 'Opening balance', unknown_account: 'Line without an account' };
+  opening_anchor: 'Opening balance', unknown_account: 'Line without an account', mortgage_split: 'Mortgage payment split' };
 const RQ_MISMATCH = { amount: 'Amount differs', date: 'Date differs', account: 'Wrong account', amount2: 'Amount received differs' };
-const RQ_ALT = { keep: 'Keep entry', keep_both: 'Keep both', delete: 'Delete entry' };
+const RQ_ALT = { keep: 'Keep entry', keep_both: 'Keep both', delete: 'Delete entry', single: 'Add as one entry' };
 const RQ_STALE = ['40001', '23505', '23514', '55000', 'P0002'];     // stale expect, conflict, link target moved, already resolved, row gone
 let RQ = { open: [], lines: {}, txs: {}, matched: { n: 0, rows: [], show: false, loading: false }, unk: 0, running: false, busy: false,
   status: '', tone: '', editId: null, err: {}, amtText: {}, monthOpen: {}, loadError: '', wired: false, filter: null };
@@ -5239,6 +5276,33 @@ const rqSame = (a, b) => JSON.stringify(rqCanon(a)) === JSON.stringify(rqCanon(b
 const rqFields = p => ({ month: p.month, account_ids: [...p.account_ids].sort(), line_ids: p.line_ids, tx_ids: p.tx_ids, fix: p.fix, alternatives: p.alternatives,
   effects: p.effects, reason: p.reason, confidence: p.confidence, matcher_version: p.matcher_version });
 
+// ── Mortgage split: set-up and inputs ───────────────────────────────────────
+// app_settings key `mtg_split` = { account_id, day_from, day_to } (the paying account and the days of the month the payment lands on).
+async function mtgGetCfg() {
+  try {
+    const rows = await dbGet('app_settings', '?key=eq.mtg_split&select=value');
+    const c = rows[0] ? JSON.parse(rows[0].value) : null;
+    return c && c.account_id ? c : null;
+  } catch(e) { return null; }
+}
+async function rqMtgInputs() {
+  const cfg = await mtgGetCfg();
+  if (!cfg) return null;
+  const mtg = acctOfType('mortgage'), debt = mtg ? Math.abs(+mtg.balance || 0) : 0;
+  const [events, hist] = await Promise.all([
+    dbGet('mortgage_events', '?order=effective_from.asc').catch(() => []),
+    txGet('?type=eq.Expense&category=like.Mortgage%25&select=amount,category,month_year').catch(() => [])]);
+  return { cfg, events, debt, last: mtgLastPayment(hist, debt) };
+}
+// Accepting a split lowers the mortgage debt by the principal (as an import does); Undo puts it back.
+async function mtgMoveDebt(delta) {
+  await loadAccounts();
+  const mtg = acctOfType('mortgage');
+  if (!mtg || !delta) return;
+  await dbPatch('accounts', `?id=eq.${mtg.id}`, { balance: Number((+mtg.balance + delta).toFixed(2)), last_updated: new Date().toISOString().split('T')[0] });
+}
+const mtgPrincipalOf = fix => (fix || []).filter(o => o.op === 'insert_tx' && o.values.category === 'Mortgage Principal').reduce((s, o) => s + Number(o.values.amount), 0);
+
 // ── Run ─────────────────────────────────────────────────────────────────────
 // Loads accounts, identifiers, rules, statements, anchors, the bank lines and the entries of the covered period ±10 days
 // (every status), runs reconcile(), writes links and proposals. Idempotent: a second run with nothing new writes nothing.
@@ -5257,6 +5321,8 @@ async function rqRunInner() {
     dbGetAll('bank_lines', `?account_id=not.is.null&date=gte.${lo}&date=lte.${hi}&select=${RQ_LINE_COLS}&order=date.asc,id.asc`),
     dbGetAll('transactions', `?date=gte.${rqAddDays(lo, -10)}&date=lte.${rqAddDays(hi, 10)}&select=${RQ_TX_COLS}&order=date.asc,id.asc`)]);
   const out = reconcile({ accounts: ACCOUNTS, identifiers, rules, statements, anchors, lines, txs });
+  const mi = await rqMtgInputs();                                           // mortgage payments become split proposals (only when set up)
+  if (mi) out.proposals = mtgApplySplits({ ...mi, proposals: out.proposals, lines, txs }).proposals;
   const r = { linked: 0, linkSkipped: 0, added: 0, refreshed: 0, reopened: 0, superseded: 0 };
 
   // 1. links: no change to any entry (a plain write on the bank line; only while it is still free)
@@ -5387,6 +5453,9 @@ function rqReason(p) {
       return c === 'overdue_expected' ? `An expected recurring entry (due ${rqDate(r.due)}) never showed up in the bank.`
         : c === 'transfer_half' ? `The ${r.leg === 'to' ? 'receiving' : 'sending'} side of this transfer is not in the bank file, but the other side is.`
         : 'In the app but not in the bank file for this period. Keep it if the bank is slow to book it.';
+    case 'mortgage_split':
+      return `Mortgage payment of ${m(r.total)}. With the rate of ${(r.rate * 100).toFixed(2)}% and a debt of ${m(r.debt)} before it, the interest is ${m(r.interest)} and the principal ${m(r.principal)}.` +
+        (c === 'last_month' ? ' The rate comes from your last payment (no rate is logged for this date).' : '');
     case 'opening_anchor': return 'This account has no opening balance yet. The first statement lets us work it out.';
     default: return '';
   }
@@ -5461,7 +5530,34 @@ function rqCatOpts(type, cur) {
   return names.map(n => `<option${n === cur ? ' selected' : ''}>${escHtml(n)}</option>`).join('');
 }
 const rqSubOpts = (cat, cur) => ['', ...new Set([...subCats(cat), ...(cur ? [cur] : [])])].map(n => `<option value="${escHtml(n)}"${n === (cur || '') ? ' selected' : ''}>${n ? escHtml(n) : '— none —'}</option>`).join('');
+function rqSplitEditHtml(p) {
+  const r = p.reason || {}, a = rqPAcct(p), sym = ccySymbol(rqCcy(a));
+  const v = rqAmtText(r.interest);
+  return `<form class="rq-form" data-id="${p.id}" data-split="1" novalidate>
+    <label>Interest<span class="bk-amt"><span class="bk-sym" aria-hidden="true">${escHtml(sym)}</span>
+      <input class="note-in" name="interest" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${escHtml(v)}"></span></label>
+    <p class="ro-line">Payment ${escHtml(rqMoney(r.total, a))}. The principal is what is left after the interest.</p>
+    <div class="sheet-err" data-err role="alert">${escHtml(RQ.err[p.id] || '')}</div>
+    <div class="rq-actions"><button type="button" class="ex-btn" data-rq="cancel">Cancel</button>
+      <button type="submit" class="ex-btn primary"${RQ.busy ? ' disabled' : ''}>Accept with changes</button></div>
+  </form>`;
+}
+// The owner's interest decides the split: principal = payment − interest, both parts add up to the payment exactly.
+function rqSplitBuild(p, f) {
+  const r = p.reason || {}, a = bkParseAmount(f.elements.interest.value), total = mtgCents(r.total);
+  if (a.err || !(a.n >= 0)) return { err: 'Enter the interest, zero or more.' };
+  const i = mtgCents(a.n);
+  if (i >= total) return { err: 'The interest must be less than the payment.' };
+  const fix = JSON.parse(JSON.stringify(p.fix)), pr = fix.find(o => o.op === 'insert_tx' && o.values.category === 'Mortgage Principal'),
+    ir = fix.findIndex(o => o.op === 'insert_tx' && o.values.category === 'Mortgage Interest');
+  pr.values.amount = mtgUnits(total - i);
+  if (i > 0 && ir >= 0) fix[ir].values.amount = mtgUnits(i);
+  else if (i > 0) fix.splice(1, 0, { op: 'insert_tx', values: { ...pr.values, category: 'Mortgage Interest', amount: mtgUnits(i), ...(pr.values.bank_ref ? { bank_ref: pr.values.bank_ref + '#int' } : {}) } });
+  else if (ir >= 0) fix.splice(ir, 1);
+  return { fix };
+}
 function rqEditHtml(p) {
+  if (p.kind === 'mortgage_split') return rqSplitEditHtml(p);
   const m = rqModel(p);
   if (!m) return '';
   const v = m.v, a1 = v.account_id, sym = ccySymbol(rqCcy(m.mode === 'patch' && m.amtKey === 'amount2' ? v.to_account_id : a1));
@@ -5567,7 +5663,12 @@ async function rqApply(p, fix, label) {
   try {
     await dbRpc('recon_apply', fix ? { p_id: p.id, p_fix: fix } : { p_id: p.id });
     ok = true; RQ.editId = null;
-    const back = async () => { await dbRpc('recon_undo', { p_id: p.id }); await rqLoad(); rqDraw(); };
+    const principal = p.kind === 'mortgage_split' ? mtgPrincipalOf(fix || p.fix) : 0;      // "Add as one entry" has no principal
+    if (principal) { try { await mtgMoveDebt(principal); } catch(e) { toast('Saved, but the mortgage balance was not updated: ' + bkErrText(e)); } }
+    const back = async () => {
+      await dbRpc('recon_undo', { p_id: p.id });
+      if (principal) { try { await mtgMoveDebt(-principal); } catch(e) { toast('Undone, but the mortgage balance was not restored: ' + bkErrText(e)); } }
+      await rqLoad(); rqDraw(); };
     showUndo(label, null, back);
     afterMoneyWrite();
   } catch(e) { RQ.err[p.id] = rqApplyError(e); }
@@ -5656,7 +5757,7 @@ function rqBuildFix(p, f) {
 function rqSubmitEdit(f) {
   const p = RQ.open.find(x => x.id === f.dataset.id);
   if (!p || RQ.busy) return;
-  const r = rqBuildFix(p, f);
+  const r = p.kind === 'mortgage_split' ? rqSplitBuild(p, f) : rqBuildFix(p, f);
   if (r.err) { f.querySelector('[data-err]').textContent = r.err; return; }
   rqApply(p, r.fix, `Accepted with your changes: ${rqTitle(p)}`);
 }
@@ -6507,6 +6608,103 @@ function reconBalance(input) {
   return out;
 }
 // </recon-pure>
+
+// ── Mortgage payment split (pure: no DOM, no network) ───────────────────────
+// One bank debit on the paying account → two entries: interest (debt × rate ÷ 12) and principal (the rest). Works on the output of
+// reconcile(): it only replaces the matcher's "in the bank, not in the app" proposal for a mortgage payment with a split proposal
+// (the matcher itself is untouched) and drops the "in the app, not in the bank" flag of an interest leg (it has no bank line of
+// its own: its bank_ref is the payment's with the suffix #int). Nothing is applied here: the owner reviews every proposal.
+// tests/mortgage-split.test.js evaluates exactly this block between the markers.
+// <mtg-pure>
+const MTG_VERSION = 'm1';
+const MTG_TOLERANCE = 0.25;                      // a payment counts as "the mortgage payment" when within ±25% of the expected one
+const mtgCents = n => Math.round(Number(n) * 100);
+const mtgUnits = c => Number((c / 100).toFixed(2));
+const MTG_MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+// interest = round(debt × rate ÷ 12) in cents, never above the payment; the two parts add up to the payment exactly
+function mtgSplitAmounts(totalCents, debtCents, annualRate) {
+  if (!(totalCents > 0) || !(debtCents > 0) || !(annualRate >= 0)) return null;
+  const interest = Math.min(totalCents, Math.round(debtCents * annualRate / 12));
+  return { interest, principal: totalCents - interest };
+}
+// The latest rate event effective on or before the date (value is a fraction: 0.0377). Events come from mortgage_events.
+function mtgEventFor(date, events, type) {
+  let r = null;
+  (events || []).filter(e => e.type === type).sort((a, b) => (a.effective_from < b.effective_from ? -1 : a.effective_from > b.effective_from ? 1 : 0))
+    .forEach(e => { if (e.effective_from <= date) r = e; });
+  return r;
+}
+// The last month that has both parts in the history rows ({ amount, category, month_year 'Ene-26' }): payment and implied rate.
+function mtgLastPayment(rows, debt) {
+  const by = {};
+  (rows || []).forEach(r => {
+    const c = String(r.category || '').trim(), m = by[r.month_year] || (by[r.month_year] = { i: 0, p: 0 });
+    if (c === 'Mortgage Interest') m.i += Number(r.amount); else if (c === 'Mortgage Principal') m.p += Number(r.amount);
+  });
+  const key = k => { const [mo, yr] = k.split('-'); return 2000 + +yr + MTG_MONTHS.indexOf(mo) / 12; };
+  const ks = Object.keys(by).filter(k => by[k].i > 0 && by[k].p > 0 && MTG_MONTHS.includes(k.split('-')[0])).sort((a, b) => key(a) - key(b));
+  if (!ks.length) return null;
+  const l = by[ks[ks.length - 1]];
+  return { month: ks[ks.length - 1], payment: l.i + l.p, rate: debt > 0 ? l.i * 12 / (debt + l.p) : null };
+}
+// input: { proposals (reconcile output), lines, txs, cfg {account_id, day_from, day_to}, events, debt (positive, EUR), last (mtgLastPayment) }
+// → { proposals, split: n }
+function mtgApplySplits(input) {
+  const cfg = input.cfg, props = input.proposals || [];
+  if (!cfg || !cfg.account_id) return { proposals: props, split: 0 };
+  const txById = {}; (input.txs || []).forEach(t => { txById[t.id] = t; });
+  const lineById = {}; (input.lines || []).forEach(l => { lineById[l.id] = l; });
+  const isInt = id => { const t = txById[id]; return !!(t && t.bank_ref && String(t.bank_ref).endsWith('#int')); };
+  let out = props.filter(p => !(p.kind === 'missing_in_bank' && (p.tx_ids || []).length && (p.tx_ids || []).every(isInt)));
+
+  const cand = [];
+  out.forEach(p => {
+    if (p.kind !== 'missing_in_app' || (p.line_ids || []).length !== 1) return;
+    const l = lineById[p.line_ids[0]];
+    if (!l || l.account_id !== cfg.account_id || !(Number(l.amount) < 0) || !l.date) return;
+    const day = +String(l.date).slice(8, 10);
+    if (day < (cfg.day_from || 1) || day > (cfg.day_to || 31)) return;
+    cand.push({ p, l });
+  });
+  cand.sort((a, b) => (a.l.date < b.l.date ? -1 : a.l.date > b.l.date ? 1 : a.l.id < b.l.id ? -1 : 1));
+
+  let debt = mtgCents(input.debt || 0), split = 0;
+  const replaced = new Map();
+  for (const { p, l } of cand) {
+    const total = Math.abs(mtgCents(l.amount));
+    const pay = mtgEventFor(l.date, (input.events || []).filter(e => e.payment != null), 'rate');
+    const expected = pay ? mtgCents(pay.payment) : input.last ? mtgCents(input.last.payment) : null;
+    if (!expected || Math.abs(total - expected) > expected * MTG_TOLERANCE) continue;      // not recognised: the matcher's proposal stays
+    const ev = mtgEventFor(l.date, input.events, 'rate');
+    const rate = ev ? Number(ev.value) : input.last && input.last.rate != null ? input.last.rate : null;
+    const s = rate == null ? null : mtgSplitAmounts(total, debt, rate);
+    if (!s || s.principal <= 0) continue;
+    const base = { date: l.date, type: 'Expense', account_id: l.account_id, source: 'bank_csv' };
+    const note = String(l.counterparty_name || l.description || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const pv = { ...base, category: 'Mortgage Principal', amount: mtgUnits(s.principal) };
+    if (note) pv.notes = note;
+    if (l.bank_ref) pv.bank_ref = l.bank_ref;
+    const fix = [{ op: 'insert_tx', values: pv }];
+    if (s.interest > 0) {
+      const iv = { ...base, category: 'Mortgage Interest', amount: mtgUnits(s.interest) };
+      if (note) iv.notes = note;
+      if (l.bank_ref) iv.bank_ref = l.bank_ref + '#int';
+      fix.push({ op: 'insert_tx', values: iv });
+    }
+    fix.push({ op: 'link', line_id: l.id, tx_id: '$0', leg: 'from' });
+    replaced.set(p.dedupe_key, {
+      ...p, kind: 'mortgage_split', dedupe_key: ['mortgage_split', '', l.id, '', ''].join('|'), fix,
+      alternatives: [{ label: 'single', fix: p.fix }],
+      reason: { code: ev ? 'rate_event' : 'last_month', rate, debt: mtgUnits(debt), total: mtgUnits(total),
+                interest: mtgUnits(s.interest), principal: mtgUnits(s.principal) },
+      confidence: ev ? 'high' : 'medium', matcher_version: p.matcher_version + '+' + MTG_VERSION });
+    debt -= s.principal;                       // the next payment still waiting starts from the reduced debt
+    split++;
+  }
+  out = out.map(p => replaced.get(p.dedupe_key) || p);
+  return { proposals: out, split };
+}
+// </mtg-pure>
 
 // ── CSV parsers for bank exports (pure: no DOM, no network) ─────────────────
 // tests/csv-parsers.test.js evaluates exactly this block between the markers.

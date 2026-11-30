@@ -179,7 +179,7 @@ const sameRef = (x, r) => x.account_id === r.account_id && x.bank_ref === r.bank
 
 
 // recon_proposals: CHECKs and the unique dedupe_key of the migration
-const PROP_KINDS = ['recurring_match','confirm_proposed','mismatch','transfer_pair','card_settlement','duplicate','missing_in_app','missing_in_bank','unknown_account','opening_anchor'];
+const PROP_KINDS = ['recurring_match','confirm_proposed','mismatch','transfer_pair','card_settlement','duplicate','missing_in_app','missing_in_bank','unknown_account','opening_anchor','mortgage_split'];
 const PROP_STATUS = ['open','accepted','dismissed','superseded'];
 const PROP_COLS = new Set(['id','kind','status','dedupe_key','month','account_ids','line_ids','tx_ids','fix','alternatives','effects','reason','confidence','matcher_version','applied','created_at','resolved_at']);
 function checkProposal(db, r, staged = []) {
