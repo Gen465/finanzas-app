@@ -572,7 +572,8 @@
     .rec-2 > label, .rec-form input[type=date] { min-width:0; }
     .rec-form [hidden] { display:none !important; }
     .rec-hint { font-size:0.75rem; color:var(--muted); line-height:1.45; margin:-4px 0 10px; }
-    .rec-hint.warn { color:var(--yellow); font-weight:600; }
+    .rec-hint .warn { color:var(--yellow); font-weight:600; }
+    .rec-hint div + div { margin-top:4px; }
     @media (prefers-reduced-motion: reduce) { .rec-sw i, .rec-sw i::after { transition:none; } }
 
     /* ── Auth gate ───────────────────────────────────────── */
@@ -4567,8 +4568,14 @@ async function toggleRule(id) {
   if (!r) return;
   document.querySelectorAll('.rec-sw').forEach(b => { b.disabled = true; });
   try {
-    await dbPatch('recurring_rules', `?id=eq.${encodeURIComponent(id)}`, { active: !r.active, updated_at: new Date().toISOString() });
+    const patch = { active: !r.active, updated_at: new Date().toISOString() };
+    if (!r.active) {                                   // resuming: don't back-fill the time it was paused
+      const y = rcAddDays(isoLocal(new Date()), -1);
+      patch.generated_until = r.generated_until && r.generated_until > y ? r.generated_until : y;
+    }
+    await dbPatch('recurring_rules', `?id=eq.${encodeURIComponent(id)}`, patch);
     toast(r.active ? 'Rule paused' : 'Rule resumed');
+    if (!r.active) await generateExpected();
   } catch(e) { toast('Could not update the rule: ' + e.message); }
   renderRecurring();
 }
@@ -4637,11 +4644,28 @@ function recSync(form) {
   g('rcCcy').textContent = a ? `· in ${a.currency}` : '';
   const hints = [];
   const start = g('rcStart').value, n = +g('rcEvery').value || 1;
-  if (freq === 'weekly' && start) hints.push(`Repeats every ${n === 1 ? 'week' : n + ' weeks'} on ${WEEKDAYS[weekdayOf(start)]} (the start date's weekday).`);
+  const pv = recPreview(form);
+  if (pv) hints.push({ t: pv.upcoming.length ? `Next: ${pv.upcoming.map(isoLabel).join(' · ')}` : 'No upcoming dates with these settings.' });
+  if (freq === 'weekly' && start) hints.push({ t: `Repeats every ${n === 1 ? 'week' : n + ' weeks'} on ${WEEKDAYS[weekdayOf(start)]} (the start date's weekday).` });
   const day = +g('rcDay').value || (start ? isoParts(start).d : 0);
-  if (freq !== 'weekly' && day >= 29) hints.push(`Day ${day}: in shorter months it lands on the last day of the month.`);
-  if (xfer && a && b && a.currency !== b.currency) hints.push(`Different currencies: the amount is in ${a.currency}. The received amount stays empty and nothing is converted.`);
-  g('rcHint').innerHTML = hints.map(h => escHtml(h)).join('<br>');
+  if (freq !== 'weekly' && day >= 29) hints.push({ t: `Day ${day}: in shorter months it lands on the last day of the month.` });
+  if (pv && pv.past > 0) hints.push({ warn: true, t: `The start date is in the past: ${pv.past} earlier ${pv.past === 1 ? 'entry' : 'entries'} will be created as Expected for you to confirm or skip.` });
+  if (xfer && a && b && a.currency !== b.currency) hints.push({ t: `Different currencies: the amount is in ${a.currency}. The received amount stays empty and nothing is converted.` });
+  if (recEditId !== 'new') hints.push({ t: `Saving changes rebuilds this rule's upcoming expected entries from today. Confirmed entries are kept.` });
+  g('rcHint').innerHTML = hints.map(h => `<div${h.warn ? ' class="warn"' : ''}>${escHtml(h.t)}</div>`).join('');
+}
+// Live preview from the form values: the next three dates and how many past entries a past start date would back-fill.
+const REC_MAX_BACKFILL = 120;
+function recPreview(form) {
+  const g = id => form.querySelector('#' + id).value.trim(), iso = /^\d{4}-\d{2}-\d{2}$/;
+  const start = g('rcStart'), end = g('rcEnd'), freq = g('rcFreq');
+  if (!iso.test(start)) return null;
+  const today = isoLocal(new Date()), old = recEditId === 'new' ? null : RULES.find(x => x.id === recEditId), n = Math.min(24, Math.max(1, +g('rcEvery') || 1));
+  const rule = { freq, interval_n: n, day_of_month: freq === 'weekly' ? null : (+g('rcDay') || null), start_date: start,
+                 end_date: iso.test(end) && end >= start ? end : null, active: true, generated_until: old ? guAfterEdit(old, today) : null };
+  const span = 3 * n * (freq === 'yearly' ? 366 : freq === 'monthly' ? 31 : 7) + 31;
+  return { upcoming: recurringOccurrences(rule, today, rcAddDays(today, span)).slice(0, 3),
+           past: recurringPlan(rule, today).dates.filter(d => d < today).length };
 }
 function wireRecForm(form) {
   const g = id => form.querySelector('#' + id);
@@ -4685,6 +4709,8 @@ function recRead(form) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return { err: 'Pick a start date.' };
   if (end && !/^\d{4}-\d{2}-\d{2}$/.test(end)) return { err: 'The end date is not valid.' };
   if (end && end < start) return { err: 'The end date is before the start date.' };
+  const pv = recPreview(form);
+  if (pv && pv.past > REC_MAX_BACKFILL) return { err: `That start date would create ${pv.past} past entries. Pick a later start date.` };
   return { body: {
     type, account_id, to_account_id: xfer ? to : null,
     category: xfer ? null : cat, sub_category: xfer ? null : (g('rcSub') || null),
@@ -4693,15 +4719,29 @@ function recRead(form) {
     start_date: start, end_date: end || null
   } };
 }
+// Editing a rule rebuilds its upcoming expected entries: the ones still 'expected' from today on are
+// deleted and generated_until steps back to yesterday, so the next run recreates them from the new
+// schedule. Confirmed entries and earlier (overdue) expected ones are never touched.
+const RULE_FIELDS = ['type','account_id','to_account_id','category','sub_category','amount','notes','freq','interval_n','day_of_month','start_date','end_date'];
+const guAfterEdit = (r, today) => r && r.generated_until && r.generated_until >= today ? rcAddDays(today, -1) : (r ? r.generated_until : null);
 async function saveRule() {
   const form = document.querySelector('.rec-form'), errEl = form.querySelector('#rcErr'), btn = form.querySelector('#rcSave');
   const { body, err } = recRead(form);
   if (err) { errEl.textContent = err; return; }
   btn.disabled = true; btn.textContent = 'Saving…';
+  const today = isoLocal(new Date());
   try {
     if (recEditId === 'new') await dbPost('recurring_rules', { ...body, active: true });
-    else await dbPatch('recurring_rules', `?id=eq.${encodeURIComponent(recEditId)}`, { ...body, updated_at: new Date().toISOString() });
+    else {
+      const old = RULES.find(x => x.id === recEditId);
+      const changed = !old || RULE_FIELDS.some(f => String(old[f] ?? '') !== String(body[f] ?? ''));
+      const patch = { ...body, updated_at: new Date().toISOString() };
+      if (changed && old) { const gu = guAfterEdit(old, today); if (gu !== old.generated_until) patch.generated_until = gu; }
+      await dbPatch('recurring_rules', `?id=eq.${encodeURIComponent(recEditId)}`, patch);
+      if (changed) await dbDelete('transactions', `?recurring_id=eq.${encodeURIComponent(recEditId)}&status=eq.expected&recurring_due=gte.${today}`);
+    }
     recEditId = null;
+    await generateExpected();
     await renderRecurring();
     toast('Rule saved');
   } catch(e) {
@@ -4709,6 +4749,67 @@ async function saveRule() {
     errEl.textContent = 'Not saved: ' + e.message;
   }
 }
+
+// ── Recurring: generating expected entries ─────────────────────────────────
+// On app start (and after a rule is saved or resumed) every running rule gets its missing occurrences,
+// up to today + 35 days, as status 'expected' / source 'recurring' with recurring_id + recurring_due.
+// Idempotent: existing (recurring_id, recurring_due) pairs are read first and only missing ones are
+// inserted (the unique index backs this up), then generated_until is moved forward. Expected entries
+// never count in any total (every total reads through txGet / txGetAllCcy, which filter confirmed).
+const REC_MAX_PER_RULE = 400;            // sanity cap for one run of one rule (a typo like year 2002 + weekly)
+function expectedBody(r, d) {
+  // write contract: never from_account / month_year / currency; the trigger fills them
+  const b = { date: d, type: r.type, account_id: r.account_id, amount: +r.amount,
+              source: 'recurring', status: 'expected', recurring_id: r.id, recurring_due: d };
+  if (r.type === 'Transfer') b.to_account_id = r.to_account_id;      // trigger sets category = destination name
+  else { b.category = r.category; if (r.sub_category) b.sub_category = r.sub_category; }
+  if (r.notes) b.notes = r.notes;
+  return b;
+}
+async function existingDue(r, dates) {
+  const rows = await dbGet('transactions', `?recurring_id=eq.${encodeURIComponent(r.id)}&recurring_due=gte.${dates[0]}&recurring_due=lte.${dates[dates.length - 1]}&select=recurring_due`);
+  return rows.map(x => x.recurring_due);
+}
+async function generateForRule(r, today) {
+  if (!ruleRunning(r)) return 0;                                    // paused, ended or on an archived account
+  const candidates = recurringPlan(r, today).dates;
+  if (!candidates.length) return 0;
+  if (candidates.length > REC_MAX_PER_RULE) throw new Error(`${candidates.length} entries is too many; check the start date`);
+  const insert = async dates => {
+    for (let i = 0; i < dates.length; i += 100) await dbPost('transactions', dates.slice(i, i + 100).map(d => expectedBody(r, d)));
+  };
+  let plan = recurringPlan(r, today, await existingDue(r, candidates));
+  try { await insert(plan.dates); }
+  catch(e) {
+    if (!/23505|duplicate key/i.test(e.message)) throw e;           // another device generated at the same moment: re-read and retry once
+    plan = recurringPlan(r, today, await existingDue(r, candidates));
+    await insert(plan.dates);
+  }
+  if (plan.generatedUntil && plan.generatedUntil !== r.generated_until)
+    await dbPatch('recurring_rules', `?id=eq.${encodeURIComponent(r.id)}`, { generated_until: plan.generatedUntil });
+  return plan.dates.length;
+}
+async function runGeneration() {
+  let made = 0;
+  try {
+    const today = isoLocal(new Date()), failed = [];
+    await loadRules();
+    for (const r of RULES) {
+      try { made += await generateForRule(r, today); }
+      catch(e) { failed.push(`${ruleTitle(r)} (${String(e.message).slice(0, 80)})`); }
+    }
+    if (failed.length) toast('Expected entries not created for: ' + failed.join('; '));
+    if (made) {
+      txAvailableMonths = null;
+      if (!failed.length) toast(`${made} expected ${made === 1 ? 'entry' : 'entries'} added: review in Activity`);
+      if (activeTab === 'transactions') loadTransactions();
+    }
+  } catch(e) { toast('Recurring entries not updated: ' + e.message); }
+  return made;
+}
+// Runs are queued so app start and a rule save never overlap.
+let _genChain = Promise.resolve();
+const generateExpected = () => (_genChain = _genChain.then(runGeneration, runGeneration));
 
 // ── App start ───────────────────────────────────────────────────────────────
 let appStarted = false;
@@ -4727,6 +4828,7 @@ async function startApp() {
     toast('Cannot connect to database');
   }
   loadAdd();
+  if (dot.classList.contains('ok')) generateExpected();   // expected entries from the recurring rules (never blocks the UI)
   renderSecurity();
   const { data } = await sb.auth.passkey.list();
   if (data && data.length === 0 && window.PublicKeyCredential) toast('Tip: add a passkey in Settings → Security');
