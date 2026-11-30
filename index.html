@@ -2610,22 +2610,46 @@ function toggleTxMonth(mk) {
 }
 
 // ── Budget ────────────────────────────────────────────────────────────────────
+// <bud-pure>
+// Spent vs budget for one group of categories (all numbers EUR, already summed by the caller).
+// cap = the category targets added up, else the group envelope (as the Dashboard does); status colours use the same thresholds.
+function budGroupStats(cats, bMap, envelope, spentBy) {
+  const catAlloc = cats.reduce((s, c) => s + (bMap[c] || 0), 0);
+  const cap = catAlloc || envelope || 0;
+  const spent = cats.reduce((s, c) => s + (spentBy[c] || 0), 0);
+  return { catAlloc, cap, spent, left: cap > 0 ? cap - spent : null, ratio: cap > 0 ? spent / cap : null };
+}
+function budStatus(ratio) { return ratio === null ? 'none' : ratio > 1 ? 'over' : ratio > 0.8 ? 'warn' : 'ok'; }
+// </bud-pure>
+let budMonth = new Date().getMonth();
+function budPrev() { if (budMonth > 0)  { budMonth--; loadBudget(); } }
+function budNext() { if (budMonth < 11) { budMonth++; loadBudget(); } }
+const BUD_COLOR = { over: 'var(--red)', warn: 'var(--yellow)', ok: 'var(--green)', none: 'var(--muted)' };
 async function loadBudget() {
   const el = document.getElementById('budContent');
   if (!el) return;
   el.innerHTML = '<div class="spinner"></div>';
   try {
-    const budgets = await dbGet('budget_targets', `?year=eq.${activeYear}&select=category,monthly_budget`);
+    const bmk = monthKey(budMonth, activeYear);
+    const [budgets, spentRows] = await Promise.all([
+      dbGet('budget_targets', `?year=eq.${activeYear}&select=category,monthly_budget`),
+      txGet(`?type=eq.Expense&month_year=eq.${bmk}&select=amount,category`)   // EUR, confirmed only (as the Dashboard)
+    ]);
     const bMap = {};
     budgets.forEach(b => { bMap[b.category] = +b.monthly_budget; });
+    const spentBy = {};
+    spentRows.forEach(r => { const c = (r.category || '').trim(); spentBy[c] = (spentBy[c] || 0) + +r.amount; });
 
-    let totalCatBudget = 0;
+    let totalCatBudget = 0, totalSpent = 0;
 
     const groupHTML = CAT_GROUPS.map(group => {
       const grpKey      = `_grp_${group.label}`;
       const envelope    = bMap[grpKey] || 0;
       const catAlloc    = group.cats.reduce((s, c) => s + (bMap[c] || 0), 0);
       totalCatBudget   += catAlloc || envelope; // envelope-only groups (e.g. Discretionary)
+      const gs          = budGroupStats(group.cats, bMap, envelope, spentBy);
+      totalSpent       += gs.spent;
+      const gsCol       = BUD_COLOR[budStatus(gs.ratio)];
       const overAlloc   = envelope > 0 && catAlloc > envelope;
       const underAlloc  = envelope > 0 && catAlloc < envelope;
       const allocPct    = envelope > 0 ? Math.min(catAlloc / envelope, 1) : 0;
@@ -2648,6 +2672,9 @@ async function loadBudget() {
             <div style="font-size:0.68rem;color:${allocColor};margin-top:3px">
               ${fmt(catAlloc,0)} allocated${overAlloc ? ` · <b>${fmt(catAlloc-envelope,0)} over</b>` : underAlloc ? ` · ${fmt(unallocated,0)} free` : ' · fully allocated'}
             </div>` : ''}
+            <div class="bud-grp-spent" style="font-size:0.74rem;margin-top:5px;color:${gsCol};font-variant-numeric:tabular-nums">
+              ${fmt(gs.spent,0)} spent${gs.cap > 0 ? ` of ${fmt(gs.cap,0)} · ${gs.left >= 0 ? `${fmt(gs.left,0)} left` : `<b>${fmt(-gs.left,0)} over</b>`}` : ''}
+            </div>
           </div>
           <button onclick="editGroupBudget('${group.label.replace(/'/g, "\\'")}')"
             style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:0.72rem;padding:5px 10px;font-family:var(--font);white-space:nowrap">
@@ -2658,10 +2685,18 @@ async function loadBudget() {
       const catRows = group.cats.map(cat => {
         const monthly = bMap[cat] || 0;
         const shareOfEnv = envelope > 0 && monthly > 0 ? (monthly / envelope * 100).toFixed(0) : null;
+        const spent = spentBy[cat] || 0;
+        const ratio = monthly > 0 ? spent / monthly : null;
+        const col   = BUD_COLOR[budStatus(ratio)];
+        const spentLine = (spent || monthly)
+          ? `<div class="bud-cat-spent" style="font-size:0.7rem;margin-top:2px;color:${col};font-variant-numeric:tabular-nums">${fmt(spent,0)} spent${monthly ? ` · ${spent <= monthly ? `${fmt(monthly-spent,0)} left` : `<b>${fmt(spent-monthly,0)} over</b>`}` : ' · no target'}</div>`
+          : '';
+        const bar = monthly > 0 ? `<div style="margin-top:4px;background:var(--border);border-radius:3px;height:4px;overflow:hidden"><div style="width:${Math.min(ratio,1)*100}%;height:100%;background:${col}"></div></div>` : '';
         return `<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 16px;border-top:1px solid var(--border)">
-          <div style="flex:1">
+          <div style="flex:1;padding-right:10px">
             <div style="font-size:0.82rem;font-weight:500;color:var(--text)">${cat}</div>
             ${shareOfEnv ? `<div style="font-size:0.67rem;color:var(--muted)">${shareOfEnv}% of envelope</div>` : ''}
+            ${spentLine}${bar}
           </div>
           <div style="display:flex;align-items:center;gap:8px">
             <div style="text-align:right">
@@ -2680,14 +2715,20 @@ async function loadBudget() {
       </div>`;
     }).join('');
 
+    const totRatio = totalCatBudget > 0 ? totalSpent / totalCatBudget : null;
     el.innerHTML = `
+      <div class="month-nav" style="display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:12px">
+        <button onclick="budPrev()" ${budMonth === 0  ? 'disabled' : ''} aria-label="Previous month" style="min-width:44px;min-height:44px">←</button>
+        <span id="budMonthLabel" style="font-weight:700">${MONTHS_FULL[budMonth]} ${activeYear}</span>
+        <button onclick="budNext()" ${budMonth === 11 ? 'disabled' : ''} aria-label="Next month" style="min-width:44px;min-height:44px">→</button>
+      </div>
       <div class="kpi-row" style="margin-bottom:14px">
-        <div class="kpi"><div class="kpi-label">Cat Budget/mo</div><div class="kpi-value">${fmt(totalCatBudget,0)}</div></div>
-        <div class="kpi"><div class="kpi-label">Annual</div><div class="kpi-value">${fmt(totalCatBudget*12,0)}</div></div>
-        <div class="kpi"><div class="kpi-label">Year</div><div class="kpi-value blue">${activeYear}</div></div>
+        <div class="kpi"><div class="kpi-label">Budget/mo</div><div class="kpi-value">${fmt(totalCatBudget,0)}</div></div>
+        <div class="kpi"><div class="kpi-label">Spent</div><div class="kpi-value" style="color:${BUD_COLOR[budStatus(totRatio)]}">${fmt(totalSpent,0)}</div></div>
+        <div class="kpi"><div class="kpi-label">${totalCatBudget - totalSpent >= 0 ? 'Left' : 'Over'}</div><div class="kpi-value">${totalCatBudget > 0 ? fmt(Math.abs(totalCatBudget - totalSpent),0) : '—'}</div></div>
       </div>
       <div style="font-size:0.7rem;color:var(--muted);margin-bottom:10px;padding:0 2px">
-        Each group has an <b>envelope</b> (total cap). Category budgets are allocations from that envelope. Actual spending is tracked on the dashboard.
+        Each group has an <b>envelope</b> (total cap). Category budgets are allocations from that envelope. Spent is this month's confirmed euro expenses (mortgage excluded, as on the Dashboard); the yearly budget is Budget/mo × 12.
       </div>
       ${groupHTML}`;
   } catch(e) {

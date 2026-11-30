@@ -217,6 +217,18 @@ async function step3(browser) {
   ok(/Home Equity house − debt 100\.000/.test(eqDash), `dashboard: Home Equity = house − debt (${eqDash})`);
   ok(!(await page.$$eval('.nw-row', e => e.map(x => x.textContent).filter(t => /MXN|MX\$/.test(t) && /Equity/.test(t)))).length, 'dashboard: no pesos in Home Equity');
   await page.click('.nav-btn[data-tab="balances"]'); await page.waitForSelector('.ov-card');
+  // Budget: spent vs budget per category (current month, EUR confirmed only; pesos and expected never count)
+  await page.click('.nav-btn[data-tab="budget"]');
+  await page.waitForSelector('.bud-grp-spent');
+  const bud = await page.textContent('#budContent');
+  const superRow = await page.$$eval('#budContent .bud-cat-spent', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  ok(superRow.some(t => /^45 .*spent · 255 .*left/.test(t)), `budget: Super shows spent and left, pesos excluded (${superRow.join(' | ')})`);
+  ok((await page.$$eval('.bud-grp-spent', e => e.length)) === 3, 'budget: each of the three groups (Discretionary / Semi / Fixed) shows its spent line');
+  ok(/Left/.test(bud) && /Spent/.test(bud) && /Budget\/mo/.test(bud), 'budget: header shows budget, spent and left');
+  const mlab0 = await page.textContent('#budMonthLabel');
+  await page.click('#budContent button[aria-label="Previous month"]'); await page.waitForFunction(l => (document.getElementById('budMonthLabel')?.textContent || l) !== l, mlab0);
+  ok(/spent/.test(await page.textContent('#budContent')), 'budget: month switcher reloads the month');
+  await page.click('.nav-btn[data-tab="balances"]'); await page.waitForSelector('.ov-card');
   ok(/Debit[\s\S]*Bank A · updated/.test(await page.textContent('.ov-card')), 'rows show short name, institution and last update');
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: path.join(OUT, '7-overview.png'), fullPage: true });
@@ -618,7 +630,7 @@ async function neverCounted(browser) {
     return out;
   };
   const a = await snap(A), b = await snap(B);
-  for (const t of ['add', 'dashboard', 'budget', 'balances', 'runway', 'mortgage'])      // budget reads budget_targets only
+  for (const t of ['add', 'dashboard', 'budget', 'balances', 'runway', 'mortgage'])      // budget reads confirmed EUR expenses via txGet, so expected entries never count there either
     ok(a[t] === b[t] && a[t].length > 40, `${t}: identical text with and without expected entries (${a[t].length} chars)` + (a[t] === b[t] ? '' : `\n   A: ${a[t].slice(0, 300)}\n   B: ${b[t].slice(0, 300)}`));
   for (const t of ['dashboard', 'runway', 'balances']) ok(a[t + ':charts'] === b[t + ':charts'], `${t}: identical chart data`);
   // Activity: totals identical, only the Expected card differs
