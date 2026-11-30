@@ -69,6 +69,14 @@ Prompt:
 > refs), overlapping exports giving identical refs, unknown and ambiguous account, MXN rejected if the account is EUR.
 > No UI, no network. Don't touch the 1Money importer.
 
+**Addendum — ABN AMRO account export (no schema change).** `csvParseBank(text, 'bank_csv_current')` also accepts the ABN AMRO
+account export: eight columns `accountNumber, mutationcode, transactiondate, valuedate, startsaldo, endsaldo, amount, description`
+(`mutationcode` holds the currency; amount is signed; dates `YYYYMMDD`), as CSV, TSV or the header-less TXT. `parsed.format` is
+`abn_account` (stored in `inbox_files.parser`; `inbox_files.kind` stays `bank_csv_current`, because its CHECK list cannot take a new
+value without a migration). One file holds several accounts, told apart by `accountNumber`, which is the tail of the IBAN: an
+`iban_suffix` identifier matches it. Lines carry `start_balance` in memory only (never stored); `csvStatements` uses it for the row-level
+chain test and for `opening_balance`. The Excel `.xls` itself is not read (SheetJS would be needed).
+
 ### 2 — Settings → Bank accounts (Sonnet, medium)
 
 > **Later change:** the Bank accounts section was merged into Settings → Accounts (one row per account; bank details inside the account's panel). Names below are the original ones.

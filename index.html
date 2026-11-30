@@ -4653,7 +4653,7 @@ async function renameInAccountConfig(oldName, newName) {
 // Tables account_identifiers / balance_anchors / recon_rules (P2). Identifiers and balances are
 // shown on screen only: nothing here is ever written to the console or a log.
 const BK_KINDS = [
-  ['iban_suffix',     'IBAN ending',            ''],
+  ['iban_suffix',     'IBAN ending',            'The last 4–6 characters of the IBAN. ABN AMRO files give the account number, which is the tail of the IBAN, so this works for them too.'],
   ['iban',            'Full IBAN',              'Only if you prefer the whole IBAN; the ending is enough. Letters and digits, no spaces.'],
   ['card_suffix',     'Card last 4 digits',     'The last 4 digits printed on the card.'],
   ['settlement_text', 'Card settlement text',   'Text that appears on the current-account line that pays this card. Spaces inside are kept as single spaces.'],
@@ -4893,13 +4893,13 @@ async function bkPin(id) {
 // csv-pure functions (csvParseBank and friends); images and PDFs are only stored (status 'uploaded') for the desktop flow (P4).
 // Nothing identifying (file names, own-account columns, amounts) is ever written to the console.
 const IB_MAX = 25 * 1024 * 1024;
-const IB_TYPES = { csv: 'text/csv', txt: 'text/plain', pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+const IB_TYPES = { csv: 'text/csv', txt: 'text/plain', tsv: 'text/plain', pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg',
                    png: 'image/png', heic: 'image/heic', heif: 'image/heif', webp: 'image/webp' };
 const IB_KIND = { bank_csv_current: 'Current account CSV', bank_csv_savings: 'Savings CSV', card_pdf: 'Card PDF', onemoney_csv: '1Money CSV',
                   receipt: 'Receipt', screenshot: 'Screenshot', other: 'Other file' };
 const IB_STATUS = { uploaded: 'Stored', parsed: 'Read', failed: 'Failed', processed: 'Reconciled', archived: 'Archived' };
 const IB_ROW_ERR = { bad_date: 'unreadable date', bad_direction: 'unknown Debit/credit value', bad_amount: 'unreadable amount',
-  zero_amount: 'zero amount', bad_balance: 'unreadable balance', bad_currency: 'unreadable currency', short_row: 'row too short' };
+  zero_amount: 'zero amount', bad_balance: 'unreadable balance', bad_currency: 'unreadable currency', short_row: 'row too short', bad_account: 'unreadable account number' };
 const IB_UNK = { unknown: 'no identifier yet', ambiguous: 'matches more than one account', currency_mismatch: "currency differs from the account's" };
 let IB = { files: [], unknownN: {}, detail: {}, open: null, busy: false, progress: '', notes: [], confirmDel: null, wired: false, loadError: '', parsed: false };
 
@@ -4970,7 +4970,7 @@ async function ibParseStore(fileId, kind, text) {
       inserted += (await dbPostIgnore('bank_lines', batch, 'account_id,bank_ref', 'id')).length;
     }
     const warn = ibSkipText(parsed.errors);
-    await dbPatch('inbox_files', q, { status: 'parsed', error: warn, parser: kind, parser_version: CSV_PARSER_VERSION, line_count: lines.length });
+    await dbPatch('inbox_files', q, { status: 'parsed', error: warn, parser: parsed.format || kind, parser_version: CSV_PARSER_VERSION, line_count: lines.length });
     return { total: lines.length, inserted, unknown: Object.values(unk), warn };
   } catch(e) {
     try { await dbDelete('bank_lines', `?file_id=eq.${encodeURIComponent(fileId)}`); await dbDelete('bank_statements', `?file_id=eq.${encodeURIComponent(fileId)}`); } catch(_) {}
@@ -4981,6 +4981,7 @@ async function ibParseStore(fileId, kind, text) {
 async function ibUpload(file) {
   const note = (text, tone = 'warn') => { IB.notes.push({ name: file.name, text, tone }); };
   const ext = ibExt(file.name), mime = IB_TYPES[ext];
+  if (ext === 'xls' || ext === 'xlsx') return note('Excel files are not read. In the bank\'s export choose CSV or TXT, or save the sheet as CSV or tab-separated text, then upload that.');
   if (!mime) return note('Not a supported file type. Use a bank CSV, a PDF or an image.');
   if (!file.size) return note('The file is empty.');
   if (file.size > IB_MAX) return note('The file is larger than 25 MB.');
@@ -4989,7 +4990,7 @@ async function ibUpload(file) {
   const dup = await dbGet('inbox_files', `?sha256=eq.${sha}&select=id,uploaded_at&limit=1`);
   if (dup.length) { IB.open = dup[0].id; return note(`Already uploaded on ${ibWhen(dup[0].uploaded_at)}. Nothing was added.`); }
   let kind = 'other', text = null;
-  if (ext === 'csv' || ext === 'txt') {
+  if (ext === 'csv' || ext === 'txt' || ext === 'tsv') {
     text = csvDecode(new Uint8Array(buf));
     kind = csvDetect(text);
     if (kind === 'onemoney_csv') return note('This is a 1Money export. Import it under Settings → Manual Import.');
@@ -5087,7 +5088,7 @@ function ibDraw() {
       <button type="button" class="btn btn-primary btn-block" data-act="pick"${IB.busy ? ' disabled' : ''}>${IB.busy ? escHtml(IB.progress) : 'Choose files'}</button>
       <p class="ib-hint">or drop files here</p>
       <p class="bk-help">Bank CSV exports (current and savings accounts) are read here. PDFs and photos are stored for later. Up to 25 MB each. The same file is never added twice.</p>
-      <input type="file" id="ibInput" multiple accept=".csv,.txt,.pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,text/csv,application/pdf,image/*" hidden>
+      <input type="file" id="ibInput" multiple accept=".csv,.txt,.tsv,.pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,text/csv,application/pdf,image/*" hidden>
     </div>
     ${IB.notes.length ? `<div class="ib-notes" role="status">${IB.notes.map(n => `<div class="ib-note ${n.tone}"><b>${escHtml(n.name)}</b> ${escHtml(n.text)}</div>`).join('')}</div>` : ''}
     <div id="bcBox"></div>
@@ -6506,7 +6507,7 @@ const CSV_SPECS = {
   }
 };
 
-// RFC-4180 style records: quotes, "" escapes, delimiter / newline inside quotes, CRLF or LF, BOM, trailing blank lines.
+// RFC-4180 style records: quotes (only at the start of a field), "" escapes, delimiter / newline inside quotes, CRLF or LF, BOM, trailing blank lines.
 function csvRecords(text, delim = ';') {
   const s = String(text ?? '').replace(/^﻿/, '');
   const out = [];
@@ -6515,7 +6516,7 @@ function csvRecords(text, delim = ';') {
     const c = s[i];
     if (q) {
       if (c === '"') { if (s[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c;
-    } else if (c === '"') { q = true; any = true; }
+    } else if (c === '"' && f === '') { q = true; any = true; }
     else if (c === delim) { rec.push(f); f = ''; any = true; }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && s[i + 1] === '\n') i++;
@@ -6533,6 +6534,7 @@ function csvDetect(text) {
   const first = (csvRecords(head[0] || '')[0] || []).map(x => x.trim());
   for (const [kind, spec] of Object.entries(CSV_SPECS)) if (spec.need.every(n => first.includes(n))) return kind;
   if (head.some(l => /^"?DATE"?,"?TYPE"?,/.test(l.trim()))) return 'onemoney_csv';
+  if (csvAbnShape(text)) return 'bank_csv_current';                      // ABN AMRO account export (a current-account file)
   return null;
 }
 
@@ -6558,6 +6560,7 @@ const csvLabel = s => String(s ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
 // text → { lines, errors, fileError }. Lines in FILE order. Debit = negative. Errors carry the data-row number and a
 // code, never the row's content. `own_ident` is the own-account column, used only to resolve the account: never stored.
 function csvParseBank(text, kind) {
+  if (kind === 'bank_csv_current') { const shape = csvAbnShape(text); if (shape) return csvParseAbn(text, shape); }
   const spec = CSV_SPECS[kind];
   if (!spec) return { lines: [], errors: [], fileError: 'unsupported_kind' };
   const recs = csvRecords(text);
@@ -6592,10 +6595,104 @@ function csvParseBank(text, kind) {
       account_id: null, own_ident: get(r, spec.own)
     });
   });
-  return { lines, errors, fileError: null };
+  return { lines, errors, fileError: null, format: kind };
 }
 
-// Sets account_id from the identifiers: iban (equal), iban_suffix (ends with), file_label (equal after upper-casing
+// ── ABN AMRO account export ─────────────────────────────────────────────────
+// Columns: accountNumber, mutationcode (= the currency, e.g. EUR), transactiondate (YYYYMMDD), valuedate, startsaldo,
+// endsaldo, amount (signed), description (counterparty, IBAN and reference in one text). One file can hold several
+// accounts, told apart by accountNumber, which is the tail of the account's IBAN (use an iban_suffix identifier).
+// Input: the .xls saved as CSV / TSV, or the bank's own TXT (tab-separated, no header row). Excel files are not read.
+const ABN_COLS = ['accountNumber', 'mutationcode', 'transactiondate', 'valuedate', 'startsaldo', 'endsaldo', 'amount', 'description'];
+// Decimal comma or point, optional thousands separators, optional sign → integer cents, or null.
+function csvAbnCents(txt) {
+  let s = String(txt ?? '').replace(/[\s ]/g, '');
+  const neg = s.startsWith('-'); if (neg || s.startsWith('+')) s = s.slice(1);
+  if (!/^\d[\d.,]*$/.test(s)) return null;
+  const at = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'));
+  let int = s, frac = '';
+  if (at >= 0) {
+    const sep = s[at], tail = s.slice(at + 1);
+    if (s.split(sep).length === 2 && tail.length >= 1 && tail.length <= 2) { int = s.slice(0, at); frac = tail; }
+    else if (tail.length !== 3) return null;                              // else: every separator is a thousands mark
+  }
+  const marks = int.match(/[.,]/g) || [];
+  if (marks.length && (new Set(marks).size > 1 || !/^\d{1,3}([.,]\d{3})+$/.test(int))) return null;
+  const c = Number(int.replace(/[.,]/g, '')) * 100 + Number((frac + '00').slice(0, 2));
+  return neg ? -c : c;
+}
+// → { delim, header: [column index per ABN_COLS name] | null } or null. A header row, or a header-less file of 8 fields.
+function csvAbnShape(text) {
+  const s = String(text ?? '').replace(/^﻿/, '');
+  const first = s.split(/\r?\n/).find(l => l.trim() !== '');
+  if (!first) return null;
+  for (const delim of ['\t', ';', ',']) {
+    const rec = (csvRecords(first, delim)[0] || []).map(x => x.trim());
+    const low = rec.map(x => x.toLowerCase()), idx = ABN_COLS.map(n => low.indexOf(n.toLowerCase()));
+    if (idx.every(i => i >= 0)) return { delim, header: idx };
+    if (delim !== ',' && rec.length === 8 && /^\d{5,}(\.0+)?$/.test(rec[0]) && /^[A-Za-z]{3}$/.test(rec[1]) && csvDate(rec[2]) && csvDate(rec[3]) &&
+        [4, 5, 6].every(i => csvAbnCents(rec[i]) != null)) return { delim, header: null };
+  }
+  return null;
+}
+// The free text → counterparty name / IBAN, remittance text and a short kind. Two layouts: labelled ("IBAN: … Naam: …")
+// and slash-separated ("/TRTP/…/IBAN/…/NAME/…"); card lines (BEA / GEA) and the interest booking are recognised.
+const ABN_LABELS = 'IBAN|BIC|Naam|Omschrijving|Kenmerk|Machtigingskenmerk|Machtiging|Incassant|Betalingskenm\\.|Voorletters|Valutadatum';
+const ABN_KEYS = 'TRTP|CSID|NAME|MARF|REMI|IBAN|BIC|EREF|ORDP|BENM|ISDT|ADDR|RTRN';
+function csvAbnDescribe(raw) {
+  const text = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  const out = { text, name: null, ident: null, remit: null, kind: null };
+  if (/ACCOUNT BALANCED/i.test(text)) { out.kind = 'interest'; return out; }
+  let m;
+  if (text.startsWith('/TRTP/') || /^\/(?:IBAN|NAME|REMI|EREF)\//.test(text)) {
+    const f = {};
+    for (const x of text.matchAll(new RegExp(`/(${ABN_KEYS})/(.*?)(?=/(?:${ABN_KEYS})/|$)`, 'g'))) if (!(x[1] in f)) f[x[1]] = x[2].trim();
+    return { ...out, name: f.NAME || null, ident: f.IBAN || null, remit: f.REMI || null, kind: f.TRTP || null };
+  }
+  if ((m = /^(BEA|GEA)\s+NR:\S+\s+\d\d\.\d\d\.\d\d\/\d\d\.\d\d\s+(.+?),PAS\d+/.exec(text))) return { ...out, name: m[2].trim(), kind: m[1] === 'BEA' ? 'card_payment' : 'atm' };
+  const lab = [...text.matchAll(new RegExp(`(?:^|\\s)(${ABN_LABELS}):\\s*`, 'g'))];
+  if (lab.length) {
+    const f = {};
+    lab.forEach((x, i) => { const v = text.slice(x.index + x[0].length, i + 1 < lab.length ? lab[i + 1].index : undefined).trim(); if (!(x[1] in f)) f[x[1]] = v; });
+    const head = text.slice(0, lab[0].index).trim();
+    return { ...out, name: f.Naam || null, ident: f.IBAN || null, remit: f.Omschrijving || null, kind: head || null };
+  }
+  const lead = String(raw ?? '').trim().split(/\s{2,}/)[0].trim();           // e.g. a bank fee line: the first block is the payee
+  return { ...out, name: lead || null };
+}
+
+function csvParseAbn(text, shape) {
+  const recs = csvRecords(text, shape.delim);
+  if (!recs.length) return { lines: [], errors: [], fileError: 'empty', format: 'abn_account' };
+  const col = shape.header || ABN_COLS.map((_, i) => i), rows = shape.header ? recs.slice(1) : recs;
+  const lines = [], errors = [];
+  rows.forEach((r, n) => {
+    const line_no = n + 1, err = code => errors.push({ line_no, code });
+    if (r.length <= Math.max(...col)) return err('short_row');
+    const get = i => String(r[col[i]] ?? '').trim();
+    const acct = get(0).replace(/\.0+$/, '').replace(/\s/g, '');
+    if (!/^\d{5,}$/.test(acct)) return err('bad_account');
+    const currency = get(1).toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) return err('bad_currency');
+    const date = csvDate(get(2));
+    if (!date) return err('bad_date');
+    const vd = get(3) === '' ? null : csvDate(get(3));
+    if (get(3) !== '' && !vd) return err('bad_date');
+    const sc = csvAbnCents(get(4)), ec = csvAbnCents(get(5)), ac = csvAbnCents(get(6));
+    if (ac == null) return err('bad_amount');
+    if (ac === 0) return err('zero_amount');
+    if (sc == null || ec == null) return err('bad_balance');
+    const d = csvAbnDescribe(col[7] === ABN_COLS.length - 1 ? r.slice(col[7]).join(shape.delim) : r[col[7]]);
+    lines.push({
+      line_no, date, value_date: vd, amount: ac / 100, currency, balance_after: ec / 100, start_balance: sc / 100,
+      counterparty_name: d.name, counterparty_ident: d.ident, description: d.text || null, code: null, tx_kind: d.kind,
+      notifications: d.remit, tag: null, account_id: null, own_ident: acct
+    });
+  });
+  return { lines, errors, fileError: null, format: 'abn_account' };
+}
+
+// Sets account_id from the identifiers: iban (equal; or ending with a bare account number of 8+ digits), iban_suffix (ends with), file_label (equal after upper-casing
 // and single spaces). Exactly one distinct account → account_id; none → 'unknown'; several → 'ambiguous'. With
 // `accounts` given, a line whose currency differs from its account's is refused ('currency_mismatch', never converted).
 function csvResolveAccounts(lines, identifiers, accounts) {
@@ -6605,7 +6702,7 @@ function csvResolveAccounts(lines, identifiers, accounts) {
     if (own in cache) return cache[own];
     const id = csvIdent(own), lab = csvLabel(own), hit = new Set();
     for (const x of identifiers || []) {
-      if (x.kind === 'iban' && id && csvIdent(x.value) === id) hit.add(x.account_id);
+      if (x.kind === 'iban' && id && (csvIdent(x.value) === id || (/^\d{8,}$/.test(id) && csvIdent(x.value).endsWith(id)))) hit.add(x.account_id);   // ABN: the account number is the tail of the IBAN
       else if (x.kind === 'iban_suffix' && id && csvIdent(x.value) && id.endsWith(csvIdent(x.value))) hit.add(x.account_id);
       else if (x.kind === 'file_label' && lab && csvLabel(x.value) === lab) hit.add(x.account_id);
     }
@@ -6639,11 +6736,15 @@ function csvStatements(lines) {
       const desc = breaksOf(chrono), asc = breaksOf(ls);
       if (asc.length < desc.length) { chrono = ls; breaks = asc; } else breaks = desc;
     } else if (ls.length > 1 && ls[0].date < ls[ls.length - 1].date) chrono = ls;
+    if (ls.some(l => l.start_balance != null)) {                          // ABN: each row also states its own start balance
+      const bad = ls.filter(l => l.start_balance != null && l.balance_after != null && c(l.start_balance) + c(l.amount) !== c(l.balance_after)).map(l => l.line_no);
+      if (bad.length) breaks = [...new Set([...(breaks || []), ...bad])];
+    }
     const first = chrono[0], last = chrono[chrono.length - 1];
     const dates = ls.map(l => l.date).sort();
     out.push({
       account_id, period_from: dates[0], period_to: dates[dates.length - 1], line_count: ls.length,
-      opening_balance: first.balance_after == null ? null : (c(first.balance_after) - c(first.amount)) / 100,
+      opening_balance: first.start_balance != null ? first.start_balance : first.balance_after == null ? null : (c(first.balance_after) - c(first.amount)) / 100,
       closing_balance: last.balance_after == null ? null : last.balance_after,
       chain_ok: allBal ? breaks.length === 0 : null, chain_breaks: allBal ? breaks.length : 0,
       direction: chrono === ls && ls.length > 1 ? 'oldest_first' : 'newest_first'

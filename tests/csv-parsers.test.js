@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
 const m = html.match(/\/\/ <csv-pure>([\s\S]*?)\/\/ <\/csv-pure>/);
 if (!m) { console.error('csv-pure block not found in index.html'); process.exit(1); }
-const L = new Function(m[1] + `; return { csvRecords, csvDetect, csvCents, csvDate, csvParseBank, csvResolveAccounts, csvStatements,
+const L = new Function(m[1] + `; return { csvRecords, csvDetect, csvCents, csvDate, csvParseBank, csvResolveAccounts, csvStatements, csvAbnCents, csvAbnShape, csvAbnDescribe,
   bankRef, csvAssignRefs, csvForDb, csvDecode, csvSha256, CSV_DB_FIELDS };`)();
 
 let failed = 0, passed = 0;
@@ -217,6 +217,151 @@ t('csvForDb: only bank_lines columns; own_ident and resolution never leave', asy
   eq(Object.keys(row), L.CSV_DB_FIELDS);
   eq('own_ident' in row || 'resolution' in row, false);
   eq(JSON.stringify(row).includes(OWN), false);
+});
+// ── ABN AMRO account export (synthetic): two accounts, oldest first, same data as TSV / CSV / header-less TXT ──────
+const A1 = '111000111', A2 = '222000222';                         // invented 9-digit account numbers
+const ABN_HEAD = ['accountNumber', 'mutationcode', 'transactiondate', 'valuedate', 'startsaldo', 'endsaldo', 'amount', 'description'];
+const pad = (s, n) => s + ' '.repeat(Math.max(0, n - s.length));
+const D_SEPA = `${pad('SEPA Overboeking', 33)}${pad('IBAN: XX00TESTBANK0000PAYER1', 32)}${pad('BIC: TESTXX2A', 32)}${pad('Naam: Test Shop B.V.', 32)}Omschrijving: order 42`;
+const D_INC = `${pad('SEPA Incasso algemeen doorlopend', 33)}Incassant: XX00ZZZ000000000000  ${pad('Naam: Energy Test', 32)}${pad('Machtiging: M-1', 32)}${pad('IBAN: XX00TESTBANK0000POWER1', 32)}Kenmerk: K-9`;
+const D_SLASH = '/TRTP/iDEAL/Wero/IBAN/XX00TESTBANK0000IDEAL1/BIC/TESTXX2A/NAME/Test Web Shop/REMI/invoice 7/EREF/NOTPROVIDED';
+const D_FEE = pad('ABN AMRO Bank N.V.', 20) + 'Basic package fee, period 01-26';
+const D_INT = pad('ACCOUNT BALANCED', 33) + 'CREDIT INTEREST';
+const D_BEA = 'BEA   NR:ABC123   05.01.26/12.34 Test Cafe Amsterdam,PAS999';
+// [account, ccy, date, value date, start, end, amount, description] — per account: end of one row = start of the next
+const ABN_ROWS = [
+  [A1, 'EUR', '20260102', '20260102', '100.00', '70.00', '-30.00', D_SEPA],
+  [A1, 'EUR', '20260103', '20260103', '70.00', '1070.00', '1000.00', D_SLASH],
+  [A1, 'EUR', '20260104', '20260104', '1070.00', '1060.50', '-9.50', D_INC],
+  [A1, 'EUR', '20260105', '20260105', '1060.50', '1055.00', '-5.50', D_BEA],
+  [A1, 'EUR', '20260105', '20260105', '1055.00', '1050.00', '-5.00', D_FEE],
+  [A2, 'EUR', '20260101', '20260101', '5000.00', '5012.50', '12.50', D_SEPA],
+  [A2, 'EUR', '20260131', '20260201', '5012.50', '5013.25', '0.75', D_INT],
+];
+const tsv = (rows, { head = true, nl = '\r\n' } = {}) => [...(head ? [ABN_HEAD] : []), ...rows].map(r => r.join('\t')).join(nl) + nl;
+const ABN_TSV = tsv(ABN_ROWS);
+const dec = rows => rows.map(r => r.map((v, i) => i >= 4 && i <= 6 ? v.replace('.', ',') : v));
+const ABN_SEMI = [ABN_HEAD, ...dec(ABN_ROWS)].map(r => r.map(q).join(';')).join('\r\n') + '\r\n';
+const ABN_COMMA = [ABN_HEAD, ...ABN_ROWS].map(r => r.map(q).join(',')).join('\n') + '\n';
+const ABN_TXT = tsv(dec(ABN_ROWS), { head: false });
+const AIDS = [{ account_id: 'CUR', kind: 'iban_suffix', value: '000111' }, { account_id: 'SAV1', kind: 'iban', value: 'XX12ABNA0' + A2 }];
+const abnLines = (text = ABN_TSV) => L.csvResolveAccounts(L.csvParseBank(text, 'bank_csv_current').lines, AIDS, ACC);
+
+t('ABN: detected as a current-account file from the header (tab, semicolon, comma), from a header-less TXT, with BOM', () => {
+  for (const x of [ABN_TSV, ABN_SEMI, ABN_COMMA, ABN_TXT, '﻿' + ABN_TSV, ABN_TSV.toLowerCase().replace(/\r\n/g, '\n')]) eq(L.csvDetect(x), 'bank_csv_current');
+  eq(L.csvAbnShape(ABN_TXT).header, null); eq(L.csvAbnShape(ABN_TSV).delim, '\t');
+  eq(L.csvDetect('a\tb\tc\n1\t2\t3\n'), null);
+  eq(L.csvDetect('a;b;c;d;e;f;g;h\nx;y;z;1;2;3;4;5\n'), null);        // 8 columns alone are not enough
+});
+t('ABN: the same data in every layout gives the same lines', () => {
+  const key = text => JSON.stringify(L.csvParseBank(text, 'bank_csv_current').lines.map(l => [l.date, l.value_date, l.amount, l.balance_after, l.start_balance, l.currency, l.own_ident, l.counterparty_name]));
+  const ref = key(ABN_TSV);
+  for (const x of [ABN_SEMI, ABN_COMMA, ABN_TXT, '﻿' + ABN_TSV]) eq(key(x), ref);
+  const p = L.csvParseBank(ABN_TSV, 'bank_csv_current');
+  eq(p.format, 'abn_account'); eq(p.errors, []); eq(p.lines.length, 7);
+});
+t('ABN: fields — signed amount, currency from mutationcode, value date, end = balance_after, start kept', () => {
+  const [a, b, , , , , z] = L.csvParseBank(ABN_TSV, 'bank_csv_current').lines;
+  eq([a.date, a.value_date, a.amount, a.balance_after, a.start_balance, a.currency, a.own_ident], ['2026-01-02', '2026-01-02', -30, 70, 100, 'EUR', A1]);
+  eq(b.amount, 1000);
+  eq([z.date, z.value_date], ['2026-01-31', '2026-02-01']);
+});
+t('ABN numbers: comma or point, thousands marks, sign; refuses ambiguous shapes', () => {
+  const c = L.csvAbnCents;
+  eq(c('-1.234,56'), -123456); eq(c('1234.5'), 123450); eq(c('1,234.56'), 123456); eq(c('12,5'), 1250); eq(c('0.05'), 5); eq(c('+7'), 700);
+  eq(c('12,500'), 1250000); eq(c('1.234.567'), 123456700); eq(c('-0,01'), -1);
+  for (const bad of ['', 'abc', '1,2,3', '1.2345', '12.345,6.7', '1,234.567', '--1', '1,23.45']) eq(c(bad), null);
+});
+t('ABN descriptions: labelled, slash, direct debit, card, fee, interest', () => {
+  const d = L.csvAbnDescribe;
+  eq([d(D_SEPA).name, d(D_SEPA).ident, d(D_SEPA).remit, d(D_SEPA).kind], ['Test Shop B.V.', 'XX00TESTBANK0000PAYER1', 'order 42', 'SEPA Overboeking']);
+  eq([d(D_SLASH).name, d(D_SLASH).ident, d(D_SLASH).remit, d(D_SLASH).kind], ['Test Web Shop', 'XX00TESTBANK0000IDEAL1', 'invoice 7', 'iDEAL/Wero']);
+  eq([d(D_INC).name, d(D_INC).ident, d(D_INC).kind], ['Energy Test', 'XX00TESTBANK0000POWER1', 'SEPA Incasso algemeen doorlopend']);
+  eq([d(D_BEA).name, d(D_BEA).kind], ['Test Cafe Amsterdam', 'card_payment']);
+  eq([d(D_FEE).name, d(D_FEE).kind, d(D_FEE).ident], ['ABN AMRO Bank N.V.', null, null]);
+  eq([d(D_INT).kind, d(D_INT).name], ['interest', null]);
+  eq(d('').name, null); eq(d(null).text, '');
+  eq(d(D_SEPA).text.includes('  '), false);                            // stored text has single spaces only
+});
+t('ABN: interest rows are tx_kind interest; counterparty, remittance and description land in the bank_lines columns', () => {
+  const ls = L.csvParseBank(ABN_TSV, 'bank_csv_current').lines;
+  eq(ls[6].tx_kind, 'interest'); eq(ls[6].amount, 0.75);
+  eq([ls[0].counterparty_name, ls[0].counterparty_ident, ls[0].notifications, ls[0].tx_kind], ['Test Shop B.V.', 'XX00TESTBANK0000PAYER1', 'order 42', 'SEPA Overboeking']);
+  eq(ls[0].description.startsWith('SEPA Overboeking IBAN: '), true);
+});
+t('ABN: a lone quote inside a tab-separated description does not swallow the next lines', () => {
+  const text = tsv([[A1, 'EUR', '20260102', '20260102', '10.00', '5.00', '-5.00', 'SEPA Overboeking   Naam: The "Big" Shop 5" pan   IBAN: XX00'],
+    [A1, 'EUR', '20260103', '20260103', '5.00', '6.00', '1.00', 'x']]);
+  const p = L.csvParseBank(text, 'bank_csv_current');
+  eq(p.lines.length, 2); eq(p.lines[0].counterparty_name.startsWith('The "Big" Shop'), true);
+});
+t('ABN: accounts told apart by iban_suffix (account number is the IBAN tail) or a full IBAN; unknown and ambiguous', () => {
+  const ls = abnLines();
+  eq(ls.map(l => l.account_id), ['CUR', 'CUR', 'CUR', 'CUR', 'CUR', 'SAV1', 'SAV1']);
+  eq(abnLines(ABN_TSV).every(l => l.resolution === 'ok'), true);
+  const none = L.csvResolveAccounts(L.csvParseBank(ABN_TSV, 'bank_csv_current').lines, [], ACC);
+  eq(none.every(l => l.account_id === null && l.resolution === 'unknown'), true);
+  const two = L.csvResolveAccounts(L.csvParseBank(ABN_TSV, 'bank_csv_current').lines, [...AIDS, { account_id: 'SAV2', kind: 'iban_suffix', value: '111' }], ACC);
+  eq(two.filter(l => l.own_ident === A1).every(l => l.resolution === 'ambiguous'), true);
+  const short = L.csvResolveAccounts([{ own_ident: '1234', currency: 'EUR' }], [{ account_id: 'CUR', kind: 'iban', value: 'XX12ABNA00000001234' }], ACC);
+  eq(short[0].account_id, null);                                      // a short number never matches a full IBAN by tail
+});
+t('ABN: a currency that differs from the account is refused, never converted', () => {
+  const rows = ABN_ROWS.map(r => r[0] === A2 ? [...r.slice(0, 1), 'MXN', ...r.slice(2)] : r);
+  const ls = abnLines(tsv(rows));
+  eq(ls.filter(l => l.own_ident === A2).map(l => [l.account_id, l.resolution]), [[null, 'currency_mismatch'], [null, 'currency_mismatch']]);
+});
+t('ABN statements: one per account, period, opening from startsaldo, closing, chain ok, oldest-first', () => {
+  const st = L.csvStatements(abnLines());
+  eq(st.length, 2);
+  const c = st.find(s => s.account_id === 'CUR'), v = st.find(s => s.account_id === 'SAV1');
+  eq([c.period_from, c.period_to, c.line_count, c.opening_balance, c.closing_balance, c.chain_ok, c.chain_breaks, c.direction], ['2026-01-02', '2026-01-05', 5, 100, 1050, true, 0, 'oldest_first']);
+  eq([v.period_from, v.period_to, v.opening_balance, v.closing_balance, v.chain_ok], ['2026-01-01', '2026-01-31', 5000, 5013.25, true]);
+});
+t('ABN statements: accounts interleaved in the file are still checked per account', () => {
+  const mixed = [ABN_ROWS[0], ABN_ROWS[5], ABN_ROWS[1], ABN_ROWS[6], ABN_ROWS[2], ABN_ROWS[3], ABN_ROWS[4]];
+  const st = L.csvStatements(abnLines(tsv(mixed)));
+  eq(st.map(s => [s.account_id, s.chain_ok, s.chain_breaks]).sort(), [['CUR', true, 0], ['SAV1', true, 0]]);
+});
+t('ABN chain check: a row whose start + amount ≠ end, and a row whose start ≠ the previous end, are both reported', () => {
+  const rowBreak = ABN_ROWS.map((r, i) => i === 1 ? [...r.slice(0, 5), '1071.00', ...r.slice(6)] : r);        // end typed wrong
+  const a = L.csvStatements(abnLines(tsv(rowBreak))).find(s => s.account_id === 'CUR');
+  eq(a.chain_ok, false); eq(a.chain_breaks >= 1, true);
+  const gap = [ABN_ROWS[0], ABN_ROWS[1], ABN_ROWS[3], ABN_ROWS[4]];                                          // a line is missing between
+  const g = L.csvStatements(abnLines(tsv(gap))).find(s => s.account_id === 'CUR');
+  eq(g.chain_ok, false); eq(g.chain_breaks, 1);
+});
+t('ABN refs: overlapping exports give identical refs; two same-day lines with the same amount differ by balance', async () => {
+  const a = await L.csvAssignRefs(abnLines(tsv(ABN_ROWS.slice(0, 4))));
+  const b = await L.csvAssignRefs(abnLines(tsv(ABN_ROWS.slice(2, 5))));
+  eq(a.slice(2, 4).map(l => l.bank_ref), b.slice(0, 2).map(l => l.bank_ref));
+  const twin = [[A1, 'EUR', '20260106', '20260106', '50.00', '45.00', '-5.00', D_FEE], [A1, 'EUR', '20260106', '20260106', '45.00', '40.00', '-5.00', D_FEE]];
+  const t2 = await L.csvAssignRefs(abnLines(tsv(twin)));
+  eq(t2[0].bank_ref === t2[1].bank_ref, false);
+});
+t('ABN row errors carry the row number and a code only', () => {
+  const bad = tsv([ABN_ROWS[0], [A1, 'EUR', '2026-13-40', '20260102', '1.00', '2.00', '1.00', 'x'], [A1, 'EUR', '20260102', '20260102', '1.00', '2.00', 'abc', 'x'],
+    ['12', 'EUR', '20260102', '20260102', '1.00', '2.00', '1.00', 'x'], [A1, 'EUR', '20260102', '20260102', '1.00', '1.00', '0.00', 'x'], [A1, 'EU', '20260102', '20260102', '1.00', '2.00', '1.00', 'x'],
+    [A1, 'EUR', '20260102', '20260102', '', '2.00', '1.00', 'x'], [A1, 'EUR']]);
+  const p = L.csvParseBank(bad, 'bank_csv_current');
+  eq(p.lines.length, 1);
+  eq(p.errors, [{ line_no: 2, code: 'bad_date' }, { line_no: 3, code: 'bad_amount' }, { line_no: 4, code: 'bad_account' }, { line_no: 5, code: 'zero_amount' },
+    { line_no: 6, code: 'bad_currency' }, { line_no: 7, code: 'bad_balance' }, { line_no: 8, code: 'short_row' }]);
+});
+t('ABN: account number saved by Excel as 111000111.0 still resolves; header only → no lines', () => {
+  const ls = L.csvParseBank(tsv([[A1 + '.0', ...ABN_ROWS[0].slice(1)]]), 'bank_csv_current').lines;
+  eq(ls[0].own_ident, A1);
+  eq(L.csvParseBank(ABN_HEAD.join('\t') + '\r\n', 'bank_csv_current').lines, []);
+});
+t('ABN: only bank_lines columns reach the database (no start balance, no account number)', async () => {
+  const [l] = await L.csvAssignRefs(abnLines());
+  const row = L.csvForDb(l);
+  eq(Object.keys(row), L.CSV_DB_FIELDS);
+  eq(JSON.stringify(row).includes(A1), false); eq('start_balance' in row, false);
+});
+t('quotes only open at the start of a field (existing quoted files unchanged)', () => {
+  eq(L.csvRecords('a;b"c;d\ne;f;g', ';'), [['a', 'b"c', 'd'], ['e', 'f', 'g']]);
+  eq(L.csvRecords('"a;b";"c"', ';'), [['a;b', 'c']]);
 });
 t('csvDecode: UTF-8, and Windows-1252 when the bytes are not valid UTF-8', () => {
   eq(L.csvDecode(Buffer.from('café;1', 'utf8')), 'café;1');

@@ -926,6 +926,58 @@ async function inbox(browser) {
 }
 
 
+// ── Inbox: ABN AMRO account export (TSV / TXT), Excel refused with a hint ───────────────────────────────────────────
+async function inboxAbn(browser) {
+  console.log('\n— Inbox: ABN AMRO account export (synthetic, tab-separated)');
+  const A1 = '111000111', A2 = '222000222';
+  const head = 'accountNumber\tmutationcode\ttransactiondate\tvaluedate\tstartsaldo\tendsaldo\tamount\tdescription';
+  const row = (a, d, st, en, am, desc) => [a, 'EUR', d, d, st, en, am, desc].join('\t');
+  const SEPA = 'SEPA Overboeking                 IBAN: XX00TESTBANK0000PAYER1    BIC: TESTXX2A                   Naam: Test Shop B.V.            Omschrijving: order 42';
+  const INT = 'ACCOUNT BALANCED                 CREDIT INTEREST';
+  const file = [head, row(A1, '20260102', '100,00', '70,00', '-30,00', SEPA), row(A1, '20260103', '70,00', '1070,00', '1000,00', SEPA),
+    row(A2, '20260131', '5000,00', '5000,75', '0,75', INT)].join('\r\n') + '\r\n';
+  const { page, ctx, rest, errors } = await newPage(browser, { seed: db => {
+    db.account_identifiers.push({ id: 'i1', account_id: 'a-deb1', kind: 'iban_suffix', value: '000111', created_at: '2026-01-01T00:00:00Z' });
+  } });
+  const logs = []; page.on('console', m => logs.push(m.text()));
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.nav-btn[data-tab="inbox"]');
+  await page.waitForSelector('#ibDrop');
+  const db = rest.db;
+  const upload = async (name, body, mimeType) => {
+    await page.setInputFiles('#ibInput', { name, mimeType, buffer: Buffer.from(body) });
+    await page.waitForFunction(() => { const b = document.querySelector('#ibDrop [data-act="pick"]'); return b && !b.disabled && document.querySelectorAll('.ib-note').length > 0; });
+    return page.$$eval('.ib-note', e => e.map(x => x.textContent.replace(/\s+/g, ' ')));
+  };
+  let notes = await upload('abn-export.tsv', file, 'text/tab-separated-values');
+  const f = db.inbox_files[0];
+  ok(/Read 3 lines: 3 new, 0 already known/.test(notes[0]) && /identifier/.test(notes[0]) && db.bank_lines.filter(l => l.account_id).length === 2, 'ABN TSV read: 3 lines, 2 on the known account, the note asks for the other identifier');
+  ok(f && f.kind === 'bank_csv_current' && f.status === 'parsed' && f.parser === 'abn_account' && /\.tsv$/.test(f.storage_path) && f.mime === 'text/plain', 'stored as a current-account file, parser abn_account, text/plain, no file name in the path');
+  const mine = db.bank_lines.filter(l => l.account_id === 'a-deb1');
+  ok(mine.length === 2 && mine[0].amount === -30 && mine[0].balance_after === 70 && mine[0].counterparty_name === 'Test Shop B.V.' && mine[0].currency === 'EUR', 'lines carry signed amount, end balance, counterparty and currency');
+  ok(!db.bank_lines.some(l => 'start_balance' in l || 'own_ident' in l), 'no start balance or account number column reaches the database');
+  const st = db.bank_statements.find(x => x.account_id === 'a-deb1');
+  ok(st && st.opening_balance === 100 && st.closing_balance === 1070 && st.chain_ok === true && st.line_count === 2, 'statement: opening from startsaldo, closing, chain ok');
+  const panel = await page.textContent('.bk-panel');
+  ok(/Balances add up/.test(panel) && /1 line without an account/.test(panel) && new RegExp(A2).test(panel), 'panel: balances add up; the unknown account number is listed so an identifier can be added');
+  ok(db.bank_lines.find(l => l.account_id == null).tx_kind === 'interest', 'the interest booking is tagged interest');
+  // add the identifier for the second account (full IBAN also works), Re-parse
+  db.account_identifiers.push({ id: 'i2', account_id: 'a-pot', kind: 'iban', value: 'XX12ABNA0' + A2, created_at: '2026-01-02T00:00:00Z' });
+  await page.click('.bk-panel [data-act="reparse"]');
+  await page.waitForFunction(() => !document.querySelector('.bk-panel [data-act="reparse"]'));
+  ok(db.bank_lines.length === 3 && db.bank_lines.every(l => l.account_id) && db.bank_statements.length === 2, 'Re-parse: every line has an account, none duplicated');
+  // Excel files are refused with a hint; TXT without a header row is read
+  const n0 = db.inbox_files.length;
+  notes = await upload('abn.xls', 'x', 'application/vnd.ms-excel');
+  ok(/Excel files are not read/.test(notes[0]) && /CSV or TXT/.test(notes[0]) && db.inbox_files.length === n0, 'an .xls is refused with a hint to export as CSV or TXT; nothing stored');
+  const txt = [row(A1, '20260110', '1070,00', '1060,00', '-10,00', SEPA)].join('\r\n') + '\r\n';
+  notes = await upload('abn-export.txt', txt, 'text/plain');
+  ok(/Read 1 lines?: 1 new/.test(notes[0]) && db.bank_lines.length === 4, 'header-less ABN TXT is read');
+  ok(!logs.some(t => new RegExp(A1 + '|' + A2 + '|Test Shop|abn-export|PAYER1').test(t)), 'nothing printed to the console');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 // ── Reconcile: run + review queue, on the synthetic E1–E15 world (tests/recon-world.js) ──────────────────────────────
 const NOW_RQ = new Date(2026, 9, 31, 10, 0, 0);
 async function reconQueue(browser) {
@@ -1386,7 +1438,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, reconQueue, balanceCheck, proposalsNeverCount, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
