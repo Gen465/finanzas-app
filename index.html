@@ -608,21 +608,70 @@ let txMultiMonths    = new Set(); // month keys selected in stripe; empty = sing
 let txStripeCount    = 4;         // visible months in stripe (expands left one at a time)
 let txAvailableMonths = null;     // distinct month_year values from DB, cached
 
-// Account names live in the DB only (app_settings.account_config), loaded after sign-in.
+// Account names live in the DB only. Since P1 the accounts table carries type,
+// currency, institution, sort and short_name; app_settings.account_config keeps
+// only the roles (investment / savings accounts, savings rate, Runway liquid pool).
+const BASE_CCY = 'EUR';   // net worth and every EUR total; other currencies are never converted
+let ACCOUNTS     = [];    // rows of public.accounts, ordered by sort
+let ACCT_BY_ID   = {};
+let ACCT_BY_NAME = {};
 let ACCT_SHORT = {};      // account name -> short label
-let NW_GROUPS  = [];      // [{label, color, accounts:[name]}]
+let NW_GROUPS  = [];      // [{label, color, currency, accounts:[name]}]
 let POOL_ACCTS = [];      // accounts counted as liquid in Runway
 let ACCT_ROLES = { investment:{account:'',label:'Investments'}, savings:{account:'',label:'Savings',rate:0} };
 
+// Overview groups by account type (EUR only). Non-EUR accounts (pesos) get a
+// group per currency and stay out of EUR totals.
+const TYPE_GROUPS = [
+  { label:'Cash',        color:'#3b82f6', types:['debit','credit_card'] },
+  { label:'Savings',     color:'#06b6d4', types:['savings'] },
+  { label:'Investments', color:'#059669', types:['investment'] },
+  { label:'Home Equity', color:'#8b5cf6', types:['property','mortgage'] },
+];
+const ACCT_SELECT = 'id,name,type,currency,institution,sort,short_name,archived,balance,last_updated';
+
+// Fetch accounts (fresh balances) and rebuild the lookups and groups.
+async function loadAccounts() {
+  ACCOUNTS = await dbGet('accounts', `?select=${ACCT_SELECT}&order=sort.asc,name.asc`);
+  ACCT_BY_ID = {}; ACCT_BY_NAME = {}; ACCT_SHORT = {};
+  ACCOUNTS.forEach(a => {
+    ACCT_BY_ID[a.id] = a; ACCT_BY_NAME[a.name] = a;
+    if (a.short_name) ACCT_SHORT[a.name] = a.short_name;
+  });
+  const live = ACCOUNTS.filter(a => !a.archived);
+  NW_GROUPS = TYPE_GROUPS.map(g => ({
+    label: g.label, color: g.color, currency: BASE_CCY,
+    accounts: live.filter(a => a.currency === BASE_CCY && g.types.includes(a.type)).map(a => a.name)
+  })).filter(g => g.accounts.length);
+  [...new Set(live.filter(a => a.currency !== BASE_CCY).map(a => a.currency))].forEach(ccy => {
+    NW_GROUPS.push({ label: ccy, color: '#64748b', currency: ccy,
+      accounts: live.filter(a => a.currency === ccy).map(a => a.name) });
+  });
+  return ACCOUNTS;
+}
+const isBase      = a => a && a.currency === BASE_CCY;
+const baseTotal   = accts => accts.filter(isBase).reduce((s, a) => s + +a.balance, 0);
+const acctOfType  = t => ACCOUNTS.find(a => a.type === t && !a.archived) || null;
+const acctName    = id => ACCT_BY_ID[id]?.name || '?';
+
 async function loadAccountConfig() {
   const rows = await dbGet('app_settings', '?key=eq.account_config&select=value');
-  if (!rows.length) { toast('Account config missing (app_settings.account_config)'); return; }
-  const c = JSON.parse(rows[0].value);
-  ACCT_SHORT = c.short || {};
-  NW_GROUPS  = c.groups || [];
-  POOL_ACCTS = c.liquid_pool || [];
-  ACCT_ROLES = { ...ACCT_ROLES, ...c };
+  if (rows.length) {
+    const c = JSON.parse(rows[0].value);
+    POOL_ACCTS = c.liquid_pool || [];
+    if (c.investment) ACCT_ROLES.investment = { ...ACCT_ROLES.investment, ...c.investment };
+    if (c.savings)    ACCT_ROLES.savings    = { ...ACCT_ROLES.savings,    ...c.savings };
+  }
+  await loadAccounts();
 }
+
+// Reads that feed totals only see confirmed entries; expected (recurring) and
+// proposed (reconciliation) entries are reviewed first. txGet also keeps to the
+// base currency so pesos never leak into EUR totals; txGetAllCcy is for views
+// that keep each amount in its own account's currency.
+const txQs        = (qs, extra) => (qs ? qs + '&' : '?') + extra;
+const txGet       = (qs = '') => dbGet('transactions', txQs(qs, `status=eq.confirmed&currency=eq.${BASE_CCY}`));
+const txGetAllCcy = (qs = '') => dbGet('transactions', txQs(qs, 'status=eq.confirmed'));
 
 const CAT_GROUPS = [
   { label:'Discretionary',      cats:['Comida Fuera','Cafe / Antojos','Dates','Fiesta','Hobbies','Ropa/Zapatos','Vacaciones','Otros'] },
@@ -670,10 +719,10 @@ function toast(msg) {
 const MONTHS_ES   = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 const MONTHS_FULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
-function fmt(n, dec = 0) {
+function fmt(n, dec = 0, ccy = BASE_CCY) {
   if (n == null) return '—';
   return new Intl.NumberFormat('de-DE', {
-    style: 'currency', currency: 'EUR',
+    style: 'currency', currency: ccy || BASE_CCY,
     minimumFractionDigits: dec, maximumFractionDigits: dec
   }).format(n);
 }
@@ -756,13 +805,13 @@ async function loadDashboard() {
     const mk = monthKey(dashMonth, activeYear);
 
     const [accounts, budgets] = await Promise.all([
-      dbGet('accounts', '?select=name,balance,last_updated'),
+      loadAccounts(),
       dbGet('budget_targets', `?year=eq.${activeYear}&select=category,monthly_budget`)
     ]);
 
     const acctMap = {};
     accounts.forEach(a => { acctMap[a.name] = +a.balance; });
-    const netWorth = accounts.reduce((s, a) => s + +a.balance, 0);
+    const netWorth = baseTotal(accounts);   // EUR only; pesos shown on their own row
     const asOf = accounts.map(a => a.last_updated).filter(Boolean).sort().pop() || null;
 
     const budgetMap = {};
@@ -770,9 +819,10 @@ async function loadDashboard() {
 
     const nwRows = NW_GROUPS.map(g => {
       const total = g.accounts.reduce((s, n) => s + (acctMap[n] || 0), 0);
+      const own   = g.currency !== BASE_CCY;
       return `<div class="nw-row">
-        <div class="nw-label"><div class="nw-dot" style="background:${g.color}"></div>${g.label}</div>
-        <div class="nw-value nw-blur-val" style="${total < 0 ? 'color:var(--red)' : ''}">${fmt(total, 0)}</div>
+        <div class="nw-label"><div class="nw-dot" style="background:${g.color}"></div>${g.label}${own ? ' <span style="color:var(--muted);font-size:0.7em">(not in net worth)</span>' : ''}</div>
+        <div class="nw-value nw-blur-val" style="${total < 0 ? 'color:var(--red)' : ''}">${fmt(total, 0, g.currency)}</div>
       </div>`;
     }).join('');
 
@@ -799,8 +849,8 @@ async function loadDashboard() {
 
     if (dashView === 'month') {
       const [txIncRaw, txExpRaw] = await Promise.all([
-        dbGet('transactions', `?type=eq.Income&month_year=eq.${mk}&select=amount,category,sub_category`),
-        dbGet('transactions', `?type=eq.Expense&month_year=eq.${mk}&select=amount,category,sub_category,date,notes&order=amount.desc`)
+        txGet(`?type=eq.Income&month_year=eq.${mk}&select=amount,category,sub_category`),
+        txGet(`?type=eq.Expense&month_year=eq.${mk}&select=amount,category,sub_category,date,notes&order=amount.desc`)
       ]);
 
       const MTG_CATS = new Set(['Mortgage Principal','Mortgage Interest']);
@@ -1076,8 +1126,8 @@ async function loadDashboard() {
       await loadWealthView(el, heroCard, viewToggle, acctMap, accounts);
     } else {
       const [txInc, txExp, budgetHistory] = await Promise.all([
-        dbGet('transactions', `?type=eq.Income&month_year=like.*-${yr}&select=amount,month_year,category,sub_category`),
-        dbGet('transactions', `?type=eq.Expense&month_year=like.*-${yr}&select=amount,month_year,category`),
+        txGet(`?type=eq.Income&month_year=like.*-${yr}&select=amount,month_year,category,sub_category`),
+        txGet(`?type=eq.Expense&month_year=like.*-${yr}&select=amount,month_year,category`),
         dbGet('budget_history', `?year=eq.${activeYear}&order=effective_from.asc`).catch(() => [])
       ]);
 
@@ -1398,10 +1448,11 @@ async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
 
   // Section 2 — Reconstruct investment history from transaction data
   // Valuacion income = ETF gains; transfers to/from the investment account = deposits/withdrawals
+  const invId = ACCT_BY_NAME[INV.account]?.id;
   const [etfIncome, etfDepositsIn, etfWithdrawalsOut] = await Promise.all([
-    dbGet('transactions', '?type=eq.Income&category=eq.Valuacion&select=amount,month_year'),
-    dbGet('transactions', `?type=eq.Transfer&category=eq.${encodeURIComponent(INV.account)}&select=amount,month_year`),
-    dbGet('transactions', `?type=eq.Transfer&from_account=eq.${encodeURIComponent(INV.account)}&select=amount,month_year`)
+    txGet('?type=eq.Income&category=eq.Valuacion&select=amount,month_year'),
+    invId ? txGet(`?type=eq.Transfer&to_account_id=eq.${invId}&select=amount,month_year`) : [],
+    invId ? txGet(`?type=eq.Transfer&account_id=eq.${invId}&select=amount,month_year`)    : []
   ]);
 
   const valByMonth = {}, netDepByMonth = {};
@@ -1460,8 +1511,8 @@ async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
 
   // Section 3 — Monthly passive income (full range with zeros for empty months)
   const [passiveVal, passiveInt] = await Promise.all([
-    dbGet('transactions', '?type=eq.Income&category=eq.Valuacion&select=amount,month_year'),
-    dbGet('transactions', '?type=eq.Income&sub_category=eq.Intereses&select=amount,month_year')
+    txGet('?type=eq.Income&category=eq.Valuacion&select=amount,month_year'),
+    txGet('?type=eq.Income&sub_category=eq.Intereses&select=amount,month_year')
   ]);
   const passiveByMonth = {};
   [...passiveVal, ...passiveInt].forEach(r => {
@@ -1739,7 +1790,6 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
 }
 
 // ── Balances ────────────────────────────────────────────────────────────────
-const MANUAL_ACCOUNTS = ['House'];
 
 async function loadBalances() {
   const el = document.getElementById('balContent');
@@ -1756,44 +1806,44 @@ async function loadBalances() {
     const fetchMks = [curMk, ...histMks];
 
     const [accounts, recentTx] = await Promise.all([
-      dbGet('accounts', '?select=name,balance,last_updated'),
-      dbGet('transactions', `?month_year=in.(${fetchMks.join(',')})&select=type,from_account,category,amount,month_year`).catch(() => [])
+      loadAccounts(),
+      txGetAllCcy(`?month_year=in.(${fetchMks.join(',')})&select=type,account_id,to_account_id,amount,amount2,month_year`).catch(() => [])
     ]);
 
     const acctMap  = {};
     accounts.forEach(a => { acctMap[a.name] = a; });
-    const netWorth = accounts.reduce((s, a) => s + +a.balance, 0);
+    const netWorth = baseTotal(accounts);   // EUR only; other currencies have their own card
     const asOf     = accounts.map(a => a.last_updated).filter(Boolean).sort().pop() || null;
 
-    // Net change per account per month (income/transfers_in = +, expense/transfers_out = -)
+    // Net change per account id per month (income/transfers_in = +, expense/transfers_out = -)
     const netChange = {};
     fetchMks.forEach(mk => { netChange[mk] = {}; });
     const acctsSeen = new Set();
+    const add = (mk, id, v) => { netChange[mk][id] = (netChange[mk][id] || 0) + v; acctsSeen.add(id); };
     recentTx.forEach(r => {
       const mk = r.month_year;
       if (!netChange[mk]) return;
       const amt = +r.amount;
-      if (r.type === 'Income' && r.from_account) {
-        netChange[mk][r.from_account] = (netChange[mk][r.from_account] || 0) + amt;
-        acctsSeen.add(r.from_account);
-      } else if (r.type === 'Expense' && r.from_account) {
-        netChange[mk][r.from_account] = (netChange[mk][r.from_account] || 0) - amt;
-        acctsSeen.add(r.from_account);
-      } else if (r.type === 'Transfer') {
-        if (r.from_account) { netChange[mk][r.from_account] = (netChange[mk][r.from_account] || 0) - amt; acctsSeen.add(r.from_account); }
-        if (r.category)     { netChange[mk][r.category]     = (netChange[mk][r.category]     || 0) + amt; acctsSeen.add(r.category); }
+      if (r.type === 'Income')       add(mk, r.account_id,  amt);
+      else if (r.type === 'Expense') add(mk, r.account_id, -amt);
+      else if (r.type === 'Transfer') {
+        add(mk, r.account_id, -amt);
+        // cross-currency transfer: the destination receives amount2 (its own currency)
+        const src = ACCT_BY_ID[r.account_id], dst = ACCT_BY_ID[r.to_account_id];
+        const inAmt = src && dst && src.currency !== dst.currency ? r.amount2 : amt;
+        if (inAmt != null) add(mk, r.to_account_id, +inAmt);
       }
     });
 
     // Reconstruct historical balance per account by walking back from current
     const histBal = {}; // histBal[acctName][mk]
     accounts.forEach(a => {
-      if (!acctsSeen.has(a.name)) return; // skip accounts with no transactions
+      if (!acctsSeen.has(a.id)) return; // skip accounts with no transactions
       histBal[a.name] = {};
       let bal = +a.balance;
-      bal -= (netChange[curMk][a.name] || 0);
+      bal -= (netChange[curMk][a.id] || 0);
       histBal[a.name][histMks[0]] = bal;
-      bal -= (netChange[histMks[0]][a.name] || 0);
+      bal -= (netChange[histMks[0]][a.id] || 0);
       histBal[a.name][histMks[1]] = bal;
     });
 
@@ -1805,20 +1855,20 @@ async function loadBalances() {
       if (group.label === 'Home Equity') {
         const rows = grpAccounts.map(a => {
           const bal = +a.balance; const isNeg = bal < 0;
-          const isManual = MANUAL_ACCOUNTS.includes(a.name);
+          const isManual = a.type === 'property';
           return `<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--border)">
             <div>
               <div style="font-size:0.85rem;font-weight:500;color:var(--text)">${a.name}</div>
               <div style="font-size:0.68rem;color:var(--muted);margin-top:1px">${a.last_updated||'never synced'}${isManual?' · manual':''}</div>
             </div>
-            <div class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'}">${fmt(bal,2)}</div>
+            <div class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'}">${fmt(bal, 2, group.currency)}</div>
           </div>`;
         }).join('');
         return `
           <div class="card" style="padding:0;margin-bottom:12px;overflow:hidden">
             <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 16px;background:${group.color}18;border-bottom:1px solid ${group.color}33">
-              <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:${group.color}">${group.label}</span>
-              <span class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums;color:${grpTotal<0?'var(--red)':group.color}">${fmt(grpTotal,2)}</span>
+              <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:${group.color}">${group.label}${group.currency !== BASE_CCY ? ' · not in net worth' : ''}</span>
+              <span class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums;color:${grpTotal<0?'var(--red)':group.color}">${fmt(grpTotal, 2, group.currency)}</span>
             </div>
             ${rows}
           </div>`;
@@ -1844,12 +1894,12 @@ async function loadBalances() {
         const rowBg  = i % 2 === 1 ? 'background:var(--bg)' : '';
         const histCells = colMks.map(mk => {
           const v = hBal?.[mk];
-          return `<td class="nw-blur-val" style="text-align:right;font-size:0.8rem;font-variant-numeric:tabular-nums;color:var(--muted);padding:7px 10px;white-space:nowrap">${v !== undefined ? fmt(v, 0) : '—'}</td>`;
+          return `<td class="nw-blur-val" style="text-align:right;font-size:0.8rem;font-variant-numeric:tabular-nums;color:var(--muted);padding:7px 10px;white-space:nowrap">${v !== undefined ? fmt(v, 0, group.currency) : '—'}</td>`;
         }).join('');
         return `<tr style="${rowBg}">
           <td style="font-size:0.82rem;font-weight:500;color:var(--text);padding:7px 10px 7px 16px">${a.name}</td>
           ${histCells}
-          <td class="nw-blur-val" style="text-align:right;font-size:0.84rem;font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'};padding:7px 16px 7px 10px;white-space:nowrap">${fmt(bal, 0)}</td>
+          <td class="nw-blur-val" style="text-align:right;font-size:0.84rem;font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'};padding:7px 16px 7px 10px;white-space:nowrap">${fmt(bal, 0, group.currency)}</td>
         </tr>`;
       }).join('');
 
@@ -1857,14 +1907,14 @@ async function loadBalances() {
       const histTotals = colMks.map(mk => {
         const vals = grpAccounts.map(a => histBal[a.name]?.[mk]).filter(v => v !== undefined);
         const sum  = vals.reduce((s, v) => s + v, 0);
-        return `<td class="nw-blur-val" style="text-align:right;font-size:0.82rem;font-weight:700;font-variant-numeric:tabular-nums;color:${group.color};padding:7px 10px;white-space:nowrap;${tfStyle}">${vals.length ? fmt(sum, 0) : '—'}</td>`;
+        return `<td class="nw-blur-val" style="text-align:right;font-size:0.82rem;font-weight:700;font-variant-numeric:tabular-nums;color:${group.color};padding:7px 10px;white-space:nowrap;${tfStyle}">${vals.length ? fmt(sum, 0, group.currency) : '—'}</td>`;
       }).join('');
 
       return `
         <div class="card" style="padding:0;margin-bottom:12px;overflow:hidden">
           <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 16px;background:${group.color}18;border-bottom:1px solid ${group.color}33">
-            <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:${group.color}">${group.label}</span>
-            <span class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums;color:${grpTotal<0?'var(--red)':group.color}">${fmt(grpTotal, 0)}</span>
+            <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:${group.color}">${group.label}${group.currency !== BASE_CCY ? ' · not in net worth' : ''}</span>
+            <span class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums;color:${grpTotal<0?'var(--red)':group.color}">${fmt(grpTotal, 0, group.currency)}</span>
           </div>
           <div style="overflow-x:auto">
             <table style="width:100%;border-collapse:collapse">
@@ -1874,7 +1924,7 @@ async function loadBalances() {
                 <tr>
                   <td style="font-size:0.82rem;font-weight:700;color:${group.color};padding:7px 10px 7px 16px;${tfStyle}">Total</td>
                   ${histTotals}
-                  <td class="nw-blur-val" style="text-align:right;font-size:0.84rem;font-weight:700;font-variant-numeric:tabular-nums;color:${grpTotal<0?'var(--red)':group.color};padding:7px 16px 7px 10px;white-space:nowrap;${tfStyle}">${fmt(grpTotal, 0)}</td>
+                  <td class="nw-blur-val" style="text-align:right;font-size:0.84rem;font-weight:700;font-variant-numeric:tabular-nums;color:${grpTotal<0?'var(--red)':group.color};padding:7px 16px 7px 10px;white-space:nowrap;${tfStyle}">${fmt(grpTotal, 0, group.currency)}</td>
                 </tr>
               </tfoot>
             </table>
@@ -1893,7 +1943,7 @@ async function loadBalances() {
         ${otherAccts.map(a => `
           <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--border)">
             <div style="font-size:0.85rem;font-weight:500">${a.name}</div>
-            <div class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums">${fmt(+a.balance,2)}</div>
+            <div class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums">${fmt(+a.balance, 2, a.currency)}</div>
           </div>`).join('')}
       </div>` : '';
 
@@ -1913,14 +1963,15 @@ async function loadBalances() {
   }
 }
 
-async function editAccountBalance(name, current) {
-  // called from Settings only (manual accounts)
+async function editAccountBalance(id, current) {
+  // manual accounts only (no caller today)
+  const name = acctName(id);
   const input = window.prompt(`Update balance for ${name}:`, current);
   if (input === null) return;
   const num = parseFloat(input.replace(',', '.'));
   if (isNaN(num)) { toast('Invalid amount'); return; }
   try {
-    await dbPatch('accounts', `?name=eq.${encodeURIComponent(name)}`,
+    await dbPatch('accounts', `?id=eq.${id}`,
       { balance: num, last_updated: new Date().toISOString().split('T')[0] });
     toast(`✅ ${name} updated`);
     loadImportLog();   // refresh Settings
@@ -1948,11 +1999,13 @@ async function loadTransactions() {
       ? `month_year=in.(${fetchMks.join(',')})`
       : `month_year=eq.${curMk}`;
 
-    const allTxs = await dbGet('transactions',
-      `?${qMk}&order=date.desc,amount.desc&select=date,type,category,sub_category,amount,from_account,notes`);
+    const allTxs = (await txGetAllCcy(
+      `?${qMk}&order=date.desc,amount.desc&select=id,date,type,category,sub_category,amount,currency,account_id,to_account_id,notes`))
+      .map(r => ({ ...r, from_account: acctName(r.account_id), to_account: r.to_account_id ? acctName(r.to_account_id) : null }));
 
-    // filter options
-    const uniqueAccts = [...new Set(allTxs.map(r => r.from_account))].filter(Boolean).sort();
+    // filter options (by account id; transfers count for both ends)
+    const uniqueAccts = [...new Set(allTxs.flatMap(r => [r.account_id, r.to_account_id]))].filter(Boolean)
+      .sort((a, b) => acctName(a).localeCompare(acctName(b)));
     const definedCats = CAT_GROUPS.flatMap(g => g.cats);
     const txOnlyCats  = [...new Set(
       allTxs.filter(r => r.type !== 'Transfer').map(r => r.category)
@@ -1962,19 +2015,20 @@ async function loadTransactions() {
     // apply filters
     let txs = allTxs;
     if (txTypes.length) txs = txs.filter(r => txTypes.includes(r.type));
-    if (txAcctF)        txs = txs.filter(r => r.from_account === txAcctF);
+    if (txAcctF)        txs = txs.filter(r => r.account_id === txAcctF || r.to_account_id === txAcctF);
     if (txCatF)         txs = txs.filter(r => r.category === txCatF && r.type !== 'Transfer');
 
-    // KPI totals
-    const incomeAll    = allTxs.filter(r => r.type === 'Income');
+    // KPI totals (EUR rows only; pesos rows are listed but never summed into EUR)
+    const baseTxs      = allTxs.filter(r => r.currency === BASE_CCY);
+    const incomeAll    = baseTxs.filter(r => r.type === 'Income');
     const cashIncomeTx = incomeAll.filter(r => r.category !== 'Valuacion' && r.sub_category !== 'Intereses').reduce((s, r) => s + +r.amount, 0);
     const valIncomeTx  = incomeAll.filter(r => r.category === 'Valuacion'  || r.sub_category === 'Intereses').reduce((s, r) => s + +r.amount, 0);
-    const expense      = allTxs.filter(r => r.type === 'Expense').reduce((s, r) => s + +r.amount, 0);
+    const expense      = baseTxs.filter(r => r.type === 'Expense').reduce((s, r) => s + +r.amount, 0);
     const net          = cashIncomeTx - expense;
 
     // ── Month stripe — oldest→newest, anchored at curMk, progressive left expansion ──
     if (!txAvailableMonths) {
-      const mRows = await dbGet('transactions', '?select=month_year&order=month_year.asc');
+      const mRows = await txGetAllCcy('?select=month_year&order=month_year.asc');
       txAvailableMonths = [...new Set(mRows.map(r => r.month_year))].sort(mkSort);
     }
     const curIdx   = txAvailableMonths.indexOf(curMk);
@@ -2027,7 +2081,7 @@ async function loadTransactions() {
     const SEL = 'flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:0.8rem;font-family:var(--font);background:var(--card);color:var(--text);cursor:pointer;min-width:0';
     const acctSel = `<select onchange="txAcctF=this.value;loadTransactions()" style="${SEL}">
       <option value="">All accounts</option>
-      ${uniqueAccts.map(a => `<option value="${a}" ${a===txAcctF?'selected':''}>${a}</option>`).join('')}
+      ${uniqueAccts.map(a => `<option value="${a}" ${a===txAcctF?'selected':''}>${acctName(a)}</option>`).join('')}
     </select>`;
     const catSel = `<select onchange="txCatF=this.value;loadTransactions()" style="${SEL}">
       <option value="">All categories</option>
@@ -2046,7 +2100,7 @@ async function loadTransactions() {
       const dayNum  = parseInt(dy, 10);
       const monAbbr = MONTHS_ES[parseInt(mo, 10) - 1];
 
-      const catLabel  = isTrans ? `${r.from_account||'?'} → ${r.category||'?'}` : (r.category || '—');
+      const catLabel  = isTrans ? `${r.from_account} → ${r.to_account||'?'}` : (r.category || '—');
       const subLabel  = isTrans ? (r.notes || '') : [r.sub_category, r.notes].filter(Boolean).join(' · ');
       const acctShort = !isTrans ? (ACCT_SHORT[r.from_account] || r.from_account || '—') : '';
 
@@ -2067,7 +2121,7 @@ async function loadTransactions() {
           <div style="font-size:0.65rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px">${acctShort}</div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">
             <span style="font-size:0.57rem;font-weight:700;letter-spacing:0.07em;padding:2px 5px;border-radius:4px;background:${badgeBg};color:${amtC}">${badgeLbl}</span>
-            <span style="font-size:0.87rem;font-weight:700;color:${amtC};font-variant-numeric:tabular-nums;white-space:nowrap">${sign}${fmt(+r.amount,0)}</span>
+            <span style="font-size:0.87rem;font-weight:700;color:${amtC};font-variant-numeric:tabular-nums;white-space:nowrap">${sign}${fmt(+r.amount, 0, r.currency)}</span>
           </div>
         </div>`;
     }).join('');
@@ -2089,13 +2143,17 @@ async function loadTransactions() {
       <div style="display:flex;gap:8px;margin-bottom:12px">${acctSel}${catSel}</div>
       ${txs.length ? (() => {
         // ── Summary card ──────────────────────────────────────────────────
-        const fExp  = txs.filter(r => r.type === 'Expense').reduce((s,r) => s + +r.amount, 0);
-        const fInc  = txs.filter(r => r.type === 'Income').reduce((s,r) => s + +r.amount, 0);
-        const fTrf  = txs.filter(r => r.type === 'Transfer').reduce((s,r) => s + +r.amount, 0);
+        // one currency per summary: the filtered account's, else the rows' shared one, else EUR rows only
+        const fCcy  = txAcctF ? (ACCT_BY_ID[txAcctF]?.currency || BASE_CCY)
+                    : txs.length && txs.every(r => r.currency === txs[0].currency) ? txs[0].currency : BASE_CCY;
+        const fTxs  = txs.filter(r => r.currency === fCcy);
+        const fExp  = fTxs.filter(r => r.type === 'Expense').reduce((s,r) => s + +r.amount, 0);
+        const fInc  = fTxs.filter(r => r.type === 'Income').reduce((s,r) => s + +r.amount, 0);
+        const fTrf  = fTxs.filter(r => r.type === 'Transfer').reduce((s,r) => s + +r.amount, 0);
         const fNet  = fInc - fExp;
         const ctxParts = [];
         if (multiActive) ctxParts.push(titleStr); else ctxParts.push(curMk);
-        if (txAcctF) ctxParts.push(ACCT_SHORT[txAcctF] || txAcctF);
+        if (txAcctF) ctxParts.push(ACCT_SHORT[acctName(txAcctF)] || acctName(txAcctF));
         if (txCatF)  ctxParts.push(txCatF);
         if (txTypes.length === 1) ctxParts.push(txTypes[0]);
         const R = 'display:flex;justify-content:space-between;align-items:baseline;padding:5px 0';
@@ -2105,12 +2163,12 @@ async function loadTransactions() {
               <span style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted)">${txs.length} transactions</span>
               <span style="font-size:0.68rem;color:var(--muted)">${ctxParts.join(' · ')}</span>
             </div>
-            ${fExp ? `<div style="${R}"><span style="font-size:0.82rem;color:var(--muted)">Expenses</span><span style="font-size:0.9rem;font-weight:700;color:var(--red);font-variant-numeric:tabular-nums">-${fmt(fExp,2)}</span></div>` : ''}
-            ${fInc ? `<div style="${R}"><span style="font-size:0.82rem;color:var(--muted)">Income</span><span style="font-size:0.9rem;font-weight:700;color:var(--green);font-variant-numeric:tabular-nums">+${fmt(fInc,2)}</span></div>` : ''}
-            ${fTrf ? `<div style="${R}"><span style="font-size:0.82rem;color:var(--muted)">Transfers</span><span style="font-size:0.9rem;font-weight:700;color:#8b5cf6;font-variant-numeric:tabular-nums">${fmt(fTrf,2)}</span></div>` : ''}
+            ${fExp ? `<div style="${R}"><span style="font-size:0.82rem;color:var(--muted)">Expenses</span><span style="font-size:0.9rem;font-weight:700;color:var(--red);font-variant-numeric:tabular-nums">-${fmt(fExp, 2, fCcy)}</span></div>` : ''}
+            ${fInc ? `<div style="${R}"><span style="font-size:0.82rem;color:var(--muted)">Income</span><span style="font-size:0.9rem;font-weight:700;color:var(--green);font-variant-numeric:tabular-nums">+${fmt(fInc, 2, fCcy)}</span></div>` : ''}
+            ${fTrf ? `<div style="${R}"><span style="font-size:0.82rem;color:var(--muted)">Transfers</span><span style="font-size:0.9rem;font-weight:700;color:#8b5cf6;font-variant-numeric:tabular-nums">${fmt(fTrf, 2, fCcy)}</span></div>` : ''}
             <div style="${R};border-top:1px solid var(--border);margin-top:4px;padding-top:8px">
               <span style="font-size:0.88rem;font-weight:700;color:var(--text)">Net</span>
-              <span style="font-size:1rem;font-weight:800;color:${fNet>=0?'var(--green)':'var(--red)'};font-variant-numeric:tabular-nums">${fNet>=0?'+':''}${fmt(fNet,2)}</span>
+              <span style="font-size:1rem;font-weight:800;color:${fNet>=0?'var(--green)':'var(--red)'};font-variant-numeric:tabular-nums">${fNet>=0?'+':''}${fmt(fNet, 2, fCcy)}</span>
             </div>
           </div>`;
         return `<div class="card" style="padding:0;overflow:hidden">${rows}</div>${summaryCard}`;
@@ -2305,11 +2363,10 @@ async function loadRunway() {
     const todayMk  = monthKey(now.getMonth(), now.getFullYear());
     const minMonth = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
 
-    const [accounts, txExp, txInc, txTrans, sbSettings] = await Promise.all([
-      dbGet('accounts', '?select=name,balance'),
-      dbGet('transactions', '?type=eq.Expense&select=amount,month_year,category'),
-      dbGet('transactions', '?type=eq.Income&select=amount,month_year,category'),
-      dbGet('transactions', '?type=eq.Transfer&select=amount,month_year,from_account,category'),
+    const [accounts, txExp, txInc, sbSettings] = await Promise.all([
+      loadAccounts(),
+      txGet('?type=eq.Expense&select=amount,month_year,category'),
+      txGet('?type=eq.Income&select=amount,month_year,category'),
       dbGet('app_settings', '?key=in.(rw_income,rw_incomeUntil,rw_target,rw_pace)').catch(() => [])
     ]);
 
@@ -2334,7 +2391,7 @@ async function loadRunway() {
     }
 
     const acctMapR = {};
-    accounts.forEach(a => { acctMapR[a.name] = +a.balance; });
+    accounts.filter(isBase).forEach(a => { acctMapR[a.name] = +a.balance; });   // liquid pool is EUR only
 
     // ── Liquid pool ───────────────────────────────────────────────────────────
     const netLiquid  = POOL_ACCTS.reduce((s, n) => s + (acctMapR[n] || 0), 0);
@@ -2864,17 +2921,15 @@ async function loadMortgage() {
     const yr     = yy(activeYear);
 
     const [accounts, txMtg, evts] = await Promise.all([
-      dbGet('accounts', '?select=name,balance'),
+      loadAccounts(),
       // Fetch all years so the table and projection have full history
-      dbGet('transactions', '?category=like.Mortgage%25&select=amount,category,month_year'),
+      txGet('?type=eq.Expense&category=like.Mortgage%25&select=amount,category,month_year'),
       dbGet('mortgage_events', '?order=effective_from.asc').catch(e => { console.error('mortgage_events fetch failed:', e.message); return []; })
     ]);
 
-    const acctMapM = {};
-    accounts.forEach(a => { acctMapM[a.name] = +a.balance; });
 
-    const houseVal = acctMapM['House'] || 0;
-    const mtgBal   = Math.abs(acctMapM['Mortgage Principal'] || 0);
+    const houseVal = +(acctOfType('property')?.balance || 0);
+    const mtgBal   = Math.abs(+(acctOfType('mortgage')?.balance || 0));
     const equity   = houseVal - mtgBal;
     const ltv      = houseVal > 0 ? mtgBal / houseVal : null;
     const ltvColor = ltv === null ? 'var(--muted)' : ltv > 0.8 ? 'var(--red)' : ltv > 0.6 ? 'var(--yellow)' : 'var(--green)';
@@ -3185,9 +3240,10 @@ async function logMortgageEvent(type) {
   }
   try {
     await dbPost('mortgage_events', [{ type, value, effective_from: dateStr, payment, notes }]);
-    // Keep accounts.House in sync so NW / Balances tab stays accurate
-    if (type === 'house_value') {
-      await dbPatch('accounts', '?name=eq.House', { balance: value, last_updated: dateStr }).catch(() => {});
+    // Keep the property account in sync so NW / Balances tab stays accurate
+    const house = acctOfType('property');
+    if (type === 'house_value' && house) {
+      await dbPatch('accounts', `?id=eq.${house.id}`, { balance: value, last_updated: dateStr }).catch(() => {});
     }
     toast(`${label} change logged ✓`);
     loadMortgage();
@@ -3425,7 +3481,8 @@ function parseCSVFile(text) {
         category,
         sub_category,
         amount: parseFloat(amount),
-        currency: currency.trim(),
+        currency: currency.trim(),   // the DB sets it from the account
+        source: '1money',
         notes: notes?.trim() || null,
         tags: tags?.trim() || null
       });
@@ -3476,7 +3533,7 @@ function renderImportPreview(filename, total, newCount, balances) {
   const balRows = balances.map(b => `
     <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:0.875rem">
       <span>${b.name}</span>
-      <span style="font-weight:600;${b.balance<0?'color:var(--red)':''}">${fmt(b.balance,2)}</span>
+      <span style="font-weight:600;${b.balance<0?'color:var(--red)':''}">${fmt(b.balance, 2, b.currency)}</span>
     </div>`).join('');
 
   document.getElementById('importPreview').innerHTML = `
@@ -3524,23 +3581,31 @@ async function confirmImport() {
   }
 }
 
+// 1Money identifies accounts by name. A balance in another currency than the
+// account's is skipped (never converted) and reported.
 async function updateAccountBalances(balances) {
-  for (const b of balances)
-    await dbPatch('accounts', `?name=eq.${encodeURIComponent(b.name)}`,
+  await loadAccounts();
+  const skipped = [];
+  for (const b of balances) {
+    const a = ACCT_BY_NAME[b.name];
+    if (!a || (b.currency && b.currency !== a.currency)) { skipped.push(b.name); continue; }
+    await dbPatch('accounts', `?id=eq.${a.id}`,
       { balance: b.balance, last_updated: new Date().toISOString().split('T')[0] });
+  }
+  if (skipped.length) toast(`Balance not updated for ${skipped.length} account(s): unknown name or other currency`);
 }
 
 // After every import, reduce Mortgage Principal balance by any principal payments in newTx
 async function syncMortgagePrincipal(newTx, csvBalances = []) {
-  if (csvBalances.some(b => b.name === 'Mortgage Principal')) return;
+  await loadAccounts();
+  const mtg = acctOfType('mortgage');
+  if (!mtg || csvBalances.some(b => b.name === mtg.name)) return;
   const paid = newTx
     .filter(t => t.category === 'Mortgage Principal' && t.type === 'Expense')
     .reduce((s, t) => s + +t.amount, 0);
   if (!paid) return;
-  const rows = await dbGet('accounts', '?name=eq.Mortgage Principal&select=balance').catch(() => []);
-  if (!rows.length) return;
-  const newBal = +rows[0].balance + paid; // liability is negative, paid reduces it toward 0
-  await dbPatch('accounts', '?name=eq.Mortgage%20Principal',
+  const newBal = +mtg.balance + paid; // liability is negative, paid reduces it toward 0
+  await dbPatch('accounts', `?id=eq.${mtg.id}`,
     { balance: newBal, last_updated: new Date().toISOString().split('T')[0] });
 }
 
@@ -3565,18 +3630,16 @@ async function loadImportLog() {
   try {
     const [logs, accounts] = await Promise.all([
       dbGet('import_log', '?order=imported_at.desc&limit=10'),
-      dbGet('accounts', '?select=name,balance,last_updated')
+      loadAccounts()
     ]);
 
     // Property section — read-only, managed entirely from Mortgage tab
-    const acctMap2 = {};
-    accounts.forEach(a => { acctMap2[a.name] = a; });
-    const propAccounts = ['House', 'Mortgage Principal'].map(n => acctMap2[n]).filter(Boolean);
+    const propAccounts = [acctOfType('property'), acctOfType('mortgage')].filter(Boolean);
     const propRows = propAccounts.map(a => {
       const bal = +a.balance;
       const isNeg = bal < 0;
-      const label = a.name === 'House' ? 'House Value' : 'Outstanding Balance';
-      const sub   = a.name === 'House' ? 'value history tracked in Mortgage tab' : 'updated when payments are logged';
+      const label = a.type === 'property' ? 'House Value' : 'Outstanding Balance';
+      const sub   = a.type === 'property' ? 'value history tracked in Mortgage tab' : 'updated when payments are logged';
       return `
       <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--border)">
         <div>
