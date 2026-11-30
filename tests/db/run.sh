@@ -16,6 +16,8 @@ $P -f "$ROOT/supabase/migrations/20261130130000_p1_accounts_transactions.sql" 2>
 $P -c "update public.accounts set type = 'debit'"
 $P -f "$ROOT/supabase/migrations/20261130140000_p1_account_type_required.sql"
 $P -1 -f "$ROOT/supabase/migrations/20261201120000_p2_inbox_recon.sql" 2>/dev/null
+$P -1 -f "$ROOT/supabase/migrations/20261201130000_p3_mortgage_split_kind.sql"
 $P -f "$ROOT/tests/db/p2-recon-apply.sql" 2>&1 | sed -n 's/.*NOTICE:  //p;/ERROR/p'
 $P -f "$ROOT/tests/db/p2-inbox-lines.sql" 2>&1 | sed -n 's/.*NOTICE:  //p;/ERROR/p'
-echo "migrations P0 → P2 applied locally; all checks above passed"
+$P -f "$ROOT/tests/db/p3-mortgage-split.sql" 2>&1 | sed -n 's/.*NOTICE:  //p;/ERROR/p'
+echo "migrations P0 → P3 applied locally; all checks above passed"

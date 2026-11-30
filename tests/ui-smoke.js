@@ -1439,6 +1439,120 @@ async function tabs(browser) {
   await ctx.close();
 }
 
+// ── P3: mortgage payment split (synthetic: one paying account, one payment line, one ordinary line) ──
+function seedMortgageSplit(db) {
+  db.accounts.push({ id: 'MP', name: 'World MP', type: 'debit', currency: 'EUR', sort: 31, balance: 0, institution: 'Test Bank', short_name: 'MP', archived: false, last_updated: '2026-10-01', created_at: '2026-01-01T00:00:00Z' });
+  db.account_identifiers.push({ id: 'mi-1', account_id: 'MP', kind: 'iban_suffix', value: 'TEST07', created_at: '2026-01-01T00:00:00Z' });
+  db.mortgage_events = [{ id: 1, type: 'rate', value: 0.036, effective_from: '2020-01-01', payment: 1000, notes: null }];
+  db.transactions = db.transactions.filter(t => !/^Mortgage/.test(t.category || ''));
+  db.inbox_files.push({ id: 'f-mp', storage_path: '2026/f-mp.csv', original_name: 'f-mp.csv', mime: 'text/csv', size_bytes: 100, sha256: 'c'.repeat(64), kind: 'bank_csv_current',
+    status: 'parsed', parser: 'bank_csv_current', parser_version: 'c1', error: null, line_count: 2, uploaded_at: '2026-11-01T10:00:00Z', processed_at: null });
+  db.bank_statements.push({ id: 'st-mp', file_id: 'f-mp', account_id: 'MP', period_from: '2026-10-01', period_to: '2026-10-31', opening_balance: 5000, closing_balance: 3960,
+    line_count: 2, chain_ok: true, chain_breaks: 0, created_at: '2026-11-01T10:00:00Z' });
+  const L = (id, n, date, amount, name) => db.bank_lines.push({ id, file_id: 'f-mp', statement_id: 'st-mp', line_no: n, account_id: 'MP', date, value_date: null, amount, currency: 'EUR',
+    balance_after: null, counterparty_name: name, counterparty_ident: null, description: null, code: null, tx_kind: null, notifications: null, tag: null, bank_ref: 'b1:' + id,
+    tx_id: null, tx_leg: null, link_kind: null, ignored: false, created_at: '2026-11-01T10:00:00Z' });
+  L('l-m1', 1, '2026-10-02', -1000, 'LENDER DEMO'); L('l-m2', 2, '2026-10-15', -40, 'PARKING CITY');
+}
+async function mortgageSplit(browser) {
+  console.log('\n— Mortgage split: set-up, proposal, accept / edit / alternative / undo, nothing automatic');
+  const { page, ctx, rest, errors } = await newPage(browser, { now: NOW_RQ, seed: seedMortgageSplit, viewport: { width: 1000, height: 1100 } });
+  const db = rest.db, snap = x => JSON.stringify(x);
+  await page.waitForSelector('#addContent .cat-grid');
+  const idle = () => page.waitForFunction(() => { const b = document.querySelector('.rq-run'); return b && !b.disabled && !/Reconciling/.test(b.textContent); });
+  const sel = p => `.rq-card[data-prop="${p.id}"]`;
+  const split = () => db.recon_proposals.find(p => p.kind === 'mortgage_split' && p.status === 'open');
+  const mtg = () => db.accounts.find(a => a.type === 'mortgage');
+  const entries = () => db.transactions.filter(t => t.bank_ref === 'b1:l-m1' || t.bank_ref === 'b1:l-m1#int');
+  const undo = async () => { await page.evaluate(() => { document.getElementById('toast').textContent = ''; }); await page.click('#undoBar button'); await page.waitForFunction(() => !document.querySelector('#undoBar.show') && /Undone/.test(document.getElementById('toast').textContent)); await idle(); };
+  const reconcile = async () => { await page.click('.rq-run'); await page.waitForFunction(() => /Done:|Up to date/.test(document.getElementById('rqStatus').textContent)); await idle(); };
+
+  // not set up: the payment is an ordinary "in the bank, not in the app" proposal
+  await page.click('.nav-btn[data-tab="inbox"]'); await page.waitForSelector('#rqBox .rq-run');
+  await reconcile();
+  ok(!split() && db.recon_proposals.filter(p => p.kind === 'missing_in_app').length === 2, 'not set up: the payment line is a normal proposal, nothing is split');
+  ok(!db.app_settings.some(r => r.key === 'mtg_split'), 'no setting stored yet');
+
+  // set up in the Mortgage tab
+  await page.click('.nav-btn[data-tab="mortgage"]'); await page.waitForSelector('#mtgSplitCard');
+  ok(/Off\./.test(await page.textContent('#mtgSplitCard')), 'card says Off before set-up');
+  await page.click('#mtgSplitCard .ex-btn.primary');
+  ok(/Pick the account/.test(await page.textContent('#mtgCfgErr')) && !db.app_settings.some(r => r.key === 'mtg_split'), 'saving without an account is refused');
+  await page.selectOption('#mtgCfgAcct', 'MP'); await page.fill('#mtgCfgFrom', '9'); await page.fill('#mtgCfgTo', '3');
+  await page.click('#mtgSplitCard .ex-btn.primary');
+  ok(/first not after the last/.test(await page.textContent('#mtgCfgErr')), 'days out of order are refused');
+  await page.fill('#mtgCfgFrom', '1'); await page.fill('#mtgCfgTo', '10');
+  await page.click('#mtgSplitCard .ex-btn.primary');
+  await page.waitForFunction(() => /On\./.test(document.getElementById('mtgSplitCard').textContent));
+  const cfg = JSON.parse((db.app_settings.find(r => r.key === 'mtg_split') || {}).value || 'null');
+  ok(cfg && cfg.account_id === 'MP' && cfg.day_from === 1 && cfg.day_to === 10, 'set-up saved in app_settings (account and days)');
+  await shot(page, 'mortgage-split-setup');
+
+  // reconcile: the payment becomes ONE split proposal; the ordinary line stays as it was; nothing is applied
+  const ledger0 = snap(db.transactions), debt0 = mtg().balance;
+  await page.click('.nav-btn[data-tab="inbox"]'); await page.waitForSelector('#rqBox .rq-run');
+  await reconcile();
+  const sp = split();
+  ok(!!sp && sp.line_ids[0] === 'l-m1' && db.recon_proposals.filter(p => p.kind === 'missing_in_app' && p.status === 'open').length === 1, 'one split proposal for the payment; the parking line is still a normal proposal');
+  ok(db.recon_proposals.find(p => p.kind === 'missing_in_app' && p.line_ids[0] === 'l-m1').status === 'superseded', 'the matcher proposal for the payment line is superseded by the split');
+  ok(snap(db.transactions) === ledger0 && mtg().balance === debt0, 'nothing applied: no entry added, mortgage balance unchanged');
+  const txt = await page.textContent(sel(sp));
+  ok(/Mortgage payment split/.test(txt) && /interest is 600,00/.test(txt) && /principal 400,00/.test(txt) && /3\.60%/.test(txt), 'card: reason in words (interest 600, principal 400, rate 3.60%)');
+  ok(/Add an expense of 400,00.*Mortgage Principal.*Add an expense of 600,00.*Mortgage Interest.*link the bank line/.test(txt), 'card: the two entries to add are described');
+  await shot(page, 'mortgage-split-card');
+
+  // re-run changes nothing
+  const before = snap(db.recon_proposals), n0 = rest.log.length;
+  await reconcile();
+  ok(snap(db.recon_proposals) === before && rest.log.slice(n0).filter(l => l.method !== 'GET' && l.method !== 'HEAD').length === 0, 're-run: identical proposals and not a single write');
+
+  // Accept → two entries that add up, line linked to the principal, debt lowered by the principal; Undo reverts all
+  await page.click(`${sel(sp)} [data-rq="accept"]`); await page.waitForSelector('#undoBar.show');
+  const e = entries();
+  ok(e.length === 2 && Math.round(e.reduce((s, t) => s + t.amount * 100, 0)) === 100000 && e.every(t => t.status === 'confirmed' && t.type === 'Expense' && t.account_id === 'MP'), 'Accept: two confirmed expenses that add up to the payment');
+  ok(e.find(t => t.category === 'Mortgage Principal').amount === 400 && e.find(t => t.category === 'Mortgage Interest').amount === 600, 'principal 400 and interest 600');
+  ok(db.bank_lines.find(l => l.id === 'l-m1').tx_id === e.find(t => t.category === 'Mortgage Principal').id, 'the bank line is linked to the principal entry');
+  ok(mtg().balance === debt0 + 400, 'the mortgage debt is lowered by the principal only');
+  await reconcile();
+  ok(!db.recon_proposals.some(p => p.kind === 'missing_in_bank' && p.status === 'open' && e.some(t => t.id === p.tx_ids[0])), 'the interest entry is not flagged "in the app, not in the bank"');
+  await undo();
+  ok(entries().length === 0 && mtg().balance === debt0 && db.bank_lines.find(l => l.id === 'l-m1').tx_id == null && snap(db.transactions) === ledger0, 'Undo: entries gone, line free, debt back');
+
+  // Edit: the owner types the interest, the principal follows, both add up
+  await reconcile();
+  const sp2 = split();
+  await page.click(`${sel(sp2)} [data-rq="edit"]`); await page.waitForSelector('.rq-form[data-split] [name="interest"]');
+  await page.fill('.rq-form [name="interest"]', '1000');
+  await page.click('.rq-form button[type="submit"]');
+  ok(/less than the payment/.test(await page.textContent('.rq-form [data-err]')) && entries().length === 0, 'interest not below the payment is refused, nothing written');
+  await page.fill('.rq-form [name="interest"]', '590,50');
+  await page.click('.rq-form button[type="submit"]'); await page.waitForSelector('#undoBar.show');
+  const e2 = entries();
+  ok(e2.find(t => t.category === 'Mortgage Interest').amount === 590.5 && e2.find(t => t.category === 'Mortgage Principal').amount === 409.5 && mtg().balance === debt0 + 409.5, 'Edit: interest 590,50 → principal 409,50, debt lowered by 409,50');
+  await undo();
+  ok(entries().length === 0 && mtg().balance === debt0, 'Undo after Edit restores everything');
+
+  // alternative: add as ONE entry (no principal, so the debt is untouched)
+  await reconcile();
+  const sp3 = split();
+  await page.click(`${sel(sp3)} [data-rq="alt"]`); await page.waitForSelector('#undoBar.show');
+  ok(entries().length === 1 && entries()[0].category !== 'Mortgage Principal' && mtg().balance === debt0, 'Add as one entry: one expense, mortgage debt untouched');
+  await undo();
+
+  // Dismiss: gone for good, not re-suggested
+  await reconcile();
+  await page.click(`${sel(split())} [data-rq="dismiss"]`); await page.waitForFunction(() => !document.querySelector('.rq-card[data-kind="mortgage_split"]'));
+  await reconcile();
+  ok(!split() && entries().length === 0, 'Dismiss: not suggested again');
+
+  // turning it off: the payment goes back to the matcher
+  await page.click('.nav-btn[data-tab="mortgage"]'); await page.waitForSelector('#mtgSplitCard');
+  await page.click('#mtgSplitCard .ex-btn:not(.primary)'); await page.waitForFunction(() => /Off\./.test(document.getElementById('mtgSplitCard').textContent));
+  ok(!db.app_settings.some(r => r.key === 'mtg_split'), 'Turn off removes the setting');
+  ok(errors.length === 0, 'no JS errors (mortgage split)' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -1454,7 +1568,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
