@@ -489,6 +489,58 @@
     .undo-bar button { border:none; background:none; color:#93c5fd; font:inherit; font-weight:700; padding:10px 12px; cursor:pointer; border-radius:10px; flex:none; }
     .undo-bar button:active { background:rgba(255,255,255,.08); }
 
+    /* ── Accounts overview (Balances) ────────────────────── */
+    .ov-card { padding:0; overflow:hidden; }
+    .ov-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:11px 16px;
+      background:color-mix(in srgb, var(--c) 9%, white); border-bottom:1px solid color-mix(in srgb, var(--c) 20%, white);
+      font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.07em; color:var(--c); }
+    .ov-total { font-size:0.92rem; letter-spacing:0; text-transform:none; font-variant-numeric:tabular-nums; }
+    .ov-total.neg, .ov-now.neg, .ov-num.neg, .ov-td.neg { color:var(--red); }
+    .ov-name { font-size:0.84rem; font-weight:600; color:var(--text); }
+    .ov-sub { font-size:0.68rem; font-weight:400; color:var(--muted); margin-top:1px; }
+    .ov-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; border-top:1px solid var(--border); }
+    .ov-row:first-of-type { border-top:none; }
+    .ov-num { font-size:0.92rem; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .ov-foot { background:color-mix(in srgb, var(--c) 6%, white); }
+    .ov-foot .ov-name, .ov-foot .ov-num { color:var(--c); }
+    .ov-scroll { overflow-x:auto; }
+    .ov-table { width:100%; border-collapse:collapse; }
+    .ov-th { text-align:right; font-size:0.7rem; font-weight:600; color:var(--muted); padding:6px 10px; white-space:nowrap; border-bottom:1px solid var(--border); }
+    .ov-th-name { text-align:left; padding-left:16px; }
+    .ov-th:last-child, .ov-td:last-child { padding-right:16px; }
+    .ov-table tbody tr + tr td { border-top:1px solid var(--border); }
+    .ov-td-name { padding:8px 10px 8px 16px; vertical-align:top; min-width:128px; }
+    .ov-td { text-align:right; font-size:0.8rem; font-variant-numeric:tabular-nums; padding:8px 10px; white-space:nowrap; vertical-align:top; }
+    .ov-hist { color:var(--muted); }
+    .ov-now { font-weight:700; font-size:0.84rem; color:var(--text); }
+    .ov-table tfoot td { border-top:1px solid color-mix(in srgb, var(--c) 25%, white); background:color-mix(in srgb, var(--c) 5%, white);
+      color:var(--c); font-weight:700; }
+
+    /* ── Account editor (Settings) ───────────────────────── */
+    .ae-card { padding:4px 0; }
+    .ae-msg { padding:12px 16px; font-size:0.82rem; color:var(--muted); }
+    .ae-row { display:flex; width:100%; align-items:center; justify-content:space-between; gap:10px; text-align:left;
+      padding:11px 16px; border:none; background:none; font:inherit; color:var(--text); cursor:pointer; border-top:1px solid var(--border); }
+    .ae-row:first-child { border-top:none; }
+    .ae-row:active { background:var(--bg); }
+    .ae-row:focus-visible { outline:3px solid var(--accent-2); outline-offset:-3px; }
+    .ae-row.archived .ae-name { color:var(--muted); }
+    .ae-name { display:block; font-size:0.88rem; font-weight:600; }
+    .ae-meta { display:block; font-size:0.7rem; color:var(--muted); margin-top:2px; }
+    .ae-chev { color:var(--muted); font-size:1.2rem; }
+    .ae-form { padding:12px 16px 14px; background:var(--bg); border-top:1px solid var(--border); border-bottom:1px solid var(--border); }
+    .ae-form:first-child { border-top:none; }
+    .ae-form label { display:block; font-size:0.72rem; font-weight:600; color:var(--muted); margin-bottom:10px; }
+    .ae-form label .note-in { margin-top:4px; }
+    .ae-form select.note-in { appearance:auto; }
+    .ae-2 { display:grid; grid-template-columns:2fr 1fr; gap:10px; }
+    .ae-hint { font-weight:400; color:var(--muted); }
+    .ae-ro { font-size:0.78rem; color:var(--muted); margin:2px 0 10px; }
+    .ae-ro strong { color:var(--text); }
+    .ae-check { display:flex !important; align-items:center; gap:8px; font-size:0.85rem !important; color:var(--text) !important; }
+    .ae-check input { width:20px; height:20px; accent-color:var(--accent); }
+    .ae-actions { display:flex; gap:8px; justify-content:flex-end; }
+
     /* ── Auth gate ───────────────────────────────────────── */
     .auth-gate { position:fixed; inset:0; z-index:1000; background:var(--bg);
       display:none; align-items:center; justify-content:center;
@@ -596,6 +648,9 @@
         <button class="btn btn-primary btn-block" onclick="addPasskey()">🔑 Add a passkey on this device</button>
         <button class="btn btn-block" style="margin-top:8px" onclick="signOut()">Sign out</button>
       </div>
+
+      <div class="section-label">Accounts</div>
+      <div class="card ae-card" id="acctEditor"><div class="spinner"></div></div>
 
       <div class="section-label">OneDrive Import</div>
       <div class="card" id="odCard">
@@ -857,7 +912,7 @@ function switchTab(tab) {
   if (tab === 'balances')     loadBalances();
   if (tab === 'runway')       loadRunway();
   if (tab === 'mortgage')     loadMortgage();
-  if (tab === 'settings')     { loadImportLog(); initOneDrive(); }
+  if (tab === 'settings')     { loadImportLog(); initOneDrive(); renderAccountEditor(); }
 }
 
 document.querySelectorAll('.nav-btn').forEach(b =>
@@ -1899,6 +1954,55 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
 
 // ── Balances ────────────────────────────────────────────────────────────────
 
+// Overview groups for the Balances tab, in display order (EUR accounts only;
+// other currencies are grouped per currency after these).
+const OVERVIEW_GROUPS = [
+  { label: 'Debit',               color: '#1d4ed8', types: ['debit'] },
+  { label: 'Credit cards',        color: '#b45309', types: ['credit_card'] },
+  { label: 'Savings · Apartados', color: '#0e7490', types: ['savings'] },
+  { label: 'Investments',         color: '#047857', types: ['investment'] },
+  { label: 'Home equity',         color: '#6d28d9', types: ['property', 'mortgage'], equity: true },
+];
+function acctSubLine(a) {
+  return [a.institution, a.last_updated ? `updated ${a.last_updated}` : 'never synced'].filter(Boolean).join(' · ');
+}
+function acctGroupCard(g, histBal, colMks) {
+  const ccy   = g.currency;
+  const total = g.accts.reduce((s, a) => s + +a.balance, 0);
+  const head  = `<div class="ov-head" style="--c:${g.color}">
+      <span>${escHtml(g.label)}${ccy !== BASE_CCY ? ` · ${ccy}` : ''}</span>
+      <span class="nw-blur-val ov-total${total < 0 ? ' neg' : ''}">${fmt(total, g.equity ? 0 : 2, ccy)}</span>
+    </div>`;
+  const nameCell = a => `<div class="ov-name">${escHtml(acctLabel(a))}</div><div class="ov-sub">${escHtml(acctSubLine(a))}</div>`;
+  if (g.equity) {
+    const rows = g.accts.map(a => `<div class="ov-row"><div>${nameCell(a)}</div>
+        <div class="nw-blur-val ov-num${+a.balance < 0 ? ' neg' : ''}">${fmt(+a.balance, 0, ccy)}</div></div>`).join('');
+    return `<div class="card ov-card">${head}${rows}
+      <div class="ov-row ov-foot" style="--c:${g.color}"><div class="ov-name">Equity <span class="ov-sub">house − debt</span></div>
+        <div class="nw-blur-val ov-num">${fmt(total, 0, ccy)}</div></div></div>`;
+  }
+  const th = mk => `<th class="ov-th">${mk}</th>`;
+  const body = g.accts.map(a => {
+    const h = histBal[a.name];
+    return `<tr>
+      <td class="ov-td-name">${nameCell(a)}</td>
+      ${colMks.map(mk => `<td class="nw-blur-val ov-td ov-hist">${h?.[mk] !== undefined ? fmt(h[mk], 0, ccy) : '—'}</td>`).join('')}
+      <td class="nw-blur-val ov-td ov-now${+a.balance < 0 ? ' neg' : ''}">${fmt(+a.balance, 2, ccy)}</td>
+    </tr>`;
+  }).join('');
+  const foot = colMks.map(mk => {
+    const vals = g.accts.map(a => histBal[a.name]?.[mk]).filter(v => v !== undefined);
+    return `<td class="nw-blur-val ov-td">${vals.length ? fmt(vals.reduce((s, v) => s + v, 0), 0, ccy) : '—'}</td>`;
+  }).join('');
+  return `<div class="card ov-card">${head}
+    <div class="ov-scroll"><table class="ov-table">
+      <thead><tr><th class="ov-th ov-th-name">Account</th>${colMks.map(th).join('')}<th class="ov-th">Now</th></tr></thead>
+      <tbody>${body}</tbody>
+      <tfoot style="--c:${g.color}"><tr><td class="ov-td-name ov-name">Total</td>${foot}
+        <td class="nw-blur-val ov-td${total < 0 ? ' neg' : ''}">${fmt(total, 2, ccy)}</td></tr></tfoot>
+    </table></div></div>`;
+}
+
 async function loadBalances() {
   const el = document.getElementById('balContent');
   el.innerHTML = '<div class="spinner"></div>';
@@ -1955,105 +2059,23 @@ async function loadBalances() {
       histBal[a.name][histMks[1]] = bal;
     });
 
-    const groupCards = NW_GROUPS.map(group => {
-      const grpAccounts = group.accounts.map(n => acctMap[n]).filter(Boolean);
-      const grpTotal    = grpAccounts.reduce((s, a) => s + +a.balance, 0);
-
-      // Home Equity: simple card, no historical table
-      if (group.label === 'Home Equity') {
-        const rows = grpAccounts.map(a => {
-          const bal = +a.balance; const isNeg = bal < 0;
-          const isManual = a.type === 'property';
-          return `<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--border)">
-            <div>
-              <div style="font-size:0.85rem;font-weight:500;color:var(--text)">${a.name}</div>
-              <div style="font-size:0.68rem;color:var(--muted);margin-top:1px">${a.last_updated||'never synced'}${isManual?' · manual':''}</div>
-            </div>
-            <div class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'}">${fmt(bal, 2, group.currency)}</div>
-          </div>`;
-        }).join('');
-        return `
-          <div class="card" style="padding:0;margin-bottom:12px;overflow:hidden">
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 16px;background:${group.color}18;border-bottom:1px solid ${group.color}33">
-              <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:${group.color}">${group.label}${group.currency !== BASE_CCY ? ' · not in net worth' : ''}</span>
-              <span class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums;color:${grpTotal<0?'var(--red)':group.color}">${fmt(grpTotal, 2, group.currency)}</span>
-            </div>
-            ${rows}
-          </div>`;
-      }
-
-      // Cash / Savings / Investments: table layout with historical columns
-      // histMks = [1-mo-ago, 2-mo-ago]; display order: older → newer → Now
-      const colMks = [...histMks].reverse(); // [2-mo-ago, 1-mo-ago]
-
-      const thStyle  = 'text-align:right;font-size:0.72rem;font-weight:600;color:var(--muted);padding:5px 10px;white-space:nowrap';
-      const thStyleL = 'text-align:left;font-size:0.72rem;font-weight:600;color:var(--muted);padding:5px 10px 5px 16px';
-
-      const headerRow = `<tr style="border-bottom:1px solid var(--border)">
-        <th style="${thStyleL}">Account</th>
-        ${colMks.map(mk => `<th style="${thStyle}">${mk}</th>`).join('')}
-        <th style="${thStyle};padding-right:16px">Now</th>
-      </tr>`;
-
-      const dataRows = grpAccounts.map((a, i) => {
-        const bal    = +a.balance;
-        const isNeg  = bal < 0;
-        const hBal   = histBal[a.name];
-        const rowBg  = i % 2 === 1 ? 'background:var(--bg)' : '';
-        const histCells = colMks.map(mk => {
-          const v = hBal?.[mk];
-          return `<td class="nw-blur-val" style="text-align:right;font-size:0.8rem;font-variant-numeric:tabular-nums;color:var(--muted);padding:7px 10px;white-space:nowrap">${v !== undefined ? fmt(v, 0, group.currency) : '—'}</td>`;
-        }).join('');
-        return `<tr style="${rowBg}">
-          <td style="font-size:0.82rem;font-weight:500;color:var(--text);padding:7px 10px 7px 16px">${a.name}</td>
-          ${histCells}
-          <td class="nw-blur-val" style="text-align:right;font-size:0.84rem;font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'};padding:7px 16px 7px 10px;white-space:nowrap">${fmt(bal, 0, group.currency)}</td>
-        </tr>`;
-      }).join('');
-
-      const tfStyle  = `border-top:1px solid ${group.color}44;background:${group.color}08`;
-      const histTotals = colMks.map(mk => {
-        const vals = grpAccounts.map(a => histBal[a.name]?.[mk]).filter(v => v !== undefined);
-        const sum  = vals.reduce((s, v) => s + v, 0);
-        return `<td class="nw-blur-val" style="text-align:right;font-size:0.82rem;font-weight:700;font-variant-numeric:tabular-nums;color:${group.color};padding:7px 10px;white-space:nowrap;${tfStyle}">${vals.length ? fmt(sum, 0, group.currency) : '—'}</td>`;
-      }).join('');
-
-      return `
-        <div class="card" style="padding:0;margin-bottom:12px;overflow:hidden">
-          <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 16px;background:${group.color}18;border-bottom:1px solid ${group.color}33">
-            <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:${group.color}">${group.label}${group.currency !== BASE_CCY ? ' · not in net worth' : ''}</span>
-            <span class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums;color:${grpTotal<0?'var(--red)':group.color}">${fmt(grpTotal, 0, group.currency)}</span>
-          </div>
-          <div style="overflow-x:auto">
-            <table style="width:100%;border-collapse:collapse">
-              <thead>${headerRow}</thead>
-              <tbody>${dataRows}</tbody>
-              <tfoot>
-                <tr>
-                  <td style="font-size:0.82rem;font-weight:700;color:${group.color};padding:7px 10px 7px 16px;${tfStyle}">Total</td>
-                  ${histTotals}
-                  <td class="nw-blur-val" style="text-align:right;font-size:0.84rem;font-weight:700;font-variant-numeric:tabular-nums;color:${grpTotal<0?'var(--red)':group.color};padding:7px 16px 7px 10px;white-space:nowrap;${tfStyle}">${fmt(grpTotal, 0, group.currency)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        </div>`;
-    }).join('');
-
-    // accounts not in any group
-    const knownAccounts = new Set(NW_GROUPS.flatMap(g => g.accounts));
-    const otherAccts = accounts.filter(a => !knownAccounts.has(a.name));
-    const otherCards = otherAccts.length ? `
-      <div class="card" style="padding:0;margin-bottom:12px;overflow:hidden">
-        <div style="padding:11px 16px;background:var(--border);border-bottom:1px solid var(--border)">
-          <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">Other</span>
-        </div>
-        ${otherAccts.map(a => `
-          <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--border)">
-            <div style="font-size:0.85rem;font-weight:500">${a.name}</div>
-            <div class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums">${fmt(+a.balance, 2, a.currency)}</div>
-          </div>`).join('')}
-      </div>` : '';
+    // Accounts overview (P1): grouped by type in a fixed order; each non-EUR
+    // currency (pesos) gets its own group and total, never added to net worth.
+    const colMks = [...histMks].reverse();   // [2-mo-ago, 1-mo-ago], then Now
+    const live   = accounts.filter(a => !a.archived);
+    const groups = OVERVIEW_GROUPS.map(g => ({ ...g, currency: BASE_CCY,
+      accts: live.filter(a => a.currency === BASE_CCY && g.types.includes(a.type)) })).filter(g => g.accts.length);
+    const covered = new Set(groups.flatMap(g => g.accts.map(a => a.id)));
+    const strays  = live.filter(a => a.currency === BASE_CCY && !covered.has(a.id));
+    if (strays.length) groups.push({ label: 'Other', color: '#475569', currency: BASE_CCY, accts: strays });
+    [...new Set(live.filter(a => a.currency !== BASE_CCY).map(a => a.currency))].forEach(ccy =>
+      groups.push({ label: ccy === 'MXN' ? 'Pesos' : ccy, color: '#475569', currency: ccy, separate: true,
+                    accts: live.filter(a => a.currency === ccy) }));
+    const eurCards = groups.filter(g => !g.separate).map(g => acctGroupCard(g, histBal, colMks)).join('');
+    // other currencies: Now only (their wider amounts would push Now off-screen on a phone)
+    const sepCards = groups.filter(g =>  g.separate).map(g => acctGroupCard(g, histBal, [])).join('');
+    const groupCards = eurCards + (sepCards ? `<div class="section-label">Other currencies · own totals, not in net worth</div>${sepCards}` : '');
+    const otherCards = '';
 
     el.innerHTML = `
       <div class="hero-card">
@@ -4292,6 +4314,87 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Backspace') { keyIn('back'); e.preventDefault(); }
   else if (e.key === 'Enter') { saveSheet(); e.preventDefault(); }
 });
+
+// ── Account editor (Settings) ───────────────────────────────────────────────
+// Edits name, type, institution, short name, sort and archived. Currency is
+// shown but not editable (changing it needs a reviewed data change). Account
+// roles in app_settings.account_config refer to names, so a rename is carried
+// over there too.
+const ACCT_TYPES = [['debit','Debit'],['credit_card','Credit card'],['savings','Savings (apartado)'],
+                    ['investment','Investment'],['mortgage','Mortgage'],['property','Property']];
+const typeLabel = t => (ACCT_TYPES.find(x => x[0] === t) || [t, t])[1];
+let acctEditId = null;
+
+async function renderAccountEditor() {
+  const box = document.getElementById('acctEditor');
+  if (!box) return;
+  try { if (!ACCOUNTS.length) await loadAccounts(); }
+  catch(e) { box.innerHTML = `<div class="ae-msg">Could not load accounts: ${escHtml(e.message)}</div>`; return; }
+  if (!ACCOUNTS.length) { box.innerHTML = '<div class="ae-msg">No accounts yet.</div>'; return; }
+  box.innerHTML = ACCOUNTS.map(a => a.id === acctEditId ? acctForm(a) : `
+    <button class="ae-row${a.archived ? ' archived' : ''}" data-edit="${a.id}">
+      <span><span class="ae-name">${escHtml(a.name)}</span>
+        <span class="ae-meta">${escHtml([typeLabel(a.type), a.institution, a.currency, a.archived ? 'archived' : ''].filter(Boolean).join(' · '))}</span></span>
+      <span class="ae-chev" aria-hidden="true">›</span>
+    </button>`).join('');
+  box.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => { acctEditId = b.dataset.edit; renderAccountEditor(); }));
+  const form = box.querySelector('.ae-form');
+  if (form) {
+    form.addEventListener('submit', e => { e.preventDefault(); saveAccountEdit(acctEditId); });
+    form.addEventListener('input', () => { form.querySelector('#aeErr').textContent = ''; });
+    form.querySelector('[data-cancel]').addEventListener('click', () => { acctEditId = null; renderAccountEditor(); });
+    form.querySelector('#aeName').focus({ preventScroll: true });
+  }
+}
+function acctForm(a) {
+  return `<form class="ae-form" novalidate>
+    <label>Name<input class="note-in" id="aeName" value="${escHtml(a.name)}" maxlength="80" required autocomplete="off"></label>
+    <div class="ae-2">
+      <label>Type<select class="note-in" id="aeType">${ACCT_TYPES.map(([v, l]) => `<option value="${v}"${v === a.type ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>Sort<input class="note-in" id="aeSort" type="number" inputmode="numeric" step="1" value="${a.sort ?? ''}"></label>
+    </div>
+    <label>Institution<input class="note-in" id="aeInst" value="${escHtml(a.institution || '')}" maxlength="80" autocomplete="off"></label>
+    <label>Short name <span class="ae-hint">shown on chips and in Activity</span><input class="note-in" id="aeShort" value="${escHtml(a.short_name || '')}" maxlength="24" autocomplete="off"></label>
+    <div class="ae-ro">Currency <strong>${escHtml(a.currency)}</strong> <span class="ae-hint">· can't be changed here</span></div>
+    <label class="ae-check"><input type="checkbox" id="aeArch"${a.archived ? ' checked' : ''}> Archived <span class="ae-hint">hidden from input and the overview</span></label>
+    <div class="sheet-err" id="aeErr" role="alert"></div>
+    <div class="ae-actions"><button type="button" class="btn btn-secondary" data-cancel>Cancel</button><button type="submit" class="btn btn-primary" id="aeSave">Save</button></div>
+  </form>`;
+}
+async function saveAccountEdit(id) {
+  const a = ACCT_BY_ID[id];
+  if (!a) return;
+  const v = sel => document.getElementById(sel);
+  const err = msg => { v('aeErr').textContent = msg; };
+  const name = v('aeName').value.trim(), sortTxt = v('aeSort').value.trim();
+  if (!name) return err('Name is required.');
+  if (ACCOUNTS.some(x => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) return err('Another account already has that name.');
+  if (sortTxt && !/^-?\d+$/.test(sortTxt)) return err('Sort must be a whole number.');
+  const patch = { name, type: v('aeType').value, institution: v('aeInst').value.trim() || null,
+                  short_name: v('aeShort').value.trim() || null, sort: sortTxt ? +sortTxt : null, archived: v('aeArch').checked };
+  v('aeSave').disabled = true; v('aeSave').textContent = 'Saving…';
+  try {
+    await dbPatch('accounts', `?id=eq.${encodeURIComponent(id)}`, patch);
+    if (name !== a.name) await renameInAccountConfig(a.name, name);
+    await loadAccountConfig();                     // reloads roles and accounts
+    acctEditId = null;
+    renderAccountEditor();
+    toast('Account saved');
+  } catch(e) {
+    v('aeSave').disabled = false; v('aeSave').textContent = 'Save';
+    err('Not saved: ' + e.message);
+  }
+}
+async function renameInAccountConfig(oldName, newName) {
+  const rows = await dbGet('app_settings', '?key=eq.account_config&select=value');
+  if (!rows.length) return;
+  const c = JSON.parse(rows[0].value);
+  let changed = false;
+  const fix = x => { if (x === oldName) { changed = true; return newName; } return x; };
+  ['investment', 'savings'].forEach(r => { if (c[r]) { c[r].account = fix(c[r].account); c[r].label = fix(c[r].label); } });
+  if (Array.isArray(c.liquid_pool)) c.liquid_pool = c.liquid_pool.map(fix);
+  if (changed) await dbPatch('app_settings', '?key=eq.account_config', { value: JSON.stringify(c) });
+}
 
 // ── App start ───────────────────────────────────────────────────────────────
 let appStarted = false;

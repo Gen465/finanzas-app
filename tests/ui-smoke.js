@@ -176,6 +176,57 @@ async function step2(browser) {
   await ctx.close();
 }
 
+async function step3(browser) {
+  console.log('\n— Step 3: accounts overview + account editor');
+  const { page, ctx, rest, errors } = await newPage(browser);
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.nav-btn[data-tab="balances"]');
+  await page.waitForSelector('.ov-card');
+  const heads = await page.$$eval('.ov-head span:first-child', e => e.map(x => x.textContent.trim()));
+  ok(heads.join(' | ') === 'Debit | Credit cards | Savings · Apartados | Investments | Home equity | Pesos · MXN', `group order (${heads.join(' | ')})`);
+  const body = await page.textContent('#balContent');
+  ok(!body.includes('Old Account'), 'archived accounts are hidden');
+  ok(/107\.780/.test(await page.textContent('.hero-value')), 'net worth = EUR accounts only (107.780 €)');
+  const totals = await page.$$eval('.ov-card .ov-total', e => e.map(x => x.textContent.trim()));
+  ok(/14\.000,00\s+MX\$/.test(totals[totals.length - 1]), `pesos have their own total in MXN (${totals[totals.length - 1]})`);
+  ok(/100\.000/.test(await page.textContent('.ov-foot .ov-num')), 'home equity = house − debt (100.000 €)');
+  ok(/Debit[\s\S]*Bank A · updated/.test(await page.textContent('.ov-card')), 'rows show short name, institution and last update');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: path.join(OUT, '7-overview.png'), fullPage: true });
+
+  await page.click('.nav-btn[data-tab="settings"]');
+  await page.waitForSelector('#acctEditor .ae-row');
+  ok((await page.$$('#acctEditor .ae-row')).length === 10, 'editor lists every account, archived included');
+  await page.click('#acctEditor [data-edit="a-pot"]');
+  ok(await page.$eval('#aeName', e => document.activeElement === e && e.value === 'Pot Holiday'), 'tapping an account opens its form inline');
+  await page.fill('#aeName', 'Second Debit');
+  await page.click('#aeSave');
+  ok((await page.textContent('#aeErr')).includes('already has that name'), 'duplicate names are refused');
+  await page.fill('#aeName', 'Pot Travel');
+  await page.fill('#aeShort', 'Travel');
+  await page.fill('#aeSort', '3');
+  await page.screenshot({ path: path.join(OUT, '8-editor.png') });
+  await page.click('#aeSave');
+  await page.waitForFunction(() => !document.querySelector('.ae-form'));
+  const patch = rest.log.filter(l => l.method === 'PATCH' && l.table === 'accounts').pop();
+  ok(patch && patch.query.includes('id=eq.a-pot') && patch.body.name === 'Pot Travel' && patch.body.short_name === 'Travel'
+     && patch.body.sort === 3 && patch.body.type === 'savings' && patch.body.archived === false && !('currency' in patch.body),
+     'PATCH accounts sends the edited fields and never currency');
+  const cfg = JSON.parse(rest.db.app_settings.find(r => r.key === 'account_config').value);
+  ok(cfg.savings.account === 'Pot Travel' && cfg.liquid_pool.includes('Pot Travel') && !cfg.liquid_pool.includes('Pot Holiday'),
+     'rename carried into account_config roles and liquid pool');
+  // archive Second Debit, then it must be gone from the input chips
+  await page.click('#acctEditor [data-edit="a-deb2"]');
+  await page.check('#aeArch'); await page.click('#aeSave');
+  await page.waitForFunction(() => !document.querySelector('.ae-form'));
+  await page.click('.nav-btn[data-tab="add"]'); await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.cat:has(.name:text-is("Super"))'); await settle(page);
+  const chips = await page.$$eval('#chipsFrom .chip', e => e.map(x => x.textContent.trim()));
+  ok(!chips.includes('Second Debit') && chips.includes('Travel'), `archived account leaves the input chips; renamed one shows its short name (${chips.join(', ')})`);
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function tabs(browser) {
   console.log('\n— Every tab still renders');
   const { page, ctx, errors } = await newPage(browser);
@@ -206,7 +257,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
