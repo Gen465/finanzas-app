@@ -75,6 +75,13 @@ t('other account, income, out-of-window day, or far-off amount → matcher propo
   const r = run(lines);
   eq(r.split, 0); eq(r.proposals.map(p => p.kind), lines.map(() => 'missing_in_app'));
 });
+t('text that says hypotheek / mortgage counts on any day; the amount is still checked; other text does not help', () => {
+  const said = (date, amount, notifications) => run([LINE('a', date, amount, { notifications })]).split;
+  eq(said('2026-10-20', -1000, 'Termijnbetaling hypotheek PERIODE 10-2026'), 1);
+  eq(said('2026-10-20', -1000, 'MORTGAGE instalment'), 1);
+  eq(said('2026-10-20', -1000, 'Termijnbetaling internet'), 0);
+  eq(said('2026-10-20', -400, 'Termijnbetaling hypotheek'), 0);
+});
 t('amount within ±25% of the expected payment is still recognised (a rate reset)', () => {
   eq(run([LINE('a', '2026-10-02', -1200)]).split, 1); eq(run([LINE('a', '2026-10-02', -800)]).split, 1);
 });

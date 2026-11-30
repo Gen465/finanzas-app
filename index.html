@@ -5232,7 +5232,7 @@ async function ibDelete(id) {
 // Spec: docs/p2-matcher.md. reconcile() (the pure matcher block above) is pure; this block loads its inputs, writes the links and the
 // proposals, and shows the queue. Nothing here changes the owner's entries: only rpc/recon_apply does, and only after an
 // explicit tap on Accept. Amounts, names and identifiers are shown on screen only, never written to the console.
-const RQ_LINE_COLS = 'id,account_id,date,amount,balance_after,line_no,counterparty_name,counterparty_ident,description,bank_ref,tx_id,tx_leg,ignored';
+const RQ_LINE_COLS = 'id,account_id,date,amount,balance_after,line_no,counterparty_name,counterparty_ident,description,notifications,bank_ref,tx_id,tx_leg,ignored';
 const RQ_TX_COLS = 'id,date,type,status,account_id,to_account_id,amount,amount2,category,sub_category,notes,source,created_at,recurring_id,recurring_due';
 const RQ_KIND = { recurring_match: 'Recurring entry paid', confirm_proposed: 'Suggested entry confirmed', transfer_pair: 'Transfer between your accounts',
   card_settlement: 'Credit card payment', duplicate: 'Possible duplicate', missing_in_app: 'In the bank, not in the app', missing_in_bank: 'In the app, not in the bank',
@@ -6617,6 +6617,7 @@ function reconBalance(input) {
 // tests/mortgage-split.test.js evaluates exactly this block between the markers.
 // <mtg-pure>
 const MTG_VERSION = 'm1';
+const MTG_WORDS = /hypotheek|mortgage|hipoteca/i;
 const MTG_TOLERANCE = 0.25;                      // a payment counts as "the mortgage payment" when within ±25% of the expected one
 const mtgCents = n => Math.round(Number(n) * 100);
 const mtgUnits = c => Number((c / 100).toFixed(2));
@@ -6663,7 +6664,9 @@ function mtgApplySplits(input) {
     const l = lineById[p.line_ids[0]];
     if (!l || l.account_id !== cfg.account_id || !(Number(l.amount) < 0) || !l.date) return;
     const day = +String(l.date).slice(8, 10);
-    if (day < (cfg.day_from || 1) || day > (cfg.day_to || 31)) return;
+    // the text is a second signal: a line that says "hypotheek" / "mortgage" / "hipoteca" counts on any day (the amount is still checked)
+    const said = MTG_WORDS.test([l.counterparty_name, l.description, l.notifications].filter(Boolean).join(' '));
+    if (!said && (day < (cfg.day_from || 1) || day > (cfg.day_to || 31))) return;
     cand.push({ p, l });
   });
   cand.sort((a, b) => (a.l.date < b.l.date ? -1 : a.l.date > b.l.date ? 1 : a.l.id < b.l.id ? -1 : 1));
