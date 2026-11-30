@@ -1,0 +1,18 @@
+# Real financial data must never be committed
+*.csv
+*.pdf
+*.xlsx
+*.xls
+*.ofx
+*.mt940
+statements/
+inbox/
+private/
+
+# Local tool state
+.env
+.env.*
+.hallmark/
+.impeccable/
+.taste-skill/
+.DS_Store

@@ -1,0 +1,3717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Finanzas</title>
+  <link rel="manifest" href="manifest.json">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.38.3/lib/msal-browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
+  <meta name="theme-color" content="#1e40af">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Finanzas">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #1e40af;
+      --accent-2: #3b82f6;
+      --accent-light: #dbeafe;
+      --green: #059669;
+      --green-light: #d1fae5;
+      --red: #dc2626;
+      --red-light: #fee2e2;
+      --yellow: #d97706;
+      --yellow-light: #fef3c7;
+      --radius: 14px;
+      --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      min-height: 100dvh;
+    }
+    .app {
+      max-width: 720px;
+      margin: 0 auto;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ── */
+    header {
+      background: var(--accent);
+      color: white;
+      padding: 16px 20px 12px;
+      padding-top: calc(16px + env(safe-area-inset-top, 0px));
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      flex-shrink: 0;
+    }
+    .header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    header h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    header h1 span {
+      opacity: 0.65;
+      font-weight: 400;
+      font-size: 0.95rem;
+      margin-left: 6px;
+    }
+    .header-actions { display: flex; align-items: center; gap: 10px; }
+    .year-pill {
+      background: rgba(255,255,255,0.18);
+      border: 1px solid rgba(255,255,255,0.3);
+      color: white;
+      border-radius: 20px;
+      padding: 4px 14px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: var(--font);
+      transition: background 0.15s;
+    }
+    .year-pill:active { background: rgba(255,255,255,0.28); }
+    .conn-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.3);
+      transition: background 0.4s;
+      flex-shrink: 0;
+    }
+    .conn-dot.ok  { background: #4ade80; }
+    .conn-dot.err { background: #f87171; }
+
+    /* ── Bottom Nav ── */
+    nav {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 720px;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      display: flex;
+      overflow-x: auto;
+      scrollbar-width: none;
+      z-index: 100;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    nav::-webkit-scrollbar { display: none; }
+    .nav-btn {
+      flex: 1 0 auto;
+      min-width: 68px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 9px 6px 11px;
+      border: none;
+      background: none;
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 9.5px;
+      font-family: var(--font);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      transition: color 0.15s;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .nav-btn.active { color: var(--accent); }
+    .nav-icon { font-size: 21px; line-height: 1; }
+
+    /* ── Main ── */
+    main {
+      flex: 1;
+      padding: 16px 16px 80px;
+      overflow-y: auto;
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* ── Cards ── */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    .card-title {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    /* ── KPI grid ── */
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 10px;
+      text-align: center;
+    }
+    .kpi-label {
+      font-size: 0.63rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .kpi-value {
+      font-size: 1rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .green { color: var(--green); }
+    .red   { color: var(--red); }
+    .blue  { color: var(--accent-2); }
+
+    /* ── Section label ── */
+    .section-label {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin: 18px 0 8px;
+    }
+
+    /* ── Net worth hero card ── */
+    .hero-card {
+      background: var(--accent);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 12px;
+      color: white;
+    }
+    .hero-label {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      opacity: 0.7;
+      margin-bottom: 6px;
+    }
+    .hero-value {
+      font-size: 2rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+    .hero-sub {
+      font-size: 0.8rem;
+      opacity: 0.7;
+      margin-top: 4px;
+    }
+
+    /* ── Monthly table ── */
+    .month-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    .month-table th {
+      text-align: left;
+      padding: 6px 0 8px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.63rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+    }
+    .month-table th:not(:first-child) { text-align: right; }
+    .month-table td { padding: 9px 0; border-bottom: 1px solid var(--border); }
+    .month-table tr:last-child td { border-bottom: none; }
+    .month-table td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+
+    /* ── Account rows ── */
+    .account-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .account-row:last-child { border-bottom: none; }
+    .account-name { font-size: 0.9rem; font-weight: 500; }
+    .account-updated { font-size: 0.72rem; color: var(--muted); margin-top: 1px; }
+    .account-balance {
+      font-size: 0.9rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ── Placeholder ── */
+    .placeholder {
+      text-align: center;
+      padding: 52px 24px;
+      color: var(--muted);
+    }
+    .placeholder .icon { font-size: 3rem; margin-bottom: 14px; }
+    .placeholder h2 { font-size: 1.05rem; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+    .placeholder p { font-size: 0.875rem; line-height: 1.55; max-width: 280px; margin: 0 auto; }
+
+    /* ── Buttons ── */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      border: none; border-radius: 10px; padding: 12px 20px;
+      font-size: 0.95rem; font-weight: 600; font-family: var(--font);
+      cursor: pointer; transition: opacity 0.15s; -webkit-tap-highlight-color: transparent;
+    }
+    .btn:active { opacity: 0.78; }
+    .btn-primary  { background: var(--accent); color: white; }
+    .btn-secondary { background: var(--bg); border: 1px solid var(--border); color: var(--text); }
+    .btn-block { width: 100%; margin-top: 10px; }
+
+    /* ── Toast ── */
+    .toast {
+      position: fixed;
+      bottom: 76px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: #0f172a;
+      color: #fff;
+      border-radius: 20px;
+      padding: 10px 20px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      z-index: 400;
+      opacity: 0;
+      transition: opacity 0.2s, transform 0.2s;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* ── Spinner ── */
+    .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      margin: 48px auto;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── View toggle ── */
+    .view-toggle { display:flex; gap:6px; margin-bottom:14px; }
+    .view-btn {
+      flex:1; padding:8px; border-radius:20px; border:1px solid var(--border);
+      font-size:0.82rem; font-weight:600; font-family:var(--font);
+      cursor:pointer; background:var(--card); color:var(--muted);
+      transition:all 0.15s; -webkit-tap-highlight-color:transparent;
+    }
+    .view-btn.active { background:var(--accent); color:white; border-color:var(--accent); }
+
+    /* ── Month nav ── */
+    .month-nav {
+      display:flex; align-items:center; justify-content:space-between;
+      margin-bottom:14px;
+    }
+    .month-nav button {
+      width:36px; height:36px; border-radius:50%; border:1px solid var(--border);
+      background:var(--card); font-size:1rem; cursor:pointer;
+      display:flex; align-items:center; justify-content:center;
+      -webkit-tap-highlight-color:transparent;
+    }
+    .month-nav button:disabled { opacity:0.3; cursor:default; }
+    .month-nav span { font-weight:700; font-size:1rem; }
+
+    /* ── Net worth breakdown ── */
+    .nw-row {
+      display:flex; align-items:center; justify-content:space-between;
+      padding:9px 0; border-bottom:1px solid var(--border);
+    }
+    .nw-row:last-child { border-bottom:none; }
+    .nw-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; margin-right:8px; }
+    .nw-label { font-size:0.875rem; font-weight:500; display:flex; align-items:center; }
+    .nw-value { font-size:0.875rem; font-weight:700; font-variant-numeric:tabular-nums; }
+
+    /* ── Budget progress bars ── */
+    .budget-row { margin-bottom:13px; }
+    .budget-row:last-child { margin-bottom:0; }
+    .budget-meta {
+      display:flex; justify-content:space-between; align-items:baseline;
+      font-size:0.82rem; margin-bottom:4px;
+    }
+    .budget-name { font-weight:500; max-width:55%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .budget-nums { color:var(--muted); flex-shrink:0; }
+    .budget-track { background:var(--border); border-radius:4px; height:7px; }
+    .budget-fill { border-radius:4px; height:7px; transition:width 0.4s; max-width:100%; }
+
+    /* ── Year dropdown ── */
+    .year-menu {
+      position:absolute; right:0; top:calc(100% + 8px);
+      background:white; border-radius:10px;
+      box-shadow:0 4px 20px rgba(0,0,0,0.18);
+      overflow:hidden; z-index:300; min-width:90px;
+    }
+    .year-opt {
+      display:block; width:100%; padding:11px 16px;
+      border:none; background:none; font-size:0.9rem;
+      font-weight:600; font-family:var(--font);
+      cursor:pointer; text-align:left;
+      -webkit-tap-highlight-color:transparent;
+    }
+    .year-opt:hover { background:var(--bg); }
+    .year-opt.active { color:var(--accent); }
+
+    /* ── Desktop ── */
+    @media (min-width: 600px) {
+      main { padding: 24px 24px 88px; }
+      header { padding: 18px 24px 14px; }
+      .kpi-value { font-size: 1.1rem; }
+    }
+
+    /* ── Auth gate ───────────────────────────────────────── */
+    .auth-gate { position:fixed; inset:0; z-index:1000; background:var(--bg);
+      display:none; align-items:center; justify-content:center;
+      padding:max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+    .auth-gate.show { display:flex; }
+    body.locked .app { display:none; }
+    .auth-box { width:100%; max-width:360px; background:var(--card); border-radius:var(--radius);
+      padding:28px 22px; box-shadow:0 1px 3px rgba(15,23,42,.08); text-align:center; }
+    .auth-box img { width:64px; height:64px; border-radius:16px; margin-bottom:12px; }
+    .auth-box h2 { font-size:1.35rem; font-weight:800; margin-bottom:4px; }
+    .auth-box p  { font-size:0.82rem; color:var(--muted); margin-bottom:18px; line-height:1.45; }
+    .auth-box input { width:100%; font:inherit; font-size:1rem; padding:12px; border:1px solid var(--border);
+      border-radius:10px; margin-bottom:10px; background:var(--card); color:var(--text); }
+    .auth-box input.code { letter-spacing:0.4em; text-align:center; font-variant-numeric:tabular-nums; }
+    .auth-sep { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:0.72rem; margin:18px 0 14px; }
+    .auth-sep::before, .auth-sep::after { content:''; flex:1; height:1px; background:var(--border); }
+    .auth-msg { min-height:1.2em; font-size:0.78rem; color:var(--muted); margin-top:10px; }
+    .auth-msg.err { color:var(--red); }
+    .auth-link { background:none; border:none; color:var(--accent-2); font:inherit; font-size:0.78rem; cursor:pointer; margin-top:6px; }
+    .pk-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0;
+      border-bottom:1px solid var(--border); font-size:0.82rem; }
+    .pk-row:last-child { border-bottom:none; }
+    .pk-row button { background:none; border:none; color:var(--red); font:inherit; font-size:0.75rem; cursor:pointer; }
+  </style>
+</head>
+<body class="locked">
+<div class="auth-gate" id="authGate" aria-live="polite">
+  <div class="auth-box">
+    <img src="apple-touch-icon.png" alt="">
+    <h2>Finanzas</h2>
+    <p>Private. Sign in to continue.</p>
+    <button class="btn btn-primary btn-block" id="pkBtn" onclick="signInPasskey()">Sign in with passkey</button>
+    <div class="auth-sep">or</div>
+    <div id="otpStep1">
+      <input type="email" id="authEmail" placeholder="Email" autocomplete="username webauthn" inputmode="email">
+      <button class="btn btn-block" onclick="sendOtp()">Email me a sign-in code</button>
+    </div>
+    <div id="otpStep2" style="display:none">
+      <input type="text" id="authCode" class="code" placeholder="Code" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
+      <button class="btn btn-primary btn-block" onclick="verifyOtp()">Sign in</button>
+      <button class="auth-link" onclick="otpBack()">Use a different email</button>
+    </div>
+    <div class="auth-msg" id="authMsg"></div>
+  </div>
+</div>
+<div class="app">
+
+  <header>
+    <div class="header-row">
+      <h1>Finanzas<span id="tabLabel">Dashboard</span></h1>
+      <div class="header-actions">
+        <div style="position:relative" id="yearWrap">
+          <button class="year-pill" id="yearBtn" onclick="toggleYearMenu()">2026</button>
+          <div class="year-menu" id="yearMenu" style="display:none"></div>
+        </div>
+        <div class="conn-dot" id="connDot" title="Connecting…"></div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- Dashboard -->
+    <div class="tab-panel active" id="tab-dashboard">
+      <div id="dashContent"><div class="spinner"></div></div>
+    </div>
+
+    <!-- Transactions -->
+    <div class="tab-panel" id="tab-transactions">
+      <div id="txContent"><div class="spinner"></div></div>
+    </div>
+
+    <!-- Budget -->
+    <div class="tab-panel" id="tab-budget">
+      <div id="budContent"><div class="spinner"></div></div>
+    </div>
+
+    <!-- Balances -->
+    <div class="tab-panel" id="tab-balances">
+      <div id="balContent"><div class="spinner"></div></div>
+    </div>
+
+    <!-- Runway -->
+    <div class="tab-panel" id="tab-runway">
+      <div id="runwayContent"><div class="spinner"></div></div>
+    </div>
+
+    <!-- Mortgage -->
+    <div class="tab-panel" id="tab-mortgage">
+      <div id="mtgContent"><div class="spinner"></div></div>
+    </div>
+
+    <!-- Settings -->
+    <div class="tab-panel" id="tab-settings">
+
+      <div class="section-label">Security</div>
+      <div class="card" id="secCard">
+        <div id="secWho" style="font-size:0.82rem;color:var(--muted);margin-bottom:12px">—</div>
+        <div id="secPasskeys" style="margin-bottom:12px"></div>
+        <button class="btn btn-primary btn-block" onclick="addPasskey()">🔑 Add a passkey on this device</button>
+        <button class="btn btn-block" style="margin-top:8px" onclick="signOut()">Sign out</button>
+      </div>
+
+      <div class="section-label">OneDrive Import</div>
+      <div class="card" id="odCard">
+        <div id="odStatus" style="font-size:0.82rem;color:var(--muted);margin-bottom:12px">Checking…</div>
+        <button id="odConnectBtn" class="btn btn-primary btn-block" onclick="connectOneDrive()" style="display:none">
+          Connect OneDrive
+        </button>
+        <button id="odImportBtn" class="btn btn-primary btn-block" onclick="importFromOneDrive()" style="display:none">
+          ⬇ Import Latest CSV
+        </button>
+        <div id="odLatest" style="font-size:0.72rem;color:var(--muted);margin-top:8px;text-align:center"></div>
+      </div>
+
+      <div class="section-label">Manual Import</div>
+      <div class="card">
+        <div class="card-title">Select CSV File</div>
+        <p style="font-size:0.85rem;color:var(--muted);margin-bottom:14px;line-height:1.5">
+          Export from OneMoneyApp → save to OneDrive → select below.<br>
+          Duplicates are skipped automatically.
+        </p>
+        <input type="file" id="csvInput" accept=".csv" style="display:none">
+        <button class="btn btn-primary btn-block" onclick="document.getElementById('csvInput').click()">
+          📂 Select CSV File
+        </button>
+      </div>
+
+      <div id="importPreview" style="display:none"></div>
+
+      <div class="section-label">Danger Zone</div>
+      <div class="card" style="border:1px solid var(--red-light)">
+        <div class="card-title" style="color:var(--red)">Wipe All Transactions</div>
+        <p style="font-size:0.82rem;color:var(--muted);margin-bottom:14px;line-height:1.5">
+          Deletes every transaction from the database. Account balances are kept. Use this before a full re-import.
+        </p>
+        <button class="btn btn-block" onclick="wipeTransactions()"
+          style="background:var(--red);color:#fff;border:none;padding:12px;border-radius:var(--radius);font-size:0.9rem;font-weight:600;cursor:pointer;font-family:var(--font)">
+          🗑 Wipe All Transactions
+        </button>
+      </div>
+
+      <div id="importLog"><div class="spinner"></div></div>
+    </div>
+
+  </main>
+
+  <nav>
+    <button class="nav-btn active" data-tab="dashboard">
+      <span class="nav-icon">📊</span>Dashboard
+    </button>
+    <button class="nav-btn" data-tab="transactions">
+      <span class="nav-icon">💸</span>Activity
+    </button>
+    <button class="nav-btn" data-tab="budget">
+      <span class="nav-icon">🎯</span>Budget
+    </button>
+    <button class="nav-btn" data-tab="balances">
+      <span class="nav-icon">💰</span>Balances
+    </button>
+    <button class="nav-btn" data-tab="runway">
+      <span class="nav-icon">📉</span>Runway
+    </button>
+    <button class="nav-btn" data-tab="mortgage">
+      <span class="nav-icon">🏠</span>Mortgage
+    </button>
+    <button class="nav-btn" data-tab="settings">
+      <span class="nav-icon">⚙️</span>Settings
+    </button>
+  </nav>
+
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const SB_URL = 'https://amkactcllziblbxocoik.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFta2FjdGNsbHppYmxieG9jb2lrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk0MjYyMzQsImV4cCI6MjA5NTAwMjIzNH0.5xInHiBz-fB2PT3uvC6fA7GLcHGxjDTDpvp1_KtMI0k';
+
+// ── Auth ────────────────────────────────────────────────────────────────────
+// The anon key is public by design; every table is protected by RLS, so
+// requests only return data with the owner's session token.
+const sb = supabase.createClient(SB_URL, SB_KEY, {
+  auth: {
+    persistSession: true,        // stay signed in across restarts (phone + desktop)
+    autoRefreshToken: true,
+    detectSessionInUrl: true,    // email link fallback (code entry is preferred in the PWA)
+    storageKey: 'finanzas-auth',
+    experimental: { passkey: true }
+  }
+});
+
+async function authHeaders(extra = {}) {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { showLogin(); throw new Error('Not signed in'); }
+  return {
+    'apikey': SB_KEY,
+    'Authorization': `Bearer ${session.access_token}`,
+    'Content-Type': 'application/json',
+    ...extra
+  };
+}
+
+let activeYear = 2026;
+let activeTab  = 'dashboard';
+let dashView   = 'month';
+let dashMonth  = new Date().getMonth();
+let txYear     = new Date().getFullYear();
+let txMonth    = new Date().getMonth();
+let txTypes       = [];        // empty = show all
+let txCatF        = '';
+let txAcctF       = '';
+let txMultiMonths    = new Set(); // month keys selected in stripe; empty = single month mode
+let txStripeCount    = 4;         // visible months in stripe (expands left one at a time)
+let txAvailableMonths = null;     // distinct month_year values from DB, cached
+
+// Account names live in the DB only (app_settings.account_config), loaded after sign-in.
+let ACCT_SHORT = {};      // account name -> short label
+let NW_GROUPS  = [];      // [{label, color, accounts:[name]}]
+let POOL_ACCTS = [];      // accounts counted as liquid in Runway
+let ACCT_ROLES = { investment:{account:'',label:'Investments'}, savings:{account:'',label:'Savings',rate:0} };
+
+async function loadAccountConfig() {
+  const rows = await dbGet('app_settings', '?key=eq.account_config&select=value');
+  if (!rows.length) { toast('Account config missing (app_settings.account_config)'); return; }
+  const c = JSON.parse(rows[0].value);
+  ACCT_SHORT = c.short || {};
+  NW_GROUPS  = c.groups || [];
+  POOL_ACCTS = c.liquid_pool || [];
+  ACCT_ROLES = { ...ACCT_ROLES, ...c };
+}
+
+const CAT_GROUPS = [
+  { label:'Discretionary',      cats:['Comida Fuera','Cafe / Antojos','Dates','Fiesta','Hobbies','Ropa/Zapatos','Vacaciones','Otros'] },
+  { label:'Semi-Discretionary', cats:['Super','Transporte','Suscripciones'] },
+  { label:'Fixed',              cats:['House Expenses','Fixed Expenses','Gym'] }
+];
+
+// ── DB helpers ──────────────────────────────────────────────────────────────
+async function dbGet(table, qs = '') {
+  const r = await fetch(`${SB_URL}/rest/v1/${table}${qs}`, { headers: await authHeaders() });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+async function dbPost(table, data, upsert = false) {
+  const r = await fetch(`${SB_URL}/rest/v1/${table}`, {
+    method: 'POST',
+    headers: await authHeaders({ Prefer: upsert ? 'resolution=merge-duplicates,return=representation' : 'return=representation' }),
+    body: JSON.stringify(data)
+  });
+  if (!r.ok) throw new Error(await r.text());
+  if (r.status === 204) return [];
+  return r.json();
+}
+async function dbPatch(table, qs, data) {
+  const r = await fetch(`${SB_URL}/rest/v1/${table}${qs}`, {
+    method: 'PATCH',
+    headers: await authHeaders({ Prefer: 'return=representation' }),
+    body: JSON.stringify(data)
+  });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+// ── Toast ───────────────────────────────────────────────────────────────────
+let _toastT;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(_toastT);
+  _toastT = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+// ── Formatters ──────────────────────────────────────────────────────────────
+const MONTHS_ES   = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+const MONTHS_FULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+function fmt(n, dec = 0) {
+  if (n == null) return '—';
+  return new Intl.NumberFormat('de-DE', {
+    style: 'currency', currency: 'EUR',
+    minimumFractionDigits: dec, maximumFractionDigits: dec
+  }).format(n);
+}
+function pct(n) { return n == null ? '—' : (n * 100).toFixed(1) + '%'; }
+function yy(yr) { return String(yr).slice(-2); }
+function monthKey(m, yr) { return `${MONTHS_ES[m]}-${yy(yr)}`; }
+
+// ── Tab switching ───────────────────────────────────────────────────────────
+const TAB_LABELS = {
+  dashboard:'Dashboard', transactions:'Activity', budget:'Budget',
+  balances:'Balances', runway:'Runway', mortgage:'Mortgage', settings:'Settings'
+};
+
+function switchTab(tab) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(`tab-${tab}`).classList.add('active');
+  document.querySelector(`[data-tab="${tab}"]`).classList.add('active');
+  document.getElementById('tabLabel').textContent = TAB_LABELS[tab];
+  activeTab = tab;
+  if (tab === 'dashboard')    loadDashboard();
+  if (tab === 'transactions') loadTransactions();
+  if (tab === 'budget')       loadBudget();
+  if (tab === 'balances')     loadBalances();
+  if (tab === 'runway')       loadRunway();
+  if (tab === 'mortgage')     loadMortgage();
+  if (tab === 'settings')     { loadImportLog(); initOneDrive(); }
+}
+
+document.querySelectorAll('.nav-btn').forEach(b =>
+  b.addEventListener('click', () => switchTab(b.dataset.tab))
+);
+
+// ── Year selector ───────────────────────────────────────────────────────────
+const YEAR_OPTS = [2025, 2026, 2027, 2028, 2029, 2030];
+
+function toggleYearMenu() {
+  const menu = document.getElementById('yearMenu');
+  if (!menu) return;
+  if (menu.style.display !== 'none') { menu.style.display = 'none'; return; }
+  menu.innerHTML = YEAR_OPTS.map(y =>
+    `<button class="year-opt${y === activeYear ? ' active' : ''}" onclick="selectYear(${y})">${y}</button>`
+  ).join('');
+  menu.style.display = 'block';
+  setTimeout(() => document.addEventListener('click', closeYearMenu, { once: true }), 0);
+}
+
+function closeYearMenu() {
+  const menu = document.getElementById('yearMenu');
+  if (menu) menu.style.display = 'none';
+}
+
+function selectYear(y) {
+  activeYear = y;
+  document.getElementById('yearBtn').textContent = y;
+  closeYearMenu();
+  if (activeTab === 'dashboard') loadDashboard();
+  if (activeTab === 'budget')    loadBudget();
+  if (activeTab === 'runway')    loadRunway();
+  if (activeTab === 'mortgage')  loadMortgage();
+}
+
+// ── Dashboard ───────────────────────────────────────────────────────────────
+let monthChart   = null;
+let nwChart      = null;
+let cumChart     = null;
+let dailyChart   = null;
+let runwayChart  = null;
+let rwActualChart = null;
+
+function setDashView(v) { dashView = v; loadDashboard(); }
+function prevMonth() { if (dashMonth > 0)  { dashMonth--; loadDashboard(); } }
+function nextMonth() { if (dashMonth < 11) { dashMonth++; loadDashboard(); } }
+
+async function loadDashboard() {
+  const el = document.getElementById('dashContent');
+  el.innerHTML = '<div class="spinner"></div>';
+  try {
+    const yr = yy(activeYear);
+    const mk = monthKey(dashMonth, activeYear);
+
+    const [accounts, budgets] = await Promise.all([
+      dbGet('accounts', '?select=name,balance,last_updated'),
+      dbGet('budget_targets', `?year=eq.${activeYear}&select=category,monthly_budget`)
+    ]);
+
+    const acctMap = {};
+    accounts.forEach(a => { acctMap[a.name] = +a.balance; });
+    const netWorth = accounts.reduce((s, a) => s + +a.balance, 0);
+    const asOf = accounts.map(a => a.last_updated).filter(Boolean).sort().pop() || null;
+
+    const budgetMap = {};
+    budgets.forEach(b => { budgetMap[b.category] = +b.monthly_budget; });
+
+    const nwRows = NW_GROUPS.map(g => {
+      const total = g.accounts.reduce((s, n) => s + (acctMap[n] || 0), 0);
+      return `<div class="nw-row">
+        <div class="nw-label"><div class="nw-dot" style="background:${g.color}"></div>${g.label}</div>
+        <div class="nw-value nw-blur-val" style="${total < 0 ? 'color:var(--red)' : ''}">${fmt(total, 0)}</div>
+      </div>`;
+    }).join('');
+
+    const heroCard = `
+      <div class="hero-card">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div class="hero-label">Net Worth</div>
+          <button onclick="toggleNWBlur()" id="nwBlurBtn" style="background:none;border:none;cursor:pointer;font-size:1.1rem;opacity:0.6;padding:4px;-webkit-tap-highlight-color:transparent" title="Hide/show">👁</button>
+        </div>
+        <div class="hero-value" id="nwHeroVal">${fmt(netWorth, 0)}</div>
+        ${asOf ? `<div class="hero-sub">as of ${asOf}</div>` : ''}
+      </div>
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-title">Breakdown</div>
+        ${nwRows}
+      </div>`;
+
+    const viewToggle = `
+      <div class="view-toggle">
+        <button class="view-btn${dashView === 'month'  ? ' active' : ''}" onclick="setDashView('month')">Month</button>
+        <button class="view-btn${dashView === 'year'   ? ' active' : ''}" onclick="setDashView('year')">Year</button>
+        <button class="view-btn${dashView === 'wealth' ? ' active' : ''}" onclick="setDashView('wealth')">📈 Wealth</button>
+      </div>`;
+
+    if (dashView === 'month') {
+      const [txIncRaw, txExpRaw] = await Promise.all([
+        dbGet('transactions', `?type=eq.Income&month_year=eq.${mk}&select=amount,category,sub_category`),
+        dbGet('transactions', `?type=eq.Expense&month_year=eq.${mk}&select=amount,category,sub_category,date,notes&order=amount.desc`)
+      ]);
+
+      const MTG_CATS = new Set(['Mortgage Principal','Mortgage Interest']);
+
+      const cashIncome = txIncRaw
+        .filter(r => r.category !== 'Valuacion' && r.sub_category !== 'Intereses')
+        .reduce((s, r) => s + +r.amount, 0);
+      const valIncome = txIncRaw
+        .filter(r => r.category === 'Valuacion' || r.sub_category === 'Intereses')
+        .reduce((s, r) => s + +r.amount, 0);
+
+      const txExpNonMtg     = txExpRaw.filter(r => !MTG_CATS.has(r.category));
+      const txExpMtg        = txExpRaw.filter(r =>  MTG_CATS.has(r.category));
+      const totalExpExclMtg = txExpNonMtg.reduce((s, r) => s + +r.amount, 0);
+      const mortgageTotal   = txExpMtg.reduce((s, r) => s + +r.amount, 0);
+      const numTx           = txExpNonMtg.length;
+
+      const now2 = new Date();
+      const daysInMonth    = new Date(activeYear, dashMonth + 1, 0).getDate();
+      const isCurMon = activeYear === now2.getFullYear() && dashMonth === now2.getMonth();
+      const isPastMon = activeYear < now2.getFullYear() || (activeYear === now2.getFullYear() && dashMonth < now2.getMonth());
+      const daysElapsed = isCurMon ? now2.getDate() : (isPastMon ? daysInMonth : 1);
+      const avgPerDay   = daysElapsed > 0 ? totalExpExclMtg / daysElapsed : 0;
+
+      // For groups with no per-cat budgets (e.g. Discretionary as one pot), fall back to group envelope
+      const totalBudget = CAT_GROUPS.reduce((s, g) => {
+        const catSum = g.cats.reduce((cs, c) => cs + (budgetMap[c] || 0), 0);
+        return s + (catSum > 0 ? catSum : (budgetMap[`_grp_${g.label}`] || 0));
+      }, 0);
+      const vsBudget    = totalBudget > 0 ? totalExpExclMtg / totalBudget : null;
+
+      const catActual = {}, subCatActual = {};
+      txExpNonMtg.forEach(r => {
+        catActual[r.category] = (catActual[r.category] || 0) + +r.amount;
+        if (r.sub_category) {
+          if (!subCatActual[r.category]) subCatActual[r.category] = {};
+          subCatActual[r.category][r.sub_category] = (subCatActual[r.category][r.sub_category] || 0) + +r.amount;
+        }
+      });
+
+      const mtgSub = {};
+      txExpMtg.forEach(r => { mtgSub[r.category] = (mtgSub[r.category] || 0) + +r.amount; });
+
+      const top10 = [...txExpNonMtg].sort((a, b) => +b.amount - +a.amount).slice(0, 10);
+
+      const otrosTx    = txExpRaw.filter(r => r.category === 'Otros').sort((a, b) => +b.amount - +a.amount);
+      const otrosTotal = otrosTx.reduce((s, r) => s + +r.amount, 0);
+
+      const dailyMap = {};
+      txExpNonMtg.forEach(r => {
+        if (!r.date) return;
+        const day = parseInt(r.date.split('-')[2]);
+        dailyMap[day] = (dailyMap[day] || 0) + +r.amount;
+      });
+      const mDays      = Array.from({length: daysInMonth}, (_, i) => i + 1);
+      const dailyData  = mDays.map(d => dailyMap[d] || 0);
+      let cumD = 0;
+      const cumDailyData = dailyData.map(v => { cumD += v; return cumD; });
+
+      const hasData = txExpRaw.length > 0 || txIncRaw.length > 0;
+
+      // Stats bar
+      const totalExpAll = totalExpExclMtg + mortgageTotal;
+      const savRate  = cashIncome > 0 ? (cashIncome - totalExpAll) / cashIncome : null;
+      const savColor = savRate === null ? 'var(--muted)' : savRate >= 0 ? 'var(--green)' : 'var(--red)';
+      const vsBdgtC  = vsBudget === null ? '' : vsBudget > 1 ? 'var(--red)' : vsBudget > 0.8 ? 'var(--yellow)' : 'var(--green)';
+      const statsBar = `
+        <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:14px">
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px">
+            <div class="kpi" style="padding:10px 4px">
+              <div class="kpi-label" style="font-size:0.55rem">Total Spent</div>
+              <div class="kpi-value red" style="font-size:0.82rem">${fmt(totalExpAll,0)}</div>
+            </div>
+            <div class="kpi" style="padding:10px 4px">
+              <div class="kpi-label" style="font-size:0.55rem">Cash Income</div>
+              <div class="kpi-value green" style="font-size:0.82rem">${fmt(cashIncome,0)}</div>
+            </div>
+            <div class="kpi" style="padding:10px 4px">
+              <div class="kpi-label" style="font-size:0.55rem">vs Budget</div>
+              <div class="kpi-value" style="font-size:0.82rem;color:${vsBdgtC}">${vsBudget !== null ? pct(vsBudget) : '—'}</div>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px">
+            <div class="kpi" style="padding:8px 4px">
+              <div class="kpi-label" style="font-size:0.5rem">ex Mortgage</div>
+              <div class="kpi-value" style="font-size:0.75rem;color:var(--red)">${fmt(totalExpExclMtg,0)}</div>
+            </div>
+            <div class="kpi" style="padding:8px 4px">
+              <div class="kpi-label" style="font-size:0.5rem">Val & Interest</div>
+              <div class="kpi-value" style="font-size:0.75rem;color:#06b6d4">${valIncome ? fmt(valIncome,0) : '—'}</div>
+            </div>
+            <div class="kpi" style="padding:8px 4px">
+              <div class="kpi-label" style="font-size:0.5rem">Savings Rate</div>
+              <div class="kpi-value" style="font-size:0.75rem;color:${savColor}">${savRate !== null ? pct(savRate) : '—'}</div>
+            </div>
+          </div>
+        </div>`;
+
+      // Top 10
+      const TH2   = 'padding:5px 8px;font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);border-bottom:2px solid var(--border)';
+      const TD2   = 'padding:6px 8px;border-bottom:1px solid var(--border)';
+      const STKY  = 'position:sticky;left:0;z-index:1';
+      const top10Rows = top10.map((r, i) => {
+        const d    = r.date ? r.date.split('-').slice(1).join('/') : '—';
+        const desc = r.notes || r.sub_category || '';
+        return `<tr>
+          <td style="${TD2};font-size:0.72rem;color:var(--muted);font-weight:600;width:24px">${i+1}</td>
+          <td style="${TD2};font-size:0.7rem;color:var(--muted);white-space:nowrap">${d}</td>
+          <td style="${TD2};font-size:0.78rem;font-weight:500">${r.category}</td>
+          <td style="${TD2};font-size:0.72rem;color:var(--muted);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${desc || '—'}</td>
+          <td style="${TD2};text-align:right;font-size:0.82rem;font-weight:700;font-variant-numeric:tabular-nums">${fmt(+r.amount,0)}</td>
+        </tr>`;
+      }).join('');
+      const top10Card = top10.length ? `
+        <div class="card" style="padding:16px 0">
+          <div class="card-title" style="padding:0 16px 10px">Top 10 Biggest Expenses</div>
+          <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
+            <thead><tr>
+              <th style="${TH2};width:24px">#</th>
+              <th style="${TH2}">Date</th>
+              <th style="${TH2}">Category</th>
+              <th style="${TH2}">Description</th>
+              <th style="${TH2};text-align:right">Amount</th>
+            </tr></thead>
+            <tbody>${top10Rows}</tbody>
+          </table></div>
+        </div>` : '';
+
+      // Category summary
+      const catSummaryGroups = CAT_GROUPS.map(group => {
+        let groupTotal = 0;
+        const catRows = group.cats.map(cat => {
+          const actual = catActual[cat] || 0;
+          if (!actual && !budgetMap[cat]) return '';
+          groupTotal += actual;
+          const budget  = budgetMap[cat] || 0;
+          const vsCat   = budget > 0 ? actual / budget : null;
+          const pctTot  = totalExpExclMtg > 0 ? actual / totalExpExclMtg : 0;
+          const vsColor = vsCat === null ? '' : vsCat > 1 ? 'var(--red)' : vsCat > 0.8 ? 'var(--yellow)' : 'var(--green)';
+          const subRows = subCatActual[cat]
+            ? Object.entries(subCatActual[cat]).sort((a,b) => b[1]-a[1]).map(([sub,amt]) =>
+                `<tr>
+                  <td style="${TD2};padding-left:20px;font-size:0.72rem;color:var(--muted);${STKY};background:var(--card)">↳ ${sub}</td>
+                  <td style="${TD2};text-align:right;font-size:0.72rem;color:var(--muted);font-variant-numeric:tabular-nums">${fmt(amt,0)}</td>
+                  <td style="${TD2}"></td><td style="${TD2}"></td><td style="${TD2}"></td>
+                </tr>`).join('')
+            : '';
+          return `<tr>
+            <td style="${TD2};font-size:0.8rem;font-weight:500;${STKY};background:var(--card)">${cat}</td>
+            <td style="${TD2};text-align:right;font-weight:700;font-size:0.82rem;font-variant-numeric:tabular-nums">${fmt(actual,0)}</td>
+            <td style="${TD2};text-align:right;font-size:0.78rem;color:var(--muted);font-variant-numeric:tabular-nums">${budget ? fmt(budget,0) : '—'}</td>
+            <td style="${TD2};text-align:right;font-weight:700;font-size:0.78rem;color:${vsColor};font-variant-numeric:tabular-nums">${vsCat !== null ? pct(vsCat) : '—'}</td>
+            <td style="${TD2};text-align:right;font-size:0.72rem;color:var(--muted)">${pct(pctTot)}</td>
+          </tr>${subRows}`;
+        }).filter(Boolean).join('');
+        if (!catRows) return '';
+        const totBdgt  = group.cats.reduce((s,c) => s + (budgetMap[c]||0), 0) || (budgetMap[`_grp_${group.label}`] || 0);
+        const totVsB   = totBdgt > 0 ? groupTotal / totBdgt : null;
+        const totColor = totVsB === null ? '' : totVsB > 1 ? 'var(--red)' : totVsB > 0.8 ? 'var(--yellow)' : 'var(--green)';
+        return `<tr style="background:var(--bg)">
+            <td style="padding:6px 8px;font-size:0.63rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);border-bottom:1px solid var(--border);${STKY};background:var(--bg)">${group.label}</td>
+            <td style="padding:6px 8px;text-align:right;font-size:0.78rem;font-weight:700;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${groupTotal ? fmt(groupTotal,0) : '—'}</td>
+            <td style="padding:6px 8px;text-align:right;font-size:0.78rem;color:var(--muted);border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${totBdgt ? fmt(totBdgt,0) : '—'}</td>
+            <td style="padding:6px 8px;text-align:right;font-size:0.78rem;font-weight:700;color:${totColor};border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${totVsB !== null ? pct(totVsB) : '—'}</td>
+            <td style="padding:6px 8px;border-bottom:1px solid var(--border)"></td>
+          </tr>
+          ${catRows}
+          <tr><td colspan="5" style="height:8px;background:transparent;border-bottom:2px solid var(--border)"></td></tr>`;
+      }).join('');
+
+      const mtgRows = Object.entries(mtgSub).map(([cat,amt]) =>
+        `<tr>
+          <td style="${TD2};font-size:0.8rem;font-weight:500;${STKY};background:var(--card)">${cat}</td>
+          <td style="${TD2};text-align:right;font-weight:700;font-size:0.82rem;font-variant-numeric:tabular-nums">${fmt(amt,0)}</td>
+          <td style="${TD2}"></td><td style="${TD2}"></td><td style="${TD2}"></td>
+        </tr>`).join('');
+
+      const vsBdgtTotC = vsBudget === null ? '' : vsBudget > 1 ? 'var(--red)' : vsBudget > 0.8 ? 'var(--yellow)' : 'var(--green)';
+
+      const catSummaryCard = `
+        <div class="card" style="padding:16px 0">
+          <div class="card-title" style="padding:0 16px 10px">Category Summary · ${mk}</div>
+          <div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
+            <table style="width:100%;border-collapse:collapse">
+              <thead><tr>
+                <th style="${TH2};text-align:left;min-width:130px;${STKY};background:var(--card)">Category</th>
+                <th style="${TH2};text-align:right;min-width:72px">Actual</th>
+                <th style="${TH2};text-align:right;min-width:72px">Budget</th>
+                <th style="${TH2};text-align:right;min-width:60px">vs Bdgt</th>
+                <th style="${TH2};text-align:right;min-width:48px">% Tot</th>
+              </tr></thead>
+              <tbody>
+                ${catSummaryGroups}
+                <tr>
+                  <td style="${TD2};font-size:0.8rem;font-weight:700;${STKY};background:var(--card)">Total (excl. mtg)</td>
+                  <td style="${TD2};text-align:right;font-weight:700;font-size:0.82rem;font-variant-numeric:tabular-nums">${fmt(totalExpExclMtg,0)}</td>
+                  <td style="${TD2};text-align:right;font-size:0.78rem;color:var(--muted);font-variant-numeric:tabular-nums">${totalBudget ? fmt(totalBudget,0) : '—'}</td>
+                  <td style="${TD2};text-align:right;font-weight:700;font-size:0.78rem;color:${vsBdgtTotC};font-variant-numeric:tabular-nums">${vsBudget !== null ? pct(vsBudget) : '—'}</td>
+                  <td style="${TD2}"></td>
+                </tr>
+                ${mortgageTotal > 0 ? `
+                <tr style="background:var(--bg)">
+                  <td style="padding:6px 8px;font-size:0.63rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);border-bottom:1px solid var(--border);${STKY};background:var(--bg)">Mortgage</td>
+                  <td style="padding:6px 8px;text-align:right;font-size:0.78rem;font-weight:700;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${fmt(mortgageTotal,0)}</td>
+                  <td style="padding:6px 8px;border-bottom:1px solid var(--border)" colspan="3"></td>
+                </tr>
+                ${mtgRows}` : ''}
+                <tr style="border-top:2px solid var(--border)">
+                  <td style="padding:8px 8px;font-size:0.8rem;font-weight:700;color:var(--green);${STKY};background:var(--card)">Cash Income</td>
+                  <td style="padding:8px 8px;text-align:right;font-weight:700;font-size:0.82rem;color:var(--green);font-variant-numeric:tabular-nums">${fmt(cashIncome,0)}</td>
+                  <td colspan="3" style="padding:8px 8px"></td>
+                </tr>
+                <tr>
+                  <td style="${TD2};font-size:0.8rem;font-weight:700;${STKY};background:var(--card)">Savings Rate</td>
+                  <td style="${TD2};text-align:right;font-weight:700;font-size:0.82rem;color:${savColor};font-variant-numeric:tabular-nums">${savRate !== null ? pct(savRate) : '—'}</td>
+                  <td colspan="3" style="${TD2}"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      // Otros deep dive
+      const otrosCard = otrosTx.length ? `
+        <div class="card" style="padding:16px 0">
+          <div class="card-title" style="padding:0 16px 8px">"Otros" Deep Dive <span style="font-weight:400;font-size:0.68rem;color:var(--muted)">Total: ${fmt(otrosTotal,0)}</span></div>
+          <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
+            <thead><tr>
+              <th style="${TH2}">Date</th>
+              <th style="${TH2}">Description</th>
+              <th style="${TH2};text-align:right">Amount</th>
+              <th style="${TH2};text-align:right">% Otros</th>
+            </tr></thead>
+            <tbody>${otrosTx.map(r => {
+              const d    = r.date ? r.date.split('-').slice(1).join('/') : '—';
+              const desc = r.sub_category || r.notes || '—';
+              const pp   = otrosTotal > 0 ? (r.amount / otrosTotal * 100).toFixed(1) : '0';
+              return `<tr>
+                <td style="${TD2};font-size:0.72rem;color:var(--muted);white-space:nowrap">${d}</td>
+                <td style="${TD2};font-size:0.8rem">${desc}</td>
+                <td style="${TD2};text-align:right;font-weight:600;font-size:0.82rem;font-variant-numeric:tabular-nums">${fmt(+r.amount,0)}</td>
+                <td style="${TD2};text-align:right;font-size:0.72rem;color:var(--muted)">${pp}%</td>
+              </tr>`;
+            }).join('')}</tbody>
+          </table></div>
+        </div>` : '';
+
+      // Daily chart card
+      const dailyCard = hasData ? `
+        <div class="card">
+          <div class="card-title">Daily Spending · ${mk}</div>
+          <div style="position:relative;height:200px"><canvas id="dailyCanvas"></canvas></div>
+        </div>` : '';
+
+      el.innerHTML = heroCard + viewToggle + `
+        <div class="month-nav">
+          <button onclick="prevMonth()" ${dashMonth === 0  ? 'disabled' : ''}>←</button>
+          <span>${MONTHS_FULL[dashMonth]} ${activeYear}</span>
+          <button onclick="nextMonth()" ${dashMonth === 11 ? 'disabled' : ''}>→</button>
+        </div>
+        ${!hasData
+          ? `<div class="card" style="text-align:center;color:var(--muted);padding:28px">
+               <div style="font-size:1.8rem;margin-bottom:8px">📭</div>
+               <div style="font-weight:600;color:var(--text)">No data for ${mk}</div>
+               <div style="font-size:0.83rem;margin-top:4px">Import a CSV in Settings</div>
+             </div>`
+          : statsBar + top10Card + catSummaryCard + otrosCard + dailyCard}`;
+
+      if (hasData) renderDailyChart(mDays, dailyData, cumDailyData, daysElapsed, totalBudget, daysInMonth);
+      applyNWBlur();
+
+    } else if (dashView === 'wealth') {
+      await loadWealthView(el, heroCard, viewToggle, acctMap, accounts);
+    } else {
+      const [txInc, txExp, budgetHistory] = await Promise.all([
+        dbGet('transactions', `?type=eq.Income&month_year=like.*-${yr}&select=amount,month_year,category,sub_category`),
+        dbGet('transactions', `?type=eq.Expense&month_year=like.*-${yr}&select=amount,month_year,category`),
+        dbGet('budget_history', `?year=eq.${activeYear}&order=effective_from.asc`).catch(() => [])
+      ]);
+
+      const totalInc = txInc.reduce((s, r) => s + +r.amount, 0);
+      const totalExp = txExp.reduce((s, r) => s + +r.amount, 0);
+      const netSav   = totalInc - totalExp;
+      const savRate  = totalInc > 0 ? netSav / totalInc : null;
+      const isEmpty  = totalInc === 0 && totalExp === 0;
+
+      // Monthly buckets
+      const mInc = {}, mExp = {};
+      MONTHS_ES.forEach(m => { mInc[`${m}-${yr}`] = 0; mExp[`${m}-${yr}`] = 0; });
+      txInc.forEach(r => { if (r.month_year in mInc) mInc[r.month_year] += +r.amount; });
+      txExp.forEach(r => { if (r.month_year in mExp) mExp[r.month_year] += +r.amount; });
+
+      // Cash income only — exclude Valuacion (paper gains) and Intereses (investment returns)
+      const mIncCash = {};
+      MONTHS_ES.forEach(m => { mIncCash[`${m}-${yr}`] = 0; });
+      txInc.forEach(r => {
+        if (r.category === 'Valuacion') return;
+        if (r.sub_category === 'Intereses') return;
+        if (r.month_year in mIncCash) mIncCash[r.month_year] += +r.amount;
+      });
+
+      // Months with data, chronological
+      const activeMonths = MONTHS_ES.map(m => `${m}-${yr}`).filter(mk => mInc[mk] > 0 || mExp[mk] > 0);
+
+      // NW reconstruction — walk backwards from today's balance
+      const nwByMonth = {};
+      let rwNW = netWorth;
+      for (const mk of [...activeMonths].reverse()) {
+        nwByMonth[mk] = rwNW;
+        rwNW -= (mInc[mk] - mExp[mk]);
+      }
+
+      // Cumulative income & expenses
+      let cumI = 0, cumE = 0;
+      const cumIncData = [], cumExpData = [];
+      activeMonths.forEach(mk => {
+        cumI += mInc[mk]; cumE += mExp[mk];
+        cumIncData.push(cumI); cumExpData.push(cumE);
+      });
+
+      // Category × month matrix (excl. mortgage)
+      const excluded = new Set(['Valuacion','Intereses','Mortgage Principal','Mortgage Interest']);
+      const catMonthMap = {};
+      txExp.forEach(r => {
+        if (!r.category || excluded.has(r.category)) return;
+        if (!catMonthMap[r.category]) catMonthMap[r.category] = {};
+        catMonthMap[r.category][r.month_year] = (catMonthMap[r.category][r.month_year] || 0) + +r.amount;
+      });
+
+      // Non-mortgage total per month (% denominator)
+      const nmTotal = {};
+      activeMonths.forEach(mk => {
+        nmTotal[mk] = Object.values(catMonthMap).reduce((s, bm) => s + (bm[mk] || 0), 0);
+      });
+
+      // Per-category average for colour coding
+      const catAvg = {};
+      Object.entries(catMonthMap).forEach(([cat, bm]) => {
+        const vals = Object.values(bm).filter(v => v > 0);
+        catAvg[cat] = vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0;
+      });
+
+      // Table helpers
+      const TH = 'text-align:right;padding:5px 8px;font-size:0.7rem;font-weight:700;color:var(--muted);border-bottom:2px solid var(--border);min-width:72px';
+      const TD = 'text-align:right;padding:5px 8px;border-bottom:1px solid var(--border)';
+      const STICKY = 'position:sticky;left:0;z-index:1';
+
+      const colHeaders = activeMonths.map(mk =>
+        `<th style="${TH}">${mk.split('-')[0]}</th>`).join('');
+
+      const tableGroups = CAT_GROUPS.map(group => {
+        const groupTotal = {};
+        activeMonths.forEach(mk => { groupTotal[mk] = 0; });
+
+        const catRows = group.cats.map(cat => {
+          if (!catMonthMap[cat]) return '';
+          const avg = catAvg[cat] || 0;
+          const cells = activeMonths.map(mk => {
+            const amt = catMonthMap[cat][mk] || 0;
+            groupTotal[mk] += amt;
+            if (!amt) return `<td style="${TD};color:var(--muted)">—</td>`;
+            const pp   = nmTotal[mk] > 0 ? Math.round(amt / nmTotal[mk] * 100) : 0;
+            const bg   = avg > 0 && amt > avg * 1.5 ? 'rgba(220,38,38,0.1)'
+                       : avg > 0 && amt > avg * 1.2 ? 'rgba(217,119,6,0.1)' : '';
+            return `<td style="${TD};background:${bg}">
+              <div style="font-weight:600;font-size:0.78rem;font-variant-numeric:tabular-nums">${fmt(amt,0)}</div>
+              <div style="font-size:0.65rem;color:var(--muted)">${pp}%</div>
+            </td>`;
+          }).join('');
+          return `<tr>
+            <td style="padding:5px 8px;border-bottom:1px solid var(--border);font-size:0.78rem;white-space:nowrap;${STICKY};background:var(--card)">${cat}</td>
+            ${cells}
+          </tr>`;
+        }).filter(Boolean).join('');
+
+        if (!catRows) return '';
+
+        const headerCells = activeMonths.map(mk => {
+          const t = groupTotal[mk];
+          return `<td style="text-align:right;padding:7px 8px;font-size:0.75rem;font-weight:700;color:var(--muted);border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${t ? fmt(t,0) : '—'}</td>`;
+        }).join('');
+
+        const n = activeMonths.length + 1;
+        return `<tr style="background:var(--bg)">
+            <td style="padding:7px 8px;font-size:0.65rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);border-bottom:1px solid var(--border);${STICKY};background:var(--bg)">${group.label}</td>
+            ${headerCells}
+          </tr>
+          ${catRows}
+          <tr><td colspan="${n}" style="height:10px;background:transparent;border-bottom:2px solid var(--border)"></td></tr>`;
+      }).join('');
+
+      const footerRow = (label, cells, color = '') => `<tr>
+        <td style="padding:6px 8px;font-size:0.8rem;font-weight:700;border-bottom:1px solid var(--border);${STICKY};background:var(--card);${color ? `color:${color}` : ''}">${label}</td>
+        ${cells}
+      </tr>`;
+
+      const totalExpCells = activeMonths.map(mk =>
+        `<td style="${TD};font-weight:700;font-size:0.8rem;font-variant-numeric:tabular-nums">${nmTotal[mk] ? fmt(nmTotal[mk],0) : '—'}</td>`).join('');
+      const incCells = activeMonths.map(mk =>
+        `<td style="${TD};font-weight:700;font-size:0.8rem;color:var(--green);font-variant-numeric:tabular-nums">${mIncCash[mk] ? fmt(mIncCash[mk],0) : '—'}</td>`).join('');
+      const netCells = activeMonths.map(mk => {
+        const n = mInc[mk] - mExp[mk];
+        return `<td style="${TD};font-weight:700;font-size:0.8rem;color:${n>=0?'var(--green)':'var(--red)'};font-variant-numeric:tabular-nums">${fmt(n,0)}</td>`;
+      }).join('');
+      const savRateCells = activeMonths.map(mk => {
+        const r = mIncCash[mk] > 0 ? (mIncCash[mk] - mExp[mk]) / mIncCash[mk] : null;
+        const color = r === null ? 'var(--muted)' : r >= 0 ? 'var(--green)' : 'var(--red)';
+        return `<td style="${TD};font-weight:700;font-size:0.8rem;color:${color};font-variant-numeric:tabular-nums">${r !== null ? pct(r) : '—'}</td>`;
+      }).join('');
+      const nwCells = activeMonths.map(mk =>
+        `<td style="${TD};font-weight:700;font-size:0.8rem;color:var(--accent-2);font-variant-numeric:tabular-nums">${fmt(nwByMonth[mk],0)}</td>`).join('');
+
+      el.innerHTML = heroCard + viewToggle + `
+        <div class="kpi-row">
+          <div class="kpi"><div class="kpi-label">Income YTD</div><div class="kpi-value green">${fmt(totalInc)}</div></div>
+          <div class="kpi"><div class="kpi-label">Expenses YTD</div><div class="kpi-value red">${fmt(totalExp)}</div></div>
+          <div class="kpi"><div class="kpi-label">Savings Rate</div><div class="kpi-value ${savRate===null?'':savRate>=0?'green':'red'}">${pct(savRate)}</div></div>
+        </div>
+
+        ${!isEmpty ? `
+        <div class="card">
+          <div class="card-title">Income vs Expenses · ${activeYear}</div>
+          <div style="position:relative;height:200px"><canvas id="monthCanvas"></canvas></div>
+        </div>
+
+        ${(() => {
+          // Compute effective total budget at end of a given month
+          const mkNum = mk2 => {
+            const [mo, y2] = mk2.split('-');
+            return (2000 + parseInt(y2)) * 12 + MONTHS_ES.indexOf(mo);
+          };
+          const nowMk    = monthKey(new Date().getMonth(), new Date().getFullYear());
+          const nowNum   = mkNum(nowMk);
+          const currentTotalBudget = CAT_GROUPS.reduce((s, g) => {
+            const catSum = g.cats.reduce((cs, c) => cs + (budgetMap[c] || 0), 0);
+            return s + (catSum > 0 ? catSum : (budgetMap['_grp_' + g.label] || 0));
+          }, 0);
+
+          const effectiveBudget = endDate => {
+            const rel = budgetHistory.filter(r => r.effective_from <= endDate);
+            if (!rel.length) return currentTotalBudget;
+            const catLatest = {};
+            rel.forEach(r => {
+              if (!catLatest[r.category] || r.effective_from > catLatest[r.category].effective_from)
+                catLatest[r.category] = r;
+            });
+            const hMap = {};
+            Object.values(catLatest).forEach(r => { hMap[r.category] = +r.monthly_budget; });
+            return CAT_GROUPS.reduce((s, g) => {
+              const catSum = g.cats.reduce((cs, c) => cs + (hMap[c] || 0), 0);
+              return s + (catSum > 0 ? catSum : (hMap['_grp_' + g.label] || 0));
+            }, 0);
+          };
+
+          const dots = MONTHS_ES.map(mo => {
+            const mk2  = mo + '-' + yr;
+            const mn   = mkNum(mk2);
+            const mi   = MONTHS_ES.indexOf(mo);
+            const fy   = activeYear;
+            const lastD = new Date(fy, mi + 1, 0).getDate();
+            const endD  = fy + '-' + String(mi+1).padStart(2,'0') + '-' + String(lastD).padStart(2,'0');
+            const spent = nmTotal[mk2] || 0;
+            const isFut = mn > nowNum;
+            const isCur = mn === nowNum;
+            const noData = !activeMonths.includes(mk2);
+            let bg, border;
+            if (isFut || noData) {
+              bg = 'var(--border)'; border = 'var(--border)';
+            } else if (isCur) {
+              bg = 'rgba(249,115,22,0.18)'; border = '#f97316';
+            } else {
+              const eff = effectiveBudget(endD);
+              const ok  = eff === 0 || spent <= eff;
+              bg = ok ? 'var(--green)' : 'var(--red)';
+              border = bg;
+            }
+            return '<div style="text-align:center;flex:1;min-width:0">' +
+              '<div style="width:26px;height:26px;border-radius:50%;background:' + bg + ';border:2px solid ' + border + ';margin:0 auto"></div>' +
+              '<div style="font-size:0.57rem;color:var(--muted);margin-top:3px;font-weight:600">' + mo + '</div>' +
+              '</div>';
+          }).join('');
+
+          return '<div class="card" style="margin-bottom:12px"><div class="card-title">Budget Adherence · ' + activeYear + '</div>' +
+            '<div style="display:flex;gap:4px;padding:2px 0">' + dots + '</div></div>';
+        })()}
+
+        <div class="card">
+          <div class="card-title">Net Worth · ${activeYear}</div>
+          <div style="position:relative;height:180px"><canvas id="nwCanvas"></canvas></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Cumulative · ${activeYear}</div>
+          <div style="position:relative;height:180px"><canvas id="cumCanvas"></canvas></div>
+        </div>
+
+        <div class="card" style="padding:16px 0">
+          <div class="card-title" style="padding:0 16px 10px">Category Breakdown · ${activeYear}
+            <span style="font-weight:400;font-size:0.68rem;color:var(--muted);margin-left:6px">% = share of non-mortgage spend</span>
+          </div>
+          <div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
+            <table style="width:100%;border-collapse:collapse">
+              <thead><tr>
+                <th style="text-align:left;padding:5px 8px;font-size:0.7rem;font-weight:700;color:var(--muted);border-bottom:2px solid var(--border);min-width:130px;${STICKY};background:var(--card)">Category</th>
+                ${colHeaders}
+              </tr></thead>
+              <tbody>
+                ${tableGroups}
+                ${footerRow('Total (excl. mtg)', totalExpCells)}
+                ${footerRow('Cash Income', incCells, 'var(--green)')}
+                ${footerRow('Net', netCells)}
+                ${footerRow('Savings Rate', savRateCells)}
+                ${footerRow('Net Worth', nwCells, 'var(--accent-2)')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        ` : `
+        <div class="card" style="text-align:center;color:var(--muted);padding:28px">
+          <div style="font-size:1.8rem;margin-bottom:8px">📭</div>
+          <div style="font-weight:600;color:var(--text)">No transactions for ${activeYear}</div>
+          <div style="font-size:0.83rem;margin-top:4px">Go to Settings to import your CSV</div>
+        </div>`}`;
+
+      if (!isEmpty) {
+        renderMonthChart(mInc, mExp);
+        renderNWChart(activeMonths, nwByMonth);
+        renderCumChart(activeMonths, cumIncData, cumExpData);
+      }
+      applyNWBlur();
+    }
+
+  } catch(e) {
+    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${e.message}</p></div>`;
+  }
+}
+
+// ── Hide/blur net worth ────────────────────────────────────────────────────
+let nwBlurred = localStorage.getItem('nw_blurred') === '1';
+function toggleNWBlur() {
+  nwBlurred = !nwBlurred;
+  localStorage.setItem('nw_blurred', nwBlurred ? '1' : '0');
+  applyNWBlur();
+}
+function applyNWBlur() {
+  const heroEl = document.getElementById('nwHeroVal');
+  const btn    = document.getElementById('nwBlurBtn');
+  const f      = nwBlurred ? 'blur(8px)' : '';
+  const sel    = nwBlurred ? 'none' : '';
+  if (heroEl) { heroEl.style.filter = f; heroEl.style.userSelect = sel; }
+  document.querySelectorAll('.nw-blur-val').forEach(el => { el.style.filter = f; el.style.userSelect = sel; });
+  if (btn) btn.style.opacity = nwBlurred ? '1' : '0.6';
+}
+
+// ── Wealth view ────────────────────────────────────────────────────────────
+let wealthChart1 = null, wealthChart2 = null;
+
+async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
+  // Investment settings
+  const settings = await dbGet('app_settings', '?key=in.(invest_cost_basis,invest_return_pct)').catch(() => []);
+  const sMap = {};
+  settings.forEach(s => { sMap[s.key] = s.value; });
+
+  // Account info (balance + last_updated)
+  const acctInfoMap = {};
+  (accounts || []).forEach(a => { acctInfoMap[a.name] = a; });
+
+  const INV = ACCT_ROLES.investment, SAV = ACCT_ROLES.savings;
+  const finaxVal    = acctMap[INV.account] || 0;
+  const t212Val     = acctMap[SAV.account]  || 0;
+  const finaxCost   = parseFloat(sMap['invest_cost_basis'] || '0');
+  const finaxRetPct = parseFloat(sMap['invest_return_pct'] || '0');
+  const finaxGain   = finaxVal - finaxCost;
+  const t212Daily   = t212Val > 0 ? (t212Val * (SAV.rate || 0) / 365) : 0;
+  const finaxAsOf   = acctInfoMap[INV.account]?.last_updated || null;
+  const t212AsOf    = acctInfoMap[SAV.account]?.last_updated  || null;
+
+  // Section 1 — cards
+  const cardsHTML = `
+    <div class="kpi-row" style="grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px">
+      <div class="card" style="padding:14px">
+        <div style="font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#06b6d4;margin-bottom:6px">Savings · ${SAV.label}</div>
+        <div class="nw-blur-val" style="font-size:1.3rem;font-weight:800;font-variant-numeric:tabular-nums">${fmt(t212Val,0)}</div>
+        <div class="nw-blur-val" style="font-size:0.72rem;color:var(--muted);margin-top:4px">~${fmt(t212Daily,2)}/day · ${((SAV.rate||0)*100).toFixed(1)}% p.a.</div>
+        ${t212AsOf ? `<div style="font-size:0.65rem;color:var(--muted);margin-top:3px">as of ${t212AsOf}</div>` : ''}
+      </div>
+      <div class="card" style="padding:14px">
+        <div style="font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--green);margin-bottom:6px">Investments · ${INV.label}</div>
+        <div class="nw-blur-val" style="font-size:1.3rem;font-weight:800;font-variant-numeric:tabular-nums">${fmt(finaxVal,0)}</div>
+        <div class="nw-blur-val" style="font-size:0.72rem;color:var(--muted);margin-top:2px">Cost ${fmt(finaxCost,0)} · <span style="color:var(--green);font-weight:700">+${fmt(finaxGain,0)} (+${finaxRetPct.toFixed(1)}%)</span></div>
+        ${finaxAsOf ? `<div style="font-size:0.65rem;color:var(--muted);margin-top:3px">as of ${finaxAsOf}</div>` : ''}
+        <button onclick="editInvestmentSettings()" style="margin-top:6px;font-size:0.65rem;color:var(--muted);background:none;border:none;cursor:pointer;padding:0;text-decoration:underline">✏️ update</button>
+      </div>
+    </div>`;
+
+  // Section 2 — Reconstruct investment history from transaction data
+  // Valuacion income = ETF gains; transfers to/from the investment account = deposits/withdrawals
+  const [etfIncome, etfDepositsIn, etfWithdrawalsOut] = await Promise.all([
+    dbGet('transactions', '?type=eq.Income&category=eq.Valuacion&select=amount,month_year'),
+    dbGet('transactions', `?type=eq.Transfer&category=eq.${encodeURIComponent(INV.account)}&select=amount,month_year`),
+    dbGet('transactions', `?type=eq.Transfer&from_account=eq.${encodeURIComponent(INV.account)}&select=amount,month_year`)
+  ]);
+
+  const valByMonth = {}, netDepByMonth = {};
+  etfIncome.forEach(r => { valByMonth[r.month_year] = (valByMonth[r.month_year] || 0) + +r.amount; });
+  etfDepositsIn.forEach(r => { netDepByMonth[r.month_year] = (netDepByMonth[r.month_year] || 0) + +r.amount; });
+  etfWithdrawalsOut.forEach(r => { netDepByMonth[r.month_year] = (netDepByMonth[r.month_year] || 0) - +r.amount; });
+
+  // Build sorted list of all months with any ETF activity
+  const now2 = new Date();
+  const currentMk = `${MONTHS_ES[now2.getMonth()]}-${String(now2.getFullYear()).slice(2)}`;
+  const histMonths = [...new Set([...Object.keys(valByMonth), ...Object.keys(netDepByMonth)])]
+    .filter(mk => mk !== currentMk).sort(mkSort);
+
+  // Walk backwards from current known balance to reconstruct each month-end balance
+  const balByMonth = { [currentMk]: finaxVal };
+  let cumVal = valByMonth[currentMk] || 0;
+  let cumDep = netDepByMonth[currentMk] || 0;
+  for (let i = histMonths.length - 1; i >= 0; i--) {
+    const mk = histMonths[i];
+    balByMonth[mk] = Math.max(0, finaxVal - cumVal - cumDep);
+    cumVal += (valByMonth[mk] || 0);
+    cumDep += (netDepByMonth[mk] || 0);
+  }
+
+  // Generate full month range (forward-fill gaps so every month-end is shown)
+  const allMks = [];
+  if (histMonths.length > 0) {
+    const [sm, sy] = histMonths[0].split('-');
+    let mi = MONTHS_ES.indexOf(sm), yi = 2000 + parseInt(sy);
+    const [em, ey] = currentMk.split('-');
+    const emi = MONTHS_ES.indexOf(em), eyi = 2000 + parseInt(ey);
+    while (yi < eyi || (yi === eyi && mi <= emi)) {
+      allMks.push(`${MONTHS_ES[mi]}-${String(yi).slice(2)}`);
+      mi++; if (mi >= 12) { mi = 0; yi++; }
+    }
+  } else {
+    allMks.push(currentMk);
+  }
+  // Carry last known balance forward for months without a data point
+  const chartMonths = allMks;
+  const chartLabels = chartMonths;
+  const chartValues = [];
+  let lastKnownBal = 0;
+  for (const mk of chartMonths) {
+    if (balByMonth[mk] !== undefined) lastKnownBal = balByMonth[mk];
+    chartValues.push(lastKnownBal);
+  }
+  const hasHistory  = histMonths.length > 0;
+
+  const chartHTML = `
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-title">${ACCT_ROLES.investment.label} Portfolio Value</div>
+      ${!hasHistory ? `<div style="font-size:0.72rem;color:var(--muted);padding:0 2px 8px">Book your first Valuacion income transaction in 1Money to start the chart.</div>` : ''}
+      <div style="position:relative;height:200px"><canvas id="wealthChart1"></canvas></div>
+    </div>`;
+
+  // Section 3 — Monthly passive income (full range with zeros for empty months)
+  const [passiveVal, passiveInt] = await Promise.all([
+    dbGet('transactions', '?type=eq.Income&category=eq.Valuacion&select=amount,month_year'),
+    dbGet('transactions', '?type=eq.Income&sub_category=eq.Intereses&select=amount,month_year')
+  ]);
+  const passiveByMonth = {};
+  [...passiveVal, ...passiveInt].forEach(r => {
+    passiveByMonth[r.month_year] = (passiveByMonth[r.month_year] || 0) + +r.amount;
+  });
+  // Build full month range from earliest data to current month (zeros for missing)
+  const passiveNow = new Date();
+  const passiveEndMk = `${MONTHS_ES[passiveNow.getMonth()]}-${String(passiveNow.getFullYear()).slice(2)}`;
+  const rawPassiveMonths = Object.keys(passiveByMonth).sort(mkSort);
+  const passiveStartMk  = rawPassiveMonths[0] || passiveEndMk;
+  const passiveMonths   = [];
+  {
+    const [sm, sy] = passiveStartMk.split('-');
+    let mi = MONTHS_ES.indexOf(sm), yi = 2000 + parseInt(sy);
+    const [em, ey] = passiveEndMk.split('-');
+    const emi = MONTHS_ES.indexOf(em), eyi = 2000 + parseInt(ey);
+    while (yi < eyi || (yi === eyi && mi <= emi)) {
+      passiveMonths.push(`${MONTHS_ES[mi]}-${String(yi).slice(2)}`);
+      mi++; if (mi >= 12) { mi = 0; yi++; }
+    }
+  }
+  const passiveData = passiveMonths.map(mk => passiveByMonth[mk] || 0);
+
+  const passiveHTML = `
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-title">Monthly Passive Income</div>
+      <div style="position:relative;height:180px"><canvas id="wealthChart2"></canvas></div>
+    </div>`;
+
+  el.innerHTML = heroCard + viewToggle + cardsHTML + chartHTML + passiveHTML;
+  applyNWBlur();
+
+  // Render chart 1 — investment reconstructed value
+  if (wealthChart1) { wealthChart1.destroy(); wealthChart1 = null; }
+  const c1 = document.getElementById('wealthChart1');
+  if (c1) {
+    wealthChart1 = new Chart(c1, {
+      type: 'line',
+      data: {
+        labels: chartLabels,
+        datasets: [
+          { label:'Portfolio Value', data: chartValues, borderColor:'#3b82f6', backgroundColor:'rgba(59,130,246,0.1)', fill:true, tension:0.3, pointRadius: chartValues.length > 24 ? 0 : 3 },
+          { label:'Net Cost Basis',  data: chartValues.map(() => finaxCost), borderColor:'#f59e0b', borderDash:[5,4], backgroundColor:'transparent', fill:false, tension:0, pointRadius:0 }
+        ]
+      },
+      options: { responsive:true, maintainAspectRatio:false,
+        plugins:{ legend:{ position:'bottom', labels:{ font:{size:11}, boxWidth:12 }}},
+        scales:{ y:{ ticks:{ callback: v => '€'+Math.round(v/1000)+'k' }, grid:{ color:'rgba(0,0,0,0.05)' }},
+                 x:{ ticks:{ font:{size:10}, maxTicksLimit:8 }}}}
+    });
+  }
+
+  // Render chart 2 — Monthly passive income
+  if (wealthChart2) { wealthChart2.destroy(); wealthChart2 = null; }
+  const c2 = document.getElementById('wealthChart2');
+  if (c2 && passiveMonths.length > 0) {
+    wealthChart2 = new Chart(c2, {
+      type: 'bar',
+      data: {
+        labels: passiveMonths,
+        datasets: [{ label:'Passive Income', data: passiveData, backgroundColor:'rgba(6,182,212,0.7)', borderColor:'#06b6d4', borderWidth:1, borderRadius:4 }]
+      },
+      options: { responsive:true, maintainAspectRatio:false, plugins:{ legend:{ display:false }},
+        scales:{ y:{ ticks:{ callback: v => '€'+v }, grid:{ color:'rgba(0,0,0,0.05)' }},
+                 x:{ ticks:{ font:{size:10}, maxRotation:45 }}}}
+    });
+  }
+}
+
+function editInvestmentSettings() {
+  const cost = prompt(`${ACCT_ROLES.investment.label} net deposits (cost basis) in €:`, localStorage.getItem('invest_cost_basis') || '');
+  if (cost === null) return;
+  const ret  = prompt(`${ACCT_ROLES.investment.label} simple return %:`, localStorage.getItem('invest_return_pct') || '');
+  if (ret === null) return;
+  localStorage.setItem('invest_cost_basis', cost);
+  localStorage.setItem('invest_return_pct', ret);
+  dbPost('app_settings', [
+    { key:'invest_cost_basis', value: cost },
+    { key:'invest_return_pct', value: ret }
+  ], true).catch(() => {});
+  loadDashboard();
+}
+
+
+function buildCatBars(topCats) {
+  const max   = topCats[0][1];
+  const total = topCats.reduce((s, [, v]) => s + v, 0);
+  return topCats.map(([cat, amt]) => `
+    <div style="margin-bottom:11px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:0.82rem;margin-bottom:4px">
+        <span style="font-weight:500;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${cat}</span>
+        <span style="color:var(--muted);flex-shrink:0">${fmt(amt)} · ${(amt / total * 100).toFixed(0)}%</span>
+      </div>
+      <div style="background:var(--border);border-radius:4px;height:7px">
+        <div style="background:var(--accent-2);border-radius:4px;height:7px;width:${(amt / max * 100).toFixed(1)}%;transition:width 0.4s"></div>
+      </div>
+    </div>`).join('');
+}
+
+function renderMonthChart(mInc, mExp) {
+  const canvas = document.getElementById('monthCanvas');
+  if (!canvas) return;
+  if (monthChart) { monthChart.destroy(); monthChart = null; }
+  const yr = yy(activeYear);
+  monthChart = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels: MONTHS_ES,
+      datasets: [
+        { label: 'Income',   data: MONTHS_ES.map(m => mInc[`${m}-${yr}`] || 0), backgroundColor: 'rgba(5,150,105,0.75)', borderRadius: 4, borderSkipped: false },
+        { label: 'Expenses', data: MONTHS_ES.map(m => mExp[`${m}-${yr}`] || 0), backgroundColor: 'rgba(220,38,38,0.65)', borderRadius: 4, borderSkipped: false }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 }, padding: 14 } },
+        tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${fmt(c.raw)}` } }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+        y: { grid: { color: 'rgba(0,0,0,0.05)' }, ticks: { font: { size: 10 }, callback: v => v >= 1000 ? `€${(v / 1000).toFixed(0)}k` : `€${v}` } }
+      }
+    }
+  });
+}
+
+function renderNWChart(months, nwByMonth) {
+  const canvas = document.getElementById('nwCanvas');
+  if (!canvas) return;
+  if (nwChart) { nwChart.destroy(); nwChart = null; }
+  nwChart = new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels: months.map(mk => mk.split('-')[0]),
+      datasets: [{
+        label: 'Net Worth',
+        data: months.map(mk => nwByMonth[mk]),
+        borderColor: '#8b5cf6',
+        backgroundColor: 'rgba(139,92,246,0.08)',
+        fill: true,
+        tension: 0.35,
+        pointRadius: 4,
+        pointBackgroundColor: '#8b5cf6'
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => ` ${fmt(c.raw, 0)}` } }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+        y: { grid: { color: 'rgba(0,0,0,0.05)' }, ticks: { font: { size: 10 }, callback: v => `€${(v/1000).toFixed(0)}k` } }
+      }
+    }
+  });
+}
+
+function renderCumChart(months, cumIncData, cumExpData) {
+  const canvas = document.getElementById('cumCanvas');
+  if (!canvas) return;
+  if (cumChart) { cumChart.destroy(); cumChart = null; }
+  cumChart = new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels: months.map(mk => mk.split('-')[0]),
+      datasets: [
+        {
+          label: 'Cumulative Income',
+          data: cumIncData,
+          borderColor: 'rgba(5,150,105,0.9)',
+          backgroundColor: 'rgba(5,150,105,0.07)',
+          fill: true, tension: 0.35, pointRadius: 3
+        },
+        {
+          label: 'Cumulative Expenses',
+          data: cumExpData,
+          borderColor: 'rgba(220,38,38,0.8)',
+          backgroundColor: 'rgba(220,38,38,0.07)',
+          fill: true, tension: 0.35, pointRadius: 3
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 }, padding: 14 } },
+        tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${fmt(c.raw, 0)}` } }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+        y: { grid: { color: 'rgba(0,0,0,0.05)' }, ticks: { font: { size: 10 }, callback: v => `€${(v/1000).toFixed(0)}k` } }
+      }
+    }
+  });
+}
+
+function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, daysInMonth) {
+  const canvas = document.getElementById('dailyCanvas');
+  if (!canvas) return;
+  if (dailyChart) { dailyChart.destroy(); dailyChart = null; }
+
+  dailyChart = new Chart(canvas, {
+    data: {
+      labels: days,
+      datasets: [
+        {
+          type: 'bar',
+          label: 'Daily',
+          data: days.map((d, i) => d <= daysElapsed ? dailyData[i] : null),
+          backgroundColor: 'rgba(59,130,246,0.45)',
+          borderRadius: 2,
+          yAxisID: 'yBar',
+          order: 2
+        },
+        {
+          type: 'line',
+          label: 'Cumulative',
+          data: days.map((d, i) => d <= daysElapsed ? cumData[i] : null),
+          borderColor: 'rgba(220,38,38,0.8)',
+          backgroundColor: 'transparent',
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.3,
+          yAxisID: 'yCum',
+          order: 1
+        },
+        ...(totalBudget > 0 ? [{
+          type: 'line',
+          label: 'Budget',
+          data: days.map(() => totalBudget),
+          borderColor: '#f97316',
+          borderDash: [5, 4],
+          borderWidth: 1.5,
+          pointRadius: 0,
+          backgroundColor: 'transparent',
+          yAxisID: 'yCum',
+          order: 0
+        }] : [])
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 }, padding: 12 } },
+        tooltip: {
+          mode: 'index', intersect: false,
+          callbacks: { label: c => c.raw != null ? ` ${c.dataset.label}: ${fmt(c.raw, 0)}` : '' }
+        }
+      },
+      scales: {
+        yBar: {
+          type: 'linear', position: 'left',
+          grid: { display: false },
+          ticks: { font: { size: 10 }, callback: v => v >= 1000 ? `€${(v/1000).toFixed(0)}k` : `€${v}` }
+        },
+        yCum: {
+          type: 'linear', position: 'right',
+          grid: { color: 'rgba(0,0,0,0.04)' },
+          ticks: { font: { size: 10 }, callback: v => `€${(v/1000).toFixed(1)}k` }
+        },
+        x: {
+          grid: { display: false },
+          ticks: { font: { size: 9 }, maxTicksLimit: 10, callback: (_, i) => days[i] }
+        }
+      }
+    }
+  });
+}
+
+// ── Balances ────────────────────────────────────────────────────────────────
+const MANUAL_ACCOUNTS = ['House'];
+
+async function loadBalances() {
+  const el = document.getElementById('balContent');
+  el.innerHTML = '<div class="spinner"></div>';
+  try {
+    const now    = new Date();
+    const curMk  = monthKey(now.getMonth(), now.getFullYear());
+
+    // Last 2 complete months (dynamic)
+    const histMks = [1, 2].map(i => {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      return monthKey(d.getMonth(), d.getFullYear());
+    });
+    const fetchMks = [curMk, ...histMks];
+
+    const [accounts, recentTx] = await Promise.all([
+      dbGet('accounts', '?select=name,balance,last_updated'),
+      dbGet('transactions', `?month_year=in.(${fetchMks.join(',')})&select=type,from_account,category,amount,month_year`).catch(() => [])
+    ]);
+
+    const acctMap  = {};
+    accounts.forEach(a => { acctMap[a.name] = a; });
+    const netWorth = accounts.reduce((s, a) => s + +a.balance, 0);
+    const asOf     = accounts.map(a => a.last_updated).filter(Boolean).sort().pop() || null;
+
+    // Net change per account per month (income/transfers_in = +, expense/transfers_out = -)
+    const netChange = {};
+    fetchMks.forEach(mk => { netChange[mk] = {}; });
+    const acctsSeen = new Set();
+    recentTx.forEach(r => {
+      const mk = r.month_year;
+      if (!netChange[mk]) return;
+      const amt = +r.amount;
+      if (r.type === 'Income' && r.from_account) {
+        netChange[mk][r.from_account] = (netChange[mk][r.from_account] || 0) + amt;
+        acctsSeen.add(r.from_account);
+      } else if (r.type === 'Expense' && r.from_account) {
+        netChange[mk][r.from_account] = (netChange[mk][r.from_account] || 0) - amt;
+        acctsSeen.add(r.from_account);
+      } else if (r.type === 'Transfer') {
+        if (r.from_account) { netChange[mk][r.from_account] = (netChange[mk][r.from_account] || 0) - amt; acctsSeen.add(r.from_account); }
+        if (r.category)     { netChange[mk][r.category]     = (netChange[mk][r.category]     || 0) + amt; acctsSeen.add(r.category); }
+      }
+    });
+
+    // Reconstruct historical balance per account by walking back from current
+    const histBal = {}; // histBal[acctName][mk]
+    accounts.forEach(a => {
+      if (!acctsSeen.has(a.name)) return; // skip accounts with no transactions
+      histBal[a.name] = {};
+      let bal = +a.balance;
+      bal -= (netChange[curMk][a.name] || 0);
+      histBal[a.name][histMks[0]] = bal;
+      bal -= (netChange[histMks[0]][a.name] || 0);
+      histBal[a.name][histMks[1]] = bal;
+    });
+
+    const groupCards = NW_GROUPS.map(group => {
+      const grpAccounts = group.accounts.map(n => acctMap[n]).filter(Boolean);
+      const grpTotal    = grpAccounts.reduce((s, a) => s + +a.balance, 0);
+
+      // Home Equity: simple card, no historical table
+      if (group.label === 'Home Equity') {
+        const rows = grpAccounts.map(a => {
+          const bal = +a.balance; const isNeg = bal < 0;
+          const isManual = MANUAL_ACCOUNTS.includes(a.name);
+          return `<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--border)">
+            <div>
+              <div style="font-size:0.85rem;font-weight:500;color:var(--text)">${a.name}</div>
+              <div style="font-size:0.68rem;color:var(--muted);margin-top:1px">${a.last_updated||'never synced'}${isManual?' · manual':''}</div>
+            </div>
+            <div class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'}">${fmt(bal,2)}</div>
+          </div>`;
+        }).join('');
+        return `
+          <div class="card" style="padding:0;margin-bottom:12px;overflow:hidden">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 16px;background:${group.color}18;border-bottom:1px solid ${group.color}33">
+              <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:${group.color}">${group.label}</span>
+              <span class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums;color:${grpTotal<0?'var(--red)':group.color}">${fmt(grpTotal,2)}</span>
+            </div>
+            ${rows}
+          </div>`;
+      }
+
+      // Cash / Savings / Investments: table layout with historical columns
+      // histMks = [1-mo-ago, 2-mo-ago]; display order: older → newer → Now
+      const colMks = [...histMks].reverse(); // [2-mo-ago, 1-mo-ago]
+
+      const thStyle  = 'text-align:right;font-size:0.72rem;font-weight:600;color:var(--muted);padding:5px 10px;white-space:nowrap';
+      const thStyleL = 'text-align:left;font-size:0.72rem;font-weight:600;color:var(--muted);padding:5px 10px 5px 16px';
+
+      const headerRow = `<tr style="border-bottom:1px solid var(--border)">
+        <th style="${thStyleL}">Account</th>
+        ${colMks.map(mk => `<th style="${thStyle}">${mk}</th>`).join('')}
+        <th style="${thStyle};padding-right:16px">Now</th>
+      </tr>`;
+
+      const dataRows = grpAccounts.map((a, i) => {
+        const bal    = +a.balance;
+        const isNeg  = bal < 0;
+        const hBal   = histBal[a.name];
+        const rowBg  = i % 2 === 1 ? 'background:var(--bg)' : '';
+        const histCells = colMks.map(mk => {
+          const v = hBal?.[mk];
+          return `<td class="nw-blur-val" style="text-align:right;font-size:0.8rem;font-variant-numeric:tabular-nums;color:var(--muted);padding:7px 10px;white-space:nowrap">${v !== undefined ? fmt(v, 0) : '—'}</td>`;
+        }).join('');
+        return `<tr style="${rowBg}">
+          <td style="font-size:0.82rem;font-weight:500;color:var(--text);padding:7px 10px 7px 16px">${a.name}</td>
+          ${histCells}
+          <td class="nw-blur-val" style="text-align:right;font-size:0.84rem;font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'};padding:7px 16px 7px 10px;white-space:nowrap">${fmt(bal, 0)}</td>
+        </tr>`;
+      }).join('');
+
+      const tfStyle  = `border-top:1px solid ${group.color}44;background:${group.color}08`;
+      const histTotals = colMks.map(mk => {
+        const vals = grpAccounts.map(a => histBal[a.name]?.[mk]).filter(v => v !== undefined);
+        const sum  = vals.reduce((s, v) => s + v, 0);
+        return `<td class="nw-blur-val" style="text-align:right;font-size:0.82rem;font-weight:700;font-variant-numeric:tabular-nums;color:${group.color};padding:7px 10px;white-space:nowrap;${tfStyle}">${vals.length ? fmt(sum, 0) : '—'}</td>`;
+      }).join('');
+
+      return `
+        <div class="card" style="padding:0;margin-bottom:12px;overflow:hidden">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 16px;background:${group.color}18;border-bottom:1px solid ${group.color}33">
+            <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:${group.color}">${group.label}</span>
+            <span class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums;color:${grpTotal<0?'var(--red)':group.color}">${fmt(grpTotal, 0)}</span>
+          </div>
+          <div style="overflow-x:auto">
+            <table style="width:100%;border-collapse:collapse">
+              <thead>${headerRow}</thead>
+              <tbody>${dataRows}</tbody>
+              <tfoot>
+                <tr>
+                  <td style="font-size:0.82rem;font-weight:700;color:${group.color};padding:7px 10px 7px 16px;${tfStyle}">Total</td>
+                  ${histTotals}
+                  <td class="nw-blur-val" style="text-align:right;font-size:0.84rem;font-weight:700;font-variant-numeric:tabular-nums;color:${grpTotal<0?'var(--red)':group.color};padding:7px 16px 7px 10px;white-space:nowrap;${tfStyle}">${fmt(grpTotal, 0)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>`;
+    }).join('');
+
+    // accounts not in any group
+    const knownAccounts = new Set(NW_GROUPS.flatMap(g => g.accounts));
+    const otherAccts = accounts.filter(a => !knownAccounts.has(a.name));
+    const otherCards = otherAccts.length ? `
+      <div class="card" style="padding:0;margin-bottom:12px;overflow:hidden">
+        <div style="padding:11px 16px;background:var(--border);border-bottom:1px solid var(--border)">
+          <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">Other</span>
+        </div>
+        ${otherAccts.map(a => `
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--border)">
+            <div style="font-size:0.85rem;font-weight:500">${a.name}</div>
+            <div class="nw-blur-val" style="font-size:0.92rem;font-weight:700;font-variant-numeric:tabular-nums">${fmt(+a.balance,2)}</div>
+          </div>`).join('')}
+      </div>` : '';
+
+    el.innerHTML = `
+      <div class="hero-card">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div class="hero-label">Net Worth</div>
+          <button onclick="toggleNWBlur()" style="background:none;border:none;cursor:pointer;font-size:1.1rem;opacity:0.6;padding:4px;-webkit-tap-highlight-color:transparent" title="Hide/show">👁</button>
+        </div>
+        <div class="hero-value nw-blur-val">${fmt(netWorth, 0)}</div>
+        ${asOf ? `<div class="hero-sub">last synced ${asOf} · manual accounts updated in Settings</div>` : ''}
+      </div>
+      ${groupCards}${otherCards}`;
+    applyNWBlur();
+  } catch(e) {
+    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${e.message}</p></div>`;
+  }
+}
+
+async function editAccountBalance(name, current) {
+  // called from Settings only (manual accounts)
+  const input = window.prompt(`Update balance for ${name}:`, current);
+  if (input === null) return;
+  const num = parseFloat(input.replace(',', '.'));
+  if (isNaN(num)) { toast('Invalid amount'); return; }
+  try {
+    await dbPatch('accounts', `?name=eq.${encodeURIComponent(name)}`,
+      { balance: num, last_updated: new Date().toISOString().split('T')[0] });
+    toast(`✅ ${name} updated`);
+    loadImportLog();   // refresh Settings
+    if (activeTab === 'balances')   loadBalances();
+    if (activeTab === 'dashboard')  loadDashboard();
+  } catch(e) { toast('Error: ' + e.message); }
+}
+
+// ── Transactions ─────────────────────────────────────────────────────────────
+function toggleTxType(t) {
+  const idx = txTypes.indexOf(t);
+  if (idx >= 0) txTypes.splice(idx, 1); else txTypes.push(t);
+  loadTransactions();
+}
+
+async function loadTransactions() {
+  const el = document.getElementById('txContent');
+  if (!el) return;
+  el.innerHTML = '<div class="spinner"></div>';
+  try {
+    const curMk      = monthKey(txMonth, txYear);
+    const multiActive = txMultiMonths.size > 0;
+    const fetchMks    = multiActive ? [...txMultiMonths] : [curMk];
+    const qMk         = multiActive
+      ? `month_year=in.(${fetchMks.join(',')})`
+      : `month_year=eq.${curMk}`;
+
+    const allTxs = await dbGet('transactions',
+      `?${qMk}&order=date.desc,amount.desc&select=date,type,category,sub_category,amount,from_account,notes`);
+
+    // filter options
+    const uniqueAccts = [...new Set(allTxs.map(r => r.from_account))].filter(Boolean).sort();
+    const definedCats = CAT_GROUPS.flatMap(g => g.cats);
+    const txOnlyCats  = [...new Set(
+      allTxs.filter(r => r.type !== 'Transfer').map(r => r.category)
+    )].filter(c => c && !definedCats.includes(c)).sort();
+    const allCats     = [...definedCats, ...txOnlyCats];
+
+    // apply filters
+    let txs = allTxs;
+    if (txTypes.length) txs = txs.filter(r => txTypes.includes(r.type));
+    if (txAcctF)        txs = txs.filter(r => r.from_account === txAcctF);
+    if (txCatF)         txs = txs.filter(r => r.category === txCatF && r.type !== 'Transfer');
+
+    // KPI totals
+    const incomeAll    = allTxs.filter(r => r.type === 'Income');
+    const cashIncomeTx = incomeAll.filter(r => r.category !== 'Valuacion' && r.sub_category !== 'Intereses').reduce((s, r) => s + +r.amount, 0);
+    const valIncomeTx  = incomeAll.filter(r => r.category === 'Valuacion'  || r.sub_category === 'Intereses').reduce((s, r) => s + +r.amount, 0);
+    const expense      = allTxs.filter(r => r.type === 'Expense').reduce((s, r) => s + +r.amount, 0);
+    const net          = cashIncomeTx - expense;
+
+    // ── Month stripe — oldest→newest, anchored at curMk, progressive left expansion ──
+    if (!txAvailableMonths) {
+      const mRows = await dbGet('transactions', '?select=month_year&order=month_year.asc');
+      txAvailableMonths = [...new Set(mRows.map(r => r.month_year))].sort(mkSort);
+    }
+    const curIdx   = txAvailableMonths.indexOf(curMk);
+    const endIdx   = curIdx >= 0 ? curIdx : txAvailableMonths.length - 1;
+    const startIdx = Math.max(0, endIdx - txStripeCount + 1);
+    const stripeMonths = txAvailableMonths.slice(startIdx, endIdx + 1); // oldest→newest
+    const canExpand    = startIdx > 0;
+
+    const CHIP = 'flex-shrink:0;padding:4px 9px;border-radius:14px;font-size:0.7rem;font-weight:600;cursor:pointer;border:1.5px solid;-webkit-tap-highlight-color:transparent;font-family:var(--font)';
+    const stripe = `
+      <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin-bottom:12px">
+        <div style="display:flex;gap:5px;padding:2px 1px">
+          ${canExpand ? `<button onclick="txStripeCount++;loadTransactions()" style="${CHIP};background:transparent;border-color:var(--border);color:var(--muted)" title="Show older">‹</button>` : ''}
+          ${stripeMonths.map(smk => {
+            const sel = txMultiMonths.has(smk);
+            const cur = smk === curMk && !multiActive;
+            const st  = sel ? `${CHIP};background:var(--accent);border-color:var(--accent);color:#fff`
+                       : cur ? `${CHIP};background:transparent;border-color:var(--accent);color:var(--accent)`
+                       :       `${CHIP};background:transparent;border-color:var(--border);color:var(--muted)`;
+            return `<button onclick="toggleTxMonth('${smk}')" style="${st}">${smk}</button>`;
+          }).join('')}
+          ${multiActive ? `<button onclick="txMultiMonths.clear();loadTransactions()" style="${CHIP};background:transparent;border-color:var(--border);color:var(--muted);margin-left:2px">✕</button>` : ''}
+        </div>
+      </div>`;
+
+    // ── Title ──────────────────────────────────────────────────────────────
+    let titleStr;
+    if (multiActive) {
+      const sorted = [...txMultiMonths].sort(mkSort);
+      titleStr = sorted.length <= 3 ? sorted.join(' · ') : `${sorted[0]} → ${sorted[sorted.length-1]}`;
+    } else {
+      titleStr = `${MONTHS_FULL[txMonth]} ${txYear}`;
+    }
+
+    // ── Filter pills ───────────────────────────────────────────────────────
+    const PILL = 'display:inline-flex;align-items:center;padding:5px 12px;border-radius:20px;font-size:0.76rem;font-weight:600;cursor:pointer;border:1.5px solid;-webkit-tap-highlight-color:transparent';
+    const pillStyle = (t, c) => txTypes.includes(t)
+      ? `${PILL};background:${c};border-color:${c};color:#fff`
+      : `${PILL};background:transparent;border-color:var(--border);color:var(--muted)`;
+    const typepills = `
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+        <button onclick="toggleTxType('Income')"   style="${pillStyle('Income',  'var(--green)')}">Income</button>
+        <button onclick="toggleTxType('Expense')"  style="${pillStyle('Expense', 'var(--red)')}">Expenses</button>
+        <button onclick="toggleTxType('Transfer')" style="${pillStyle('Transfer','#8b5cf6')}">Transfers</button>
+        ${txTypes.length || txCatF || txAcctF
+          ? `<button onclick="txTypes=[];txCatF='';txAcctF='';loadTransactions()" style="${PILL};background:transparent;border-color:var(--border);color:var(--muted);margin-left:auto">✕ Clear</button>`
+          : ''}
+      </div>`;
+
+    const SEL = 'flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:0.8rem;font-family:var(--font);background:var(--card);color:var(--text);cursor:pointer;min-width:0';
+    const acctSel = `<select onchange="txAcctF=this.value;loadTransactions()" style="${SEL}">
+      <option value="">All accounts</option>
+      ${uniqueAccts.map(a => `<option value="${a}" ${a===txAcctF?'selected':''}>${a}</option>`).join('')}
+    </select>`;
+    const catSel = `<select onchange="txCatF=this.value;loadTransactions()" style="${SEL}">
+      <option value="">All categories</option>
+      ${allCats.map(c => `<option value="${c}" ${c===txCatF?'selected':''}>${c}</option>`).join('')}
+    </select>`;
+
+    // ── Row rendering: 5-col grid ──────────────────────────────────────────
+    const rows = txs.map(r => {
+      const isInc   = r.type === 'Income';
+      const isTrans = r.type === 'Transfer';
+      const barC = isInc ? 'var(--green)' : isTrans ? '#8b5cf6' : 'var(--red)';
+      const amtC = barC;
+      const sign = isInc ? '+' : isTrans ? '' : '-';
+
+      const [, mo, dy] = r.date.split('-');
+      const dayNum  = parseInt(dy, 10);
+      const monAbbr = MONTHS_ES[parseInt(mo, 10) - 1];
+
+      const catLabel  = isTrans ? `${r.from_account||'?'} → ${r.category||'?'}` : (r.category || '—');
+      const subLabel  = isTrans ? (r.notes || '') : [r.sub_category, r.notes].filter(Boolean).join(' · ');
+      const acctShort = !isTrans ? (ACCT_SHORT[r.from_account] || r.from_account || '—') : '';
+
+      const badgeLbl = isInc ? 'INC' : isTrans ? 'TRF' : 'EXP';
+      const badgeBg  = isInc ? 'rgba(5,150,105,0.13)' : isTrans ? 'rgba(139,92,246,0.13)' : 'rgba(220,38,38,0.13)';
+
+      return `
+        <div style="display:grid;grid-template-columns:4px 40px 1fr 46px auto;align-items:center;padding:8px 12px 8px 0;border-bottom:1px solid var(--border)">
+          <div style="background:${barC};align-self:stretch;border-radius:0 2px 2px 0"></div>
+          <div style="text-align:center;padding:0 6px;line-height:1.2">
+            <div style="font-size:0.92rem;font-weight:700;color:var(--text)">${dayNum}</div>
+            <div style="font-size:0.58rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em">${monAbbr}</div>
+          </div>
+          <div style="min-width:0;padding-right:4px">
+            <div style="font-size:0.79rem;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${catLabel}</div>
+            ${subLabel ? `<div style="font-size:0.65rem;color:var(--muted);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${subLabel}</div>` : ''}
+          </div>
+          <div style="font-size:0.65rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px">${acctShort}</div>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">
+            <span style="font-size:0.57rem;font-weight:700;letter-spacing:0.07em;padding:2px 5px;border-radius:4px;background:${badgeBg};color:${amtC}">${badgeLbl}</span>
+            <span style="font-size:0.87rem;font-weight:700;color:${amtC};font-variant-numeric:tabular-nums;white-space:nowrap">${sign}${fmt(+r.amount,0)}</span>
+          </div>
+        </div>`;
+    }).join('');
+
+    el.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+        <button onclick="prevTxMonth()" style="width:36px;height:36px;border-radius:50%;border:1px solid var(--border);background:var(--card);font-size:1rem;cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent">←</button>
+        <span style="font-weight:700;font-size:0.95rem">${titleStr}</span>
+        <button onclick="nextTxMonth()" style="width:36px;height:36px;border-radius:50%;border:1px solid var(--border);background:var(--card);font-size:1rem;cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent">→</button>
+      </div>
+      ${stripe}
+      <div class="kpi-row" style="margin-bottom:12px;grid-template-columns:repeat(4,1fr)">
+        <div class="kpi"><div class="kpi-label" style="font-size:0.6rem">Cash Income</div><div class="kpi-value green">${fmt(cashIncomeTx,0)}</div></div>
+        <div class="kpi"><div class="kpi-label" style="font-size:0.6rem">Val & Interest</div><div class="kpi-value" style="color:#06b6d4">${valIncomeTx ? fmt(valIncomeTx,0) : '—'}</div></div>
+        <div class="kpi"><div class="kpi-label">Expenses</div><div class="kpi-value red">${fmt(expense,0)}</div></div>
+        <div class="kpi"><div class="kpi-label">Net</div><div class="kpi-value ${net>=0?'green':'red'}">${fmt(net,0)}</div></div>
+      </div>
+      ${typepills}
+      <div style="display:flex;gap:8px;margin-bottom:12px">${acctSel}${catSel}</div>
+      ${txs.length ? (() => {
+        // ── Summary card ──────────────────────────────────────────────────
+        const fExp  = txs.filter(r => r.type === 'Expense').reduce((s,r) => s + +r.amount, 0);
+        const fInc  = txs.filter(r => r.type === 'Income').reduce((s,r) => s + +r.amount, 0);
+        const fTrf  = txs.filter(r => r.type === 'Transfer').reduce((s,r) => s + +r.amount, 0);
+        const fNet  = fInc - fExp;
+        const ctxParts = [];
+        if (multiActive) ctxParts.push(titleStr); else ctxParts.push(curMk);
+        if (txAcctF) ctxParts.push(ACCT_SHORT[txAcctF] || txAcctF);
+        if (txCatF)  ctxParts.push(txCatF);
+        if (txTypes.length === 1) ctxParts.push(txTypes[0]);
+        const R = 'display:flex;justify-content:space-between;align-items:baseline;padding:5px 0';
+        const summaryCard = `
+          <div class="card" style="margin-top:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+              <span style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted)">${txs.length} transactions</span>
+              <span style="font-size:0.68rem;color:var(--muted)">${ctxParts.join(' · ')}</span>
+            </div>
+            ${fExp ? `<div style="${R}"><span style="font-size:0.82rem;color:var(--muted)">Expenses</span><span style="font-size:0.9rem;font-weight:700;color:var(--red);font-variant-numeric:tabular-nums">-${fmt(fExp,2)}</span></div>` : ''}
+            ${fInc ? `<div style="${R}"><span style="font-size:0.82rem;color:var(--muted)">Income</span><span style="font-size:0.9rem;font-weight:700;color:var(--green);font-variant-numeric:tabular-nums">+${fmt(fInc,2)}</span></div>` : ''}
+            ${fTrf ? `<div style="${R}"><span style="font-size:0.82rem;color:var(--muted)">Transfers</span><span style="font-size:0.9rem;font-weight:700;color:#8b5cf6;font-variant-numeric:tabular-nums">${fmt(fTrf,2)}</span></div>` : ''}
+            <div style="${R};border-top:1px solid var(--border);margin-top:4px;padding-top:8px">
+              <span style="font-size:0.88rem;font-weight:700;color:var(--text)">Net</span>
+              <span style="font-size:1rem;font-weight:800;color:${fNet>=0?'var(--green)':'var(--red)'};font-variant-numeric:tabular-nums">${fNet>=0?'+':''}${fmt(fNet,2)}</span>
+            </div>
+          </div>`;
+        return `<div class="card" style="padding:0;overflow:hidden">${rows}</div>${summaryCard}`;
+      })()
+        : `<div class="card" style="text-align:center;color:var(--muted);padding:32px">
+             <div style="font-size:1.8rem;margin-bottom:8px">📭</div>
+             <div style="font-weight:600;color:var(--text)">No transactions match filters</div>
+             <div style="font-size:0.83rem;margin-top:4px">${multiActive ? [...txMultiMonths].join(' · ') : curMk}</div>
+           </div>`}`;
+  } catch(e) {
+    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${e.message}</p></div>`;
+  }
+}
+
+function prevTxMonth() {
+  txMultiMonths.clear(); txStripeCount = 4;
+  if (txMonth > 0) txMonth--; else { txMonth = 11; txYear--; }
+  loadTransactions();
+}
+function nextTxMonth() {
+  txMultiMonths.clear(); txStripeCount = 4;
+  if (txMonth < 11) txMonth++; else { txMonth = 0; txYear++; }
+  loadTransactions();
+}
+function toggleTxMonth(mk) {
+  if (txMultiMonths.has(mk)) txMultiMonths.delete(mk);
+  else txMultiMonths.add(mk);
+  loadTransactions();
+}
+
+// ── Budget ────────────────────────────────────────────────────────────────────
+async function loadBudget() {
+  const el = document.getElementById('budContent');
+  if (!el) return;
+  el.innerHTML = '<div class="spinner"></div>';
+  try {
+    const budgets = await dbGet('budget_targets', `?year=eq.${activeYear}&select=category,monthly_budget`);
+    const bMap = {};
+    budgets.forEach(b => { bMap[b.category] = +b.monthly_budget; });
+
+    let totalCatBudget = 0;
+
+    const groupHTML = CAT_GROUPS.map(group => {
+      const grpKey      = `_grp_${group.label}`;
+      const envelope    = bMap[grpKey] || 0;
+      const catAlloc    = group.cats.reduce((s, c) => s + (bMap[c] || 0), 0);
+      totalCatBudget   += catAlloc || envelope; // envelope-only groups (e.g. Discretionary)
+      const overAlloc   = envelope > 0 && catAlloc > envelope;
+      const underAlloc  = envelope > 0 && catAlloc < envelope;
+      const allocPct    = envelope > 0 ? Math.min(catAlloc / envelope, 1) : 0;
+      const allocColor  = overAlloc ? 'var(--red)' : underAlloc && catAlloc > 0 ? 'var(--yellow)' : 'var(--green)';
+      const unallocated = envelope - catAlloc;
+
+      const envHeader = `
+        <div style="display:flex;align-items:center;gap:10px;padding:12px 16px 8px">
+          <div style="flex:1">
+            <div style="display:flex;align-items:baseline;gap:8px">
+              <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">${group.label} Envelope</span>
+              ${envelope > 0
+                ? `<span style="font-size:0.82rem;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums">${fmt(envelope,0)}/mo</span>`
+                : `<span style="font-size:0.75rem;color:var(--muted);font-style:italic">not set</span>`}
+            </div>
+            ${envelope > 0 ? `
+            <div style="margin-top:6px;background:var(--border);border-radius:4px;height:5px;overflow:hidden">
+              <div style="width:${(allocPct*100).toFixed(1)}%;height:100%;background:${allocColor};border-radius:4px;transition:width 0.3s"></div>
+            </div>
+            <div style="font-size:0.68rem;color:${allocColor};margin-top:3px">
+              ${fmt(catAlloc,0)} allocated${overAlloc ? ` · <b>${fmt(catAlloc-envelope,0)} over</b>` : underAlloc ? ` · ${fmt(unallocated,0)} free` : ' · fully allocated'}
+            </div>` : ''}
+          </div>
+          <button onclick="editGroupBudget('${group.label.replace(/'/g, "\\'")}')"
+            style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:0.72rem;padding:5px 10px;font-family:var(--font);white-space:nowrap">
+            ${envelope > 0 ? 'Edit' : 'Set envelope'}
+          </button>
+        </div>`;
+
+      const catRows = group.cats.map(cat => {
+        const monthly = bMap[cat] || 0;
+        const shareOfEnv = envelope > 0 && monthly > 0 ? (monthly / envelope * 100).toFixed(0) : null;
+        return `<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 16px;border-top:1px solid var(--border)">
+          <div style="flex:1">
+            <div style="font-size:0.82rem;font-weight:500;color:var(--text)">${cat}</div>
+            ${shareOfEnv ? `<div style="font-size:0.67rem;color:var(--muted)">${shareOfEnv}% of envelope</div>` : ''}
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <div style="text-align:right">
+              <div style="font-size:0.88rem;font-weight:700;font-variant-numeric:tabular-nums;color:${monthly ? 'var(--text)' : 'var(--muted)'}">${monthly ? fmt(monthly,0) : '—'}</div>
+              ${monthly ? `<div style="font-size:0.67rem;color:var(--muted)">${fmt(monthly*12,0)}/yr</div>` : ''}
+            </div>
+            <button onclick="editBudget('${cat.replace(/'/g, "\\'")}')"
+              style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:0.72rem;padding:4px 8px;font-family:var(--font)">Edit</button>
+          </div>
+        </div>`;
+      }).join('');
+
+      return `<div class="card" style="padding:0;margin-bottom:12px;overflow:hidden">
+        ${envHeader}
+        ${catRows}
+      </div>`;
+    }).join('');
+
+    el.innerHTML = `
+      <div class="kpi-row" style="margin-bottom:14px">
+        <div class="kpi"><div class="kpi-label">Cat Budget/mo</div><div class="kpi-value">${fmt(totalCatBudget,0)}</div></div>
+        <div class="kpi"><div class="kpi-label">Annual</div><div class="kpi-value">${fmt(totalCatBudget*12,0)}</div></div>
+        <div class="kpi"><div class="kpi-label">Year</div><div class="kpi-value blue">${activeYear}</div></div>
+      </div>
+      <div style="font-size:0.7rem;color:var(--muted);margin-bottom:10px;padding:0 2px">
+        Each group has an <b>envelope</b> (total cap). Category budgets are allocations from that envelope. Actual spending is tracked on the dashboard.
+      </div>
+      ${groupHTML}`;
+  } catch(e) {
+    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${e.message}</p></div>`;
+  }
+}
+
+async function editBudget(category) {
+  try {
+    const existing = await dbGet('budget_targets', `?year=eq.${activeYear}&category=eq.${encodeURIComponent(category)}&select=monthly_budget`);
+    const current  = existing.length ? existing[0].monthly_budget : 0;
+    const input    = window.prompt(`Monthly budget for "${category}" (${activeYear}):`, current);
+    if (input === null) return;
+    const num = parseFloat(input.replace(',', '.'));
+    if (isNaN(num) || num < 0) { toast('Invalid amount'); return; }
+    if (existing.length) {
+      await dbPatch('budget_targets', `?year=eq.${activeYear}&category=eq.${encodeURIComponent(category)}`, { monthly_budget: num });
+    } else {
+      await dbPost('budget_targets', [{ year: activeYear, category, monthly_budget: num }]);
+    }
+    const today = new Date().toISOString().split('T')[0];
+    await dbPost('budget_history', [{ year: activeYear, category, monthly_budget: num, effective_from: today }]).catch(() => {});
+    toast('Budget updated ✓');
+    loadBudget();
+  } catch(e) { toast('Error: ' + e.message); }
+}
+
+async function editGroupBudget(groupLabel) {
+  try {
+    const grpKey   = `_grp_${groupLabel}`;
+    const existing = await dbGet('budget_targets', `?year=eq.${activeYear}&category=eq.${encodeURIComponent(grpKey)}&select=monthly_budget`);
+    const current  = existing.length ? existing[0].monthly_budget : 0;
+    const input    = window.prompt(`Monthly envelope for "${groupLabel}" group (${activeYear}):`, current);
+    if (input === null) return;
+    const num = parseFloat(input.replace(',', '.'));
+    if (isNaN(num) || num < 0) { toast('Invalid amount'); return; }
+    if (existing.length) {
+      await dbPatch('budget_targets', `?year=eq.${activeYear}&category=eq.${encodeURIComponent(grpKey)}`, { monthly_budget: num });
+    } else {
+      await dbPost('budget_targets', [{ year: activeYear, category: grpKey, monthly_budget: num }]);
+    }
+    const today2 = new Date().toISOString().split('T')[0];
+    await dbPost('budget_history', [{ year: activeYear, category: grpKey, monthly_budget: num, effective_from: today2 }]).catch(() => {});
+    toast('Envelope updated ✓');
+    loadBudget();
+  } catch(e) { toast('Error: ' + e.message); }
+}
+
+// ── Runway ────────────────────────────────────────────────────────────────────
+async function saveRunwaySettings() {
+  const income      = parseFloat(document.getElementById('rw_income')?.value  || '0') || 0;
+  const incomeUntil = document.getElementById('rw_incomeUntil')?.value         || '';
+  const target      = parseFloat(document.getElementById('rw_target')?.value  || '0') || 0;
+  localStorage.setItem('rw_income',      income);
+  localStorage.setItem('rw_incomeUntil', incomeUntil);
+  localStorage.setItem('rw_target',      target);
+  try {
+    await dbPost('app_settings', [
+      { key: 'rw_income',      value: String(income) },
+      { key: 'rw_incomeUntil', value: incomeUntil },
+      { key: 'rw_target',      value: String(target) }
+    ], true);
+    toast('Settings saved ✓');
+  } catch(e) {
+    toast('Sync error: ' + e.message);
+    console.error('Settings sync failed:', e);
+  }
+  loadRunway();
+}
+
+function setPaceWindow(n) {
+  localStorage.setItem('rw_pace', String(n));
+  dbPost('app_settings', [{ key: 'rw_pace', value: String(n) }], true).catch(() => {});
+  loadRunway();
+}
+
+async function loadRunway() {
+  const el = document.getElementById('runwayContent');
+  if (!el) return;
+  el.innerHTML = '<div class="spinner"></div>';
+  try {
+    const now      = new Date();
+    const todayMk  = monthKey(now.getMonth(), now.getFullYear());
+    const minMonth = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+
+    const [accounts, txExp, txInc, txTrans, sbSettings] = await Promise.all([
+      dbGet('accounts', '?select=name,balance'),
+      dbGet('transactions', '?type=eq.Expense&select=amount,month_year,category'),
+      dbGet('transactions', '?type=eq.Income&select=amount,month_year,category'),
+      dbGet('transactions', '?type=eq.Transfer&select=amount,month_year,from_account,category'),
+      dbGet('app_settings', '?key=in.(rw_income,rw_incomeUntil,rw_target,rw_pace)').catch(() => [])
+    ]);
+
+    // Supabase settings win (cross-device source of truth)
+    const sMap = {};
+    sbSettings.forEach(s => { sMap[s.key] = s.value; });
+    if (sMap['rw_income'])      localStorage.setItem('rw_income',      sMap['rw_income']);
+    if (sMap['rw_incomeUntil']) localStorage.setItem('rw_incomeUntil', sMap['rw_incomeUntil']);
+    if (sMap['rw_target'])      localStorage.setItem('rw_target',      sMap['rw_target']);
+    if (sMap['rw_pace'])        localStorage.setItem('rw_pace',        sMap['rw_pace']);
+
+    const incomeAmt   = parseFloat(localStorage.getItem('rw_income')  || '0');
+    const incomeUntil = localStorage.getItem('rw_incomeUntil')         || '';
+    const target      = parseFloat(localStorage.getItem('rw_target')  || '0');
+    const paceWindow  = parseInt(localStorage.getItem('rw_pace')       || '1') || 1;
+
+    // Months of income remaining
+    let incomeMos = 0;
+    if (incomeUntil) {
+      const [uy, um] = incomeUntil.split('-').map(Number);
+      incomeMos = Math.max(0, (uy * 12 + um) - (now.getFullYear() * 12 + now.getMonth() + 1));
+    }
+
+    const acctMapR = {};
+    accounts.forEach(a => { acctMapR[a.name] = +a.balance; });
+
+    // ── Liquid pool ───────────────────────────────────────────────────────────
+    const netLiquid  = POOL_ACCTS.reduce((s, n) => s + (acctMapR[n] || 0), 0);
+
+    // ── Recent pace (last N complete months: avg expenses − avg cash income) ──
+    const completeMks = [...new Set(
+      txExp.filter(r => r.month_year !== todayMk).map(r => r.month_year)
+    )].sort(mkSort).filter(mk => mkSort(mk, 'Abr-26') >= 0).slice(-paceWindow);
+
+    const expByMonth = {}, cashIncByMonth = {};
+    txExp.forEach(r => { expByMonth[r.month_year] = (expByMonth[r.month_year] || 0) + +r.amount; });
+    txInc.filter(r => r.category !== 'Valuacion')
+         .forEach(r => { cashIncByMonth[r.month_year] = (cashIncByMonth[r.month_year] || 0) + +r.amount; });
+
+    // ── Historical liquid pool reconstruction (walk backwards from today's known balance) ─
+    // Simple add/subtract: balance at end of each past month is estimated by undoing net flows.
+    const allHistMks = [...new Set([...Object.keys(expByMonth), ...Object.keys(cashIncByMonth)])].sort(mkSort);
+    const liquidByMonth = {};
+    let trailingLiq = netLiquid;
+    for (let i = allHistMks.length - 1; i >= 0; i--) {
+      const mk = allHistMks[i];
+      liquidByMonth[mk] = Math.max(0, trailingLiq);
+      // Going backwards: undo this month's net effect (income added, expenses subtracted)
+      trailingLiq -= (cashIncByMonth[mk] || 0) - (expByMonth[mk] || 0);
+    }
+
+    const recentNetBurn = completeMks.length > 0
+      ? completeMks.reduce((s, mk) => s + (expByMonth[mk] || 0) - (cashIncByMonth[mk] || 0), 0) / completeMks.length
+      : null;
+
+    // ── Runway at target ─────────────────────────────────────────────────────
+    const effectiveBurn = Math.max(0, target - incomeAmt);
+    let runwayTarget = null;
+    if (target > 0) {
+      if (incomeAmt <= 0 || incomeMos <= 0) {
+        runwayTarget = target > 0 ? netLiquid / target : null;
+      } else {
+        const balAfter = netLiquid - effectiveBurn * incomeMos;
+        runwayTarget = balAfter <= 0
+          ? (effectiveBurn > 0 ? netLiquid / effectiveBurn : incomeMos)
+          : incomeMos + balAfter / target;
+      }
+    }
+
+    // ── Runway at recent pace ─────────────────────────────────────────────────
+    const runwayRecent = recentNetBurn > 0 ? netLiquid / recentNetBurn : null;
+
+    const heroColor = (runwayTarget ?? runwayRecent ?? 99) < 3 ? '#dc2626'
+                    : (runwayTarget ?? runwayRecent ?? 99) < 6 ? '#d97706' : 'var(--accent)';
+
+    const fmtRunway = (r) => r !== null ? r.toFixed(1) + ' mo' : '—';
+    const runwayEndDate = (r) => {
+      if (r === null) return null;
+      const d = new Date(now.getFullYear(), now.getMonth() + Math.floor(r), 1);
+      return MONTHS_ES[d.getMonth()] + '-' + String(d.getFullYear()).slice(2);
+    };
+
+    // ── Unified table: past history + TODAY + future projections ─────────────
+    const allCompleteMks = [...new Set(
+      txExp.filter(r => r.month_year !== todayMk).map(r => r.month_year)
+    )].sort(mkSort).filter(mk => mkSort(mk, 'Abr-26') >= 0);
+
+    // Include current partial month if it has data (for chart + table)
+    const displayPastMks = expByMonth[todayMk]
+      ? [...allCompleteMks, todayMk].sort(mkSort)
+      : allCompleteMks;
+
+    const RTHTD = 'padding:7px 8px;font-size:0.78rem;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums';
+
+    // Table: Month | Liquid | Income | Expense | vs Target
+    const TH = 'padding:6px 8px;font-size:0.61rem;font-weight:700;text-transform:uppercase;color:var(--muted);border-bottom:2px solid var(--border)';
+    const pastTableRows = displayPastMks.map(mk => {
+      const isPartial = mk === todayMk;
+      const exp = expByMonth[mk] || 0;
+      const inc = cashIncByMonth[mk] || 0;
+      const liq = isPartial ? netLiquid : liquidByMonth[mk];
+      const vTgt  = target > 0 ? exp - target : null;
+      const tgtC  = vTgt === null ? '' : vTgt > 0 ? 'var(--red)' : 'var(--green)';
+      const liqC  = liq !== undefined && liq < netLiquid * 0.3 ? 'var(--red)' : 'var(--muted)';
+      const mkLabel = isPartial
+        ? `${mk} <span style="font-size:0.62rem;color:var(--muted);font-weight:400">(partial)</span>`
+        : mk;
+      return `<tr${isPartial ? ' style="background:rgba(30,64,175,0.04)"' : ''}>
+        <td style="${RTHTD};font-weight:500">${mkLabel}</td>
+        <td style="${RTHTD};text-align:right;color:${liqC};font-style:italic">${liq !== undefined ? fmt(liq,0) : '—'}</td>
+        <td style="${RTHTD};text-align:right;color:var(--green)">${inc > 0 ? fmt(inc,0) : '—'}</td>
+        <td style="${RTHTD};text-align:right;font-weight:600">${fmt(exp,0)}</td>
+        <td style="${RTHTD};text-align:right;font-weight:700;color:${tgtC}">${vTgt !== null ? (vTgt > 0 ? '+' : '') + fmt(vTgt,0) : '—'}</td>
+      </tr>`;
+    }).join('');
+
+    // NOW separator
+    const todaySepRow = `
+      <tr style="background:var(--accent)">
+        <td colspan="5" style="padding:7px 8px;font-size:0.72rem;font-weight:700;color:white;text-align:center;letter-spacing:0.03em">
+          NOW · Liquid: ${fmt(netLiquid,0)}
+        </td>
+      </tr>`;
+
+    // Future rows: Month | Projected Liquid | Expected Income | Target Expense | —
+    const futProjRows = [];
+    let liqTgt = netLiquid, liqPace = netLiquid;
+    const futLimit = Math.min(36, Math.ceil(Math.max(runwayTarget ?? 0, runwayRecent ?? 0, 6)) + 2);
+    for (let i = 1; i <= futLimit; i++) {
+      const fd       = new Date(now.getFullYear(), now.getMonth() + i, 1);
+      const fmk      = monthKey(fd.getMonth(), fd.getFullYear());
+      const inIncP   = incomeAmt > 0 && incomeMos > 0 && i <= incomeMos;
+      const projInc  = inIncP ? incomeAmt : 0;
+      const tgtBurn  = target > 0 ? (inIncP ? Math.max(0, target - incomeAmt) : target) : 0;
+      const paceBurn = recentNetBurn ?? 0;
+      liqTgt  = Math.max(0, liqTgt  - tgtBurn);
+      liqPace = Math.max(0, liqPace - paceBurn);
+      const showLiq = target > 0 ? liqTgt : liqPace;
+      const liqC    = showLiq < 5000 ? 'var(--red)' : showLiq < netLiquid * 0.4 ? 'var(--yellow)' : 'var(--muted)';
+      futProjRows.push(`<tr style="opacity:0.72">
+        <td style="${RTHTD};font-style:italic">${fmk}</td>
+        <td style="${RTHTD};text-align:right;font-weight:700;color:${liqC}">${fmt(showLiq,0)}</td>
+        <td style="${RTHTD};text-align:right;font-style:italic;color:var(--green)">${projInc > 0 ? fmt(projInc,0) : '—'}</td>
+        <td style="${RTHTD};text-align:right;font-style:italic;color:var(--muted)">${target > 0 ? fmt(target,0) : '—'}</td>
+        <td style="${RTHTD};text-align:right;font-style:italic;color:var(--muted)">—</td>
+      </tr>`);
+      if (liqTgt <= 0 && liqPace <= 0) break;
+    }
+
+    const unifiedTable = `
+      <div class="card" style="padding:0;overflow:hidden;margin-bottom:14px">
+        <table style="width:100%;border-collapse:collapse">
+          <thead><tr style="background:var(--bg)">
+            <th style="${TH};text-align:left">Month</th>
+            <th style="${TH};text-align:right">Liquid</th>
+            <th style="${TH};text-align:right">Income</th>
+            <th style="${TH};text-align:right">Expense</th>
+            <th style="${TH};text-align:right">vs Target${target > 0 ? ` (${fmt(target,0)})` : ''}</th>
+          </tr></thead>
+          <tbody>
+            ${pastTableRows || '<tr><td colspan="5" style="padding:20px;text-align:center;color:var(--muted);font-size:0.82rem">No historical data yet</td></tr>'}
+            ${todaySepRow}
+            ${futProjRows.join('')}
+          </tbody>
+        </table>
+        <div style="padding:6px 10px;font-size:0.64rem;color:var(--muted);border-top:1px solid var(--border);background:var(--bg)">
+          Liquid: reconstructed from today's balance · Income: actual received (excl. valuation) · Expense: all cash outflows · Future: projected at @target
+        </div>
+      </div>`;
+
+    const paceBtns = [1,3,6].map(n => {
+      const a = paceWindow === n;
+      return `<button onclick="setPaceWindow(${n})" style="padding:3px 10px;border-radius:12px;border:1.5px solid ${a?'var(--accent)':'var(--border)'};background:${a?'var(--accent-light)':'var(--card)'};color:${a?'var(--accent)':'var(--muted)'};font-size:0.73rem;font-weight:600;cursor:pointer;font-family:var(--font)">${n} mo</button>`;
+    }).join('');
+
+    el.innerHTML = `
+      <div class="hero-card" style="background:${heroColor}">
+        <div class="hero-label">Cash Runway</div>
+        <div class="hero-value">${fmtRunway(runwayTarget)}</div>
+        <div class="hero-sub">${runwayTarget !== null ? `until ~${runwayEndDate(runwayTarget)} · at target` : 'set a monthly target below'}</div>
+      </div>
+
+      <div class="kpi-row" style="margin-bottom:14px;grid-template-columns:repeat(3,1fr)">
+        <div class="kpi">
+          <div class="kpi-label">Liquid</div>
+          <div class="kpi-value ${netLiquid>=0?'':'red'}">${fmt(netLiquid,0)}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">At target</div>
+          <div class="kpi-value">${fmtRunway(runwayTarget)}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">At recent pace</div>
+          <div class="kpi-value ${runwayRecent !== null && runwayTarget !== null && runwayRecent < runwayTarget ? 'red' : ''}">${fmtRunway(runwayRecent)}</div>
+        </div>
+      </div>
+
+      <div class="card" style="padding:14px 16px;margin-bottom:14px">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:5px;flex:1;min-width:110px">
+            <span style="font-size:0.78rem;color:var(--muted);white-space:nowrap">Target €/mo</span>
+            <input id="rw_target" type="number" value="${target || ''}" placeholder="5000"
+              style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:0.85rem;font-family:var(--font);background:var(--card);color:var(--text);min-width:0">
+          </div>
+          <div style="display:flex;align-items:center;gap:5px;flex:1;min-width:90px">
+            <span style="font-size:0.78rem;color:var(--muted);white-space:nowrap">Income €/mo</span>
+            <input id="rw_income" type="number" value="${incomeAmt || ''}" placeholder="0"
+              style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:0.85rem;font-family:var(--font);background:var(--card);color:var(--text);min-width:0">
+          </div>
+          <div style="display:flex;align-items:center;gap:5px;flex:1;min-width:140px">
+            <span style="font-size:0.78rem;color:var(--muted);white-space:nowrap">until</span>
+            <input id="rw_incomeUntil" type="month" value="${incomeUntil}" min="${minMonth}"
+              style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:0.82rem;font-family:var(--font);background:var(--card);color:var(--text);min-width:0">
+          </div>
+          <button onclick="saveRunwaySettings()"
+            style="padding:7px 14px;background:var(--accent);color:#fff;border:none;border-radius:6px;font-size:0.8rem;font-weight:600;cursor:pointer;font-family:var(--font);white-space:nowrap">Apply</button>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;margin-top:10px">
+          <span style="font-size:0.74rem;color:var(--muted);flex-shrink:0">Pace window</span>
+          ${paceBtns}
+        </div>
+        ${incomeAmt > 0 && incomeMos > 0
+          ? `<div style="font-size:0.72rem;color:var(--green);margin-top:8px">→ ${incomeMos} months of income · net burn ${fmt(effectiveBurn,0)}/mo during income period</div>`
+          : incomeAmt > 0 ? `<div style="font-size:0.72rem;color:var(--red);margin-top:8px">⚠ Income end date is in the past</div>` : ''}
+        ${recentNetBurn !== null ? `<div style="font-size:0.72rem;color:var(--muted);margin-top:4px">Recent pace: avg ${fmt(recentNetBurn,0)}/mo net (${completeMks.join(', ')})</div>` : ''}
+      </div>
+
+      <div class="section-label">Liquid Balance Journey · April → Zero</div>
+      <div class="card" style="padding:12px 16px;margin-bottom:14px">
+        <div style="position:relative;height:220px"><canvas id="runwayCanvas"></canvas></div>
+      </div>
+
+      <div class="section-label">Monthly Spend vs Target · April → Zero</div>
+      <div class="card" style="padding:12px 16px;margin-bottom:14px">
+        <div style="position:relative;height:180px"><canvas id="rwActualCanvas"></canvas></div>
+      </div>
+      <div class="section-label">History & Projections</div>
+      ${unifiedTable}`;
+
+    // Graph 1: Liquid Balance Journey — past actual + target-path lines, future @target + @pace projections
+    renderRunwayChart(netLiquid, target, recentNetBurn, incomeAmt, incomeMos, runwayTarget, runwayRecent, now, displayPastMks, liquidByMonth);
+
+    // Graph 2: Monthly Spend vs Target — actual bars (past) + ghost bars (future) + orange target line
+    renderActualVsTargetChart(displayPastMks, expByMonth, target, recentNetBurn, now, runwayTarget, runwayRecent, incomeAmt, incomeMos);
+
+  } catch(e) {
+    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${e.message}</p></div>`;
+  }
+}
+
+function renderRunwayChart(netLiquid, target, recentBurn, incomeAmt, incomeMos, runwayTarget, runwayRecent, now, pastMks, liquidByMonth) {
+  const canvas = document.getElementById('runwayCanvas');
+  if (!canvas) return;
+  if (runwayChart) { runwayChart.destroy(); runwayChart = null; }
+
+  // Helper: month key → Date object
+  const mkToDate = mk => { const [mo, yr] = mk.split('-'); return new Date(2000 + +yr, MONTHS_ES.indexOf(mo), 1); };
+
+  // Anchor: April 2026
+  const ANCHOR = 'Abr-26';
+  const ANCHOR_DATE = new Date(2026, 3, 1);
+  const todayMk = monthKey(now.getMonth(), now.getFullYear());
+
+  // Past: all display months from April-26 onwards (includes today's partial month)
+  const validPast = (pastMks || [])
+    .filter(mk => { const d = mkToDate(mk); return d >= ANCHOR_DATE; })
+    .sort(mkSort);
+
+  // nowIdx = last past month (today's month is the last entry in validPast)
+  const nowIdx = Math.max(0, validPast.length - 1);
+
+  // Future window: until both projections hit zero
+  const rwT = runwayTarget ?? 0;
+  const rwR = runwayRecent ?? 0;
+  const maxFuture = Math.min(Math.ceil(Math.max(rwT, rwR, 2)) + 3, 84);
+
+  // Future month labels starting from the month AFTER today
+  const futureMks = Array.from({ length: maxFuture }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() + i + 1, 1);
+    return monthKey(d.getMonth(), d.getFullYear());
+  });
+
+  // Full X-axis: past months (incl. today) + future months — no separate 'NOW' label
+  const allLabels = [...validPast, ...futureMks];
+
+  const datasets = [];
+
+  // ── Dataset 1: Actual past liquid (solid dark — left of NOW line inclusive) ──
+  {
+    const data = allLabels.map((lbl, i) => {
+      if (i <= nowIdx) return (liquidByMonth && liquidByMonth[lbl] !== undefined) ? liquidByMonth[lbl] : null;
+      return null;
+    });
+    if (data.some(v => v !== null)) {
+      datasets.push({
+        label: 'Actual liquid',
+        data,
+        borderColor: '#374151',
+        backgroundColor: 'rgba(55,65,81,0.07)',
+        borderWidth: 2.5, pointRadius: 3, pointBackgroundColor: '#374151',
+        tension: 0.2, fill: false, order: 4, spanGaps: true
+      });
+    }
+  }
+
+  // ── Dataset 2: Target should-have-been (dashed green, past section) ──
+  // Starts at April's liquid; subtracts target net burn each month.
+  // April = no income (m=0); May onwards (m≥1) = max(0, target - incomeAmt).
+  // Today's partial month gets a day-fraction burn.
+  if (target > 0) {
+    const todayMkLocal = monthKey(now.getMonth(), now.getFullYear());
+    const aprLiq = (liquidByMonth && liquidByMonth[ANCHOR] !== undefined) ? liquidByMonth[ANCHOR] : netLiquid;
+    const data = allLabels.map((lbl, i) => {
+      if (i > nowIdx) return null;
+      if (lbl === ANCHOR) return aprLiq;
+      const labelDate = mkToDate(lbl);
+      const monthsFromApr = (labelDate.getFullYear() - 2026) * 12 + (labelDate.getMonth() - 3);
+      let bal = aprLiq;
+      // Apply full burn for each complete month between April and this label's month
+      for (let m = 1; m < monthsFromApr; m++) {
+        const hasIncome = incomeAmt > 0; // m≥1 means May or later
+        bal -= hasIncome ? Math.max(0, target - incomeAmt) : target;
+        if (bal <= 0) return 0;
+      }
+      // Apply burn for this label's own month
+      if (monthsFromApr > 0) {
+        const hasIncome = incomeAmt > 0;
+        const monthBurn = hasIncome ? Math.max(0, target - incomeAmt) : target;
+        // Partial if this is today's month, full otherwise
+        const fraction = (lbl === todayMkLocal) ? (now.getDate() / 30) : 1;
+        bal -= monthBurn * fraction;
+      }
+      return Math.max(0, bal);
+    });
+    datasets.push({
+      label: `Target path (${fmt(target,0)}/mo)`,
+      data,
+      borderColor: 'rgba(5,150,105,0.75)',
+      backgroundColor: 'transparent',
+      borderWidth: 2, borderDash: [6, 3], pointRadius: 0,
+      tension: 0.2, fill: false, order: 3, spanGaps: true
+    });
+  }
+
+  // ── Dataset 3: @Target projection (solid green, from NOW month forward) ──
+  if (target > 0) {
+    const data = allLabels.map((lbl, i) => {
+      if (i < nowIdx) return null;
+      const fi = i - nowIdx; // 0 = today's month, 1 = next month, …
+      let bal = netLiquid;
+      for (let m = 0; m < fi; m++) {
+        const hasIncome = incomeAmt > 0 && m < incomeMos;
+        bal -= hasIncome ? Math.max(0, target - incomeAmt) : target;
+        if (bal <= 0) return 0;
+      }
+      return Math.max(0, bal);
+    });
+    datasets.push({
+      label: `@Target`,
+      data,
+      borderColor: 'rgba(5,150,105,0.95)',
+      backgroundColor: 'rgba(5,150,105,0.07)',
+      borderWidth: 2.5, pointRadius: 0,
+      tension: 0.15, fill: true, order: 1
+    });
+  }
+
+  // ── Dataset 4: @Pace projection (blue dashed, from NOW month forward) ──
+  if (recentBurn && recentBurn > 0) {
+    const data = allLabels.map((lbl, i) => {
+      if (i < nowIdx) return null;
+      return Math.max(0, netLiquid - recentBurn * (i - nowIdx));
+    });
+    datasets.push({
+      label: `@Pace (${fmt(recentBurn,0)}/mo net)`,
+      data,
+      borderColor: 'rgba(59,130,246,0.85)',
+      backgroundColor: 'transparent',
+      borderWidth: 2, borderDash: [5, 3], pointRadius: 0,
+      tension: 0, fill: false, order: 2
+    });
+  }
+
+  if (!datasets.length) return;
+
+  // Inline plugin: vertical "NOW" divider with label
+  const nowLinePlugin = {
+    id: 'nowLine',
+    afterDraw(chart) {
+      const { ctx, chartArea, scales } = chart;
+      const x = scales.x.getPixelForValue(nowIdx);
+      if (!x || !chartArea) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x, chartArea.top);
+      ctx.lineTo(x, chartArea.bottom);
+      ctx.strokeStyle = 'rgba(30,64,175,0.5)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(30,64,175,0.75)';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.fillText('NOW', x + 3, chartArea.top + 11);
+      ctx.restore();
+    }
+  };
+
+  runwayChart = new Chart(canvas, {
+    type: 'line',
+    data: { labels: allLabels, datasets },
+    plugins: [nowLinePlugin],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          display: true,
+          position: 'bottom',
+          labels: { boxWidth: 10, font: { size: 10 }, padding: 10 }
+        },
+        tooltip: {
+          mode: 'index', intersect: false,
+          callbacks: {
+            label: c => c.raw != null ? ` ${c.dataset.label}: ${fmt(c.raw, 0)}` : ''
+          }
+        }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { font: { size: 9 }, maxTicksLimit: 14 } },
+        y: {
+          min: 0,
+          grid: { color: 'rgba(0,0,0,0.04)' },
+          ticks: { font: { size: 9 }, callback: v => v >= 1000 ? `€${(v/1000).toFixed(0)}k` : `€${v}` }
+        }
+      }
+    }
+  });
+}
+
+function renderActualVsTargetChart(pastMks, expByMonth, target, recentBurn, now, runwayTarget, runwayRecent, incomeAmt, incomeMos) {
+  const canvas = document.getElementById('rwActualCanvas');
+  if (!canvas) return;
+  if (rwActualChart) { rwActualChart.destroy(); rwActualChart = null; }
+
+  // Match Graph 1 x-axis end point
+  const rwT = runwayTarget ?? 0;
+  const rwR = runwayRecent ?? 0;
+  const maxFuture = Math.min(Math.ceil(Math.max(rwT, rwR, 2)) + 3, 84);
+
+  // Future month labels (next month after today onwards)
+  const futureMks = now ? Array.from({ length: maxFuture }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() + i + 1, 1);
+    return monthKey(d.getMonth(), d.getFullYear());
+  }) : [];
+
+  // X-axis: past complete months (April→) then future months
+  const allLabels = [...(pastMks || []), ...futureMks];
+  const pastCount = (pastMks || []).length;
+
+  // Bar heights: actual spend for past, target spend for future (ghost bars)
+  const barData = allLabels.map((mk, i) => {
+    if (i < pastCount) return expByMonth[mk] || 0;
+    return target > 0 ? target : 0; // future: show target level as ghost
+  });
+
+  // Bar colours: past (green/red by vs-target), future (light grey ghost)
+  const barBg = allLabels.map((mk, i) => {
+    if (i < pastCount) {
+      const actual = expByMonth[mk] || 0;
+      return (target > 0 && actual > target) ? 'rgba(220,38,38,0.72)' : 'rgba(5,150,105,0.72)';
+    }
+    return 'rgba(156,163,175,0.28)'; // ghost
+  });
+  const barBorder = allLabels.map((mk, i) => {
+    if (i < pastCount) {
+      const actual = expByMonth[mk] || 0;
+      return (target > 0 && actual > target) ? '#dc2626' : '#059669';
+    }
+    return 'rgba(156,163,175,0.45)';
+  });
+
+  const datasets = [{
+    label: 'Monthly Spend',
+    data: barData,
+    backgroundColor: barBg,
+    borderColor: barBorder,
+    borderWidth: 1,
+    borderRadius: 3
+  }];
+
+  // Orange horizontal target line spanning all months
+  if (target > 0) {
+    datasets.push({
+      label: `Target (${fmt(target, 0)}/mo)`,
+      data: allLabels.map(() => target),
+      type: 'line',
+      borderColor: '#f97316',
+      borderWidth: 2,
+      pointRadius: 0,
+      fill: false,
+      tension: 0,
+      order: 0
+    });
+  }
+
+  rwActualChart = new Chart(canvas, {
+    type: 'bar',
+    data: { labels: allLabels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          display: target > 0,
+          position: 'bottom',
+          labels: { boxWidth: 10, font: { size: 10 }, padding: 10 }
+        },
+        tooltip: {
+          mode: 'index', intersect: false,
+          callbacks: {
+            label: c => c.raw != null ? ` ${c.dataset.label}: ${fmt(c.raw, 0)}` : ''
+          }
+        }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { font: { size: 9 }, maxTicksLimit: 14 } },
+        y: {
+          min: 0,
+          grid: { color: 'rgba(0,0,0,0.04)' },
+          ticks: { font: { size: 9 }, callback: v => v >= 1000 ? `€${(v/1000).toFixed(0)}k` : `€${v}` }
+        }
+      }
+    }
+  });
+}
+
+// ── Mortgage ──────────────────────────────────────────────────────────────────
+// Sort month-key strings ("Ene-26", "Feb-26" …) by real date, not alphabetically
+function mkSort(a, b) {
+  const parse = s => { const [mo, yr] = s.split('-'); return new Date(2000 + +yr, MONTHS_ES.indexOf(mo), 1); };
+  return parse(a) - parse(b);
+}
+
+async function loadMortgage() {
+  const el = document.getElementById('mtgContent');
+  if (!el) return;
+  el.innerHTML = '<div class="spinner"></div>';
+  try {
+    const now    = new Date();
+    const todayMk = monthKey(now.getMonth(), now.getFullYear());
+    const yr     = yy(activeYear);
+
+    const [accounts, txMtg, evts] = await Promise.all([
+      dbGet('accounts', '?select=name,balance'),
+      // Fetch all years so the table and projection have full history
+      dbGet('transactions', '?category=like.Mortgage%25&select=amount,category,month_year'),
+      dbGet('mortgage_events', '?order=effective_from.asc').catch(e => { console.error('mortgage_events fetch failed:', e.message); return []; })
+    ]);
+
+    const acctMapM = {};
+    accounts.forEach(a => { acctMapM[a.name] = +a.balance; });
+
+    const houseVal = acctMapM['House'] || 0;
+    const mtgBal   = Math.abs(acctMapM['Mortgage Principal'] || 0);
+    const equity   = houseVal - mtgBal;
+    const ltv      = houseVal > 0 ? mtgBal / houseVal : null;
+    const ltvColor = ltv === null ? 'var(--muted)' : ltv > 0.8 ? 'var(--red)' : ltv > 0.6 ? 'var(--yellow)' : 'var(--green)';
+
+    // Build monthly breakdown (use startsWith to handle trailing-space variants in DB)
+    const mBreak = {};
+    txMtg.forEach(r => {
+      const cat = r.category.trim();
+      if (!mBreak[r.month_year]) mBreak[r.month_year] = { i: 0, p: 0 };
+      if (cat === 'Mortgage Interest')  mBreak[r.month_year].i += +r.amount;
+      if (cat === 'Mortgage Principal') mBreak[r.month_year].p += +r.amount;
+    });
+
+    // Properly sorted by real date
+    const sortedMks = Object.keys(mBreak).sort(mkSort);
+    const lastMk    = sortedMks[sortedMks.length - 1];
+    const lastPay   = lastMk ? mBreak[lastMk] : null;
+
+    // YTD from activeYear
+    const ytdMks = sortedMks.filter(mk => mk.endsWith(`-${yr}`));
+    const ytdInt  = ytdMks.reduce((s, mk) => s + mBreak[mk].i, 0);
+    const ytdPri  = ytdMks.reduce((s, mk) => s + mBreak[mk].p, 0);
+
+    // Reconstruct running balance after each payment (walk backwards from current balance)
+    const balAfter = {};
+    let runBal = mtgBal;
+    [...sortedMks].reverse().forEach(mk => {
+      balAfter[mk] = runBal;
+      runBal += mBreak[mk].p; // add back principal to get balance before this payment
+    });
+
+    // Derive amortisation rate & payment from last known payment (fallback for pre-June-2026)
+    const amortR   = (lastPay && mtgBal > 0) ? lastPay.i / (mtgBal + lastPay.p) : 0;
+    const amortPmt = lastPay ? (lastPay.i + lastPay.p) : 0;
+
+    // Rate and house-value events from DB (sorted asc by effective_from)
+    const rateEvents = evts.filter(e => e.type === 'rate');
+    const hvEvents   = evts.filter(e => e.type === 'house_value');
+
+    // Returns the latest rate event effective on or before date d
+    function evtRateFor(d) {
+      let r = null;
+      for (const ev of rateEvents) {
+        if (new Date(ev.effective_from + 'T00:00:00') <= d) r = ev; else break;
+      }
+      return r;
+    }
+
+    // Project next 6 months via amortisation formula
+    const futureRows = [];
+    if (lastPay && mtgBal > 0) {
+      let projBal = mtgBal;
+      for (let i = 0; i <= 6; i++) {
+        const fd  = new Date(now.getFullYear(), now.getMonth() + i, 1);
+        const fmk = monthKey(fd.getMonth(), fd.getFullYear());
+        if (mBreak[fmk]) continue; // already have real data for this month
+        const ev     = evtRateFor(fd);
+        const projR  = ev ? ev.value / 12 : amortR;
+        const projPt = (ev && ev.payment != null) ? ev.payment : amortPmt;
+        const fi = projBal * projR;
+        const fp = projPt - fi;
+        projBal  = Math.max(0, projBal - fp);
+        futureRows.push({ mk: fmk, i: fi, p: fp, bal: projBal, projected: true });
+      }
+    }
+
+    // Project when LTV will hit 65% (house value held constant)
+    let ltv65Date = null;
+    const ltv65Target = 0.65 * houseVal;
+    if (houseVal > 0 && (amortR > 0 || rateEvents.length)) {
+      if (mtgBal <= ltv65Target) {
+        ltv65Date = 'Already achieved';
+      } else {
+        let pb = mtgBal;
+        for (let i = 1; i <= 360; i++) { // cap at 30 years
+          const fd2 = new Date(now.getFullYear(), now.getMonth() + i, 1);
+          const ev2 = evtRateFor(fd2);
+          const r2  = ev2 ? ev2.value / 12 : amortR;
+          const p2  = (ev2 && ev2.payment != null) ? ev2.payment : amortPmt;
+          pb = Math.max(0, pb - (p2 - pb * r2));
+          if (pb <= ltv65Target) {
+            ltv65Date = MONTHS_ES[fd2.getMonth()] + '-' + String(fd2.getFullYear()).slice(2);
+            break;
+          }
+        }
+      }
+    }
+
+    // Table rows helper
+    const TH = 'padding:5px 8px;font-size:0.61rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);border-bottom:2px solid var(--border);text-align:right';
+    const THL = TH + ';text-align:left';
+    const TD = 'padding:7px 8px;border-bottom:1px solid var(--border);font-size:0.8rem;font-variant-numeric:tabular-nums;text-align:right';
+    const TDL = TD + ';text-align:left';
+
+    // ── Tracker tables ──
+    // Format effective_from date string → "Jun-26"
+    function fmtEvtDate(s) {
+      const d = new Date(s + 'T00:00:00');
+      return MONTHS_ES[d.getMonth()] + '-' + String(d.getFullYear()).slice(2);
+    }
+    // "Until" = month before the next event starts, or "—" if last
+    function untilLabel(arr, idx) {
+      const nxt = arr[idx + 1];
+      if (!nxt) return '—';
+      const d = new Date(nxt.effective_from + 'T00:00:00');
+      const prev = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+      return MONTHS_ES[prev.getMonth()] + '-' + String(prev.getFullYear()).slice(2);
+    }
+
+    const btnStyle = 'background:none;border:1px solid var(--border);border-radius:6px;padding:3px 9px;font-size:0.72rem;cursor:pointer;color:var(--muted)';
+
+    const rateRows = rateEvents.map((ev, i) => `
+      <tr>
+        <td style="${TDL}">${fmtEvtDate(ev.effective_from)}</td>
+        <td style="${TD}">${untilLabel(rateEvents, i)}</td>
+        <td style="${TD};font-weight:600">${(ev.value * 100).toFixed(2)}%</td>
+        <td style="${TD}">${ev.payment != null ? fmt(ev.payment, 2) : '—'}</td>
+        <td style="${TDL};color:var(--muted);font-size:0.73rem">${ev.notes || ''}</td>
+      </tr>`).join('');
+
+    const hvRows = hvEvents.map((ev, i) => {
+      const prev = hvEvents[i - 1];
+      const delta = prev ? ((ev.value - prev.value) / prev.value * 100) : null;
+      const dColor = delta === null ? '' : delta >= 0 ? 'var(--green)' : 'var(--red)';
+      const dStr   = delta === null ? '—' : (delta >= 0 ? '+' : '') + delta.toFixed(1) + '%';
+      return `<tr>
+        <td style="${TDL}">${fmtEvtDate(ev.effective_from)}</td>
+        <td style="${TD}">${untilLabel(hvEvents, i)}</td>
+        <td style="${TD};font-weight:600">${fmt(ev.value, 0)}</td>
+        <td style="${TD};color:${dColor}">${dStr}</td>
+        <td style="${TDL};color:var(--muted);font-size:0.73rem">${ev.notes || ''}</td>
+      </tr>`;
+    }).join('');
+
+    const noRow = (cols) => `<tr><td colspan="${cols}" style="${TD};text-align:center;color:var(--muted)">None logged yet</td></tr>`;
+
+    const rateTrackerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+        <div class="section-label" style="margin-bottom:0">Rate History</div>
+        <button style="${btnStyle}" onclick="logMortgageEvent('rate')">+ Log change</button>
+      </div>
+      <div class="card" style="padding:0;overflow:hidden;margin-bottom:12px">
+        <div style="overflow-x:auto">
+          <table style="width:100%;border-collapse:collapse;min-width:300px">
+            <thead><tr>
+              <th style="${THL}">From</th><th style="${TH}">Until</th>
+              <th style="${TH}">Rate</th><th style="${TH}">Payment</th>
+              <th style="${THL}">Notes</th>
+            </tr></thead>
+            <tbody>${rateRows || noRow(5)}</tbody>
+          </table>
+        </div>
+      </div>`;
+
+    const hvTrackerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+        <div class="section-label" style="margin-bottom:0">House Value History</div>
+        <button style="${btnStyle}" onclick="logMortgageEvent('house_value')">+ Log change</button>
+      </div>
+      <div class="card" style="padding:0;overflow:hidden;margin-bottom:12px">
+        <div style="overflow-x:auto">
+          <table style="width:100%;border-collapse:collapse;min-width:300px">
+            <thead><tr>
+              <th style="${THL}">From</th><th style="${TH}">Until</th>
+              <th style="${TH}">Value</th><th style="${TH}">Δ</th>
+              <th style="${THL}">Notes</th>
+            </tr></thead>
+            <tbody>${hvRows || noRow(5)}</tbody>
+          </table>
+        </div>
+      </div>`;
+
+    const actualRows = sortedMks.map(mk => {
+      const { i, p } = mBreak[mk];
+      const bal = balAfter[mk];
+      const isCur = mk === todayMk;
+      return `<tr${isCur ? ' style="background:var(--accent)10"' : ''}>
+        <td style="${TDL};font-weight:${isCur?'700':'400'}">${mk}${isCur ? ' <span style="font-size:0.6rem;color:var(--accent)">now</span>' : ''}</td>
+        <td style="${TD};color:var(--red)">${i > 0 ? fmt(i,2) : '—'}</td>
+        <td style="${TD};color:var(--green)">${p > 0 ? fmt(p,2) : '—'}</td>
+        <td style="${TD}">${fmt(i+p,2)}</td>
+        <td style="${TD};color:var(--muted)">${fmt(bal,2)}</td>
+      </tr>`;
+    }).join('');
+
+    const projSeparator = futureRows.length ? `
+      <tr>
+        <td colspan="5" style="padding:6px 8px;background:var(--bg);border-top:2px dashed var(--border);border-bottom:1px solid var(--border)">
+          <span style="font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted)">▸ Projected</span>
+        </td>
+      </tr>` : '';
+
+    const projRows = futureRows.map(r => `
+      <tr style="opacity:0.65">
+        <td style="${TDL};font-style:italic">${r.mk}</td>
+        <td style="${TD};color:var(--red)">${fmt(r.i,2)}</td>
+        <td style="${TD};color:var(--green)">${fmt(r.p,2)}</td>
+        <td style="${TD}">${fmt(r.i+r.p,2)}</td>
+        <td style="${TD};color:var(--muted)">${fmt(r.bal,2)}</td>
+      </tr>`).join('');
+
+    el.innerHTML = `
+      <div class="section-label">Property</div>
+      <div class="kpi-row" style="margin-bottom:12px">
+        <div class="kpi"><div class="kpi-label">House Value</div><div class="kpi-value">${fmt(houseVal,0)}</div></div>
+        <div class="kpi"><div class="kpi-label">Outstanding</div><div class="kpi-value red">${fmt(mtgBal,0)}</div></div>
+        <div class="kpi"><div class="kpi-label">Equity</div><div class="kpi-value ${equity>=0?'green':'red'}">${fmt(equity,0)}</div></div>
+      </div>
+      <div class="card" style="margin-bottom:12px">
+        <div class="card-title">Loan-to-Value</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+          <span style="font-size:2rem;font-weight:800;font-variant-numeric:tabular-nums;color:${ltvColor}">${ltv !== null ? pct(ltv) : '—'}</span>
+          <div style="text-align:right;font-size:0.82rem;color:var(--muted)">Equity share<br>
+            <strong style="color:var(--text);font-size:1rem">${ltv !== null ? pct(1 - ltv) : '—'}</strong>
+          </div>
+        </div>
+        ${ltv !== null ? `
+        <div style="position:relative;padding-top:18px;margin-bottom:4px">
+          <!-- 65% target arrow -->
+          <div style="position:absolute;left:65%;top:0;transform:translateX(-50%);text-align:center;line-height:1.1">
+            <span style="font-size:0.58rem;font-weight:700;color:var(--muted);white-space:nowrap">65%</span><br>
+            <span style="font-size:0.6rem;color:var(--muted)">▼</span>
+          </div>
+          <!-- Bar -->
+          <div style="background:var(--border);border-radius:6px;height:12px;position:relative">
+            <div style="background:${ltvColor};border-radius:6px;height:12px;width:${Math.min(ltv*100,100).toFixed(1)}%;transition:width 0.4s"></div>
+            <!-- tick at 65% -->
+            <div style="position:absolute;left:65%;top:0;bottom:0;width:2px;background:var(--muted);opacity:0.45;border-radius:1px"></div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:0.68rem;color:var(--muted);margin-top:4px"><span>Debt</span><span>Equity</span></div>
+        ${ltv65Date ? `<div style="text-align:center;margin-top:8px;font-size:0.75rem;color:var(--muted)">🎯 65% LTV target: <strong style="color:${ltv65Date === 'Already achieved' ? 'var(--green)' : 'var(--text)'}">${ltv65Date}</strong></div>` : ''}` : ''}
+      </div>
+      ${lastPay ? `
+      <div class="section-label">Last Payment · ${lastMk}</div>
+      <div class="card" style="margin-bottom:12px">
+        <div class="account-row">
+          <div><div class="account-name">Interest</div><div class="account-updated">cost of borrowing</div></div>
+          <div class="account-balance red">${fmt(lastPay.i,2)}</div>
+        </div>
+        <div class="account-row" style="border-bottom:none">
+          <div><div class="account-name">Principal</div><div class="account-updated">balance reduction</div></div>
+          <div class="account-balance green">${fmt(lastPay.p,2)}</div>
+        </div>
+      </div>` : ''}
+      <div class="section-label">YTD · ${activeYear}</div>
+      <div class="card" style="margin-bottom:12px">
+        <div class="account-row">
+          <div><div class="account-name">Interest paid</div></div>
+          <div class="account-balance red">${ytdInt > 0 ? fmt(ytdInt,2) : '—'}</div>
+        </div>
+        <div class="account-row">
+          <div><div class="account-name">Principal paid</div></div>
+          <div class="account-balance green">${ytdPri > 0 ? fmt(ytdPri,2) : '—'}</div>
+        </div>
+        <div class="account-row" style="border-bottom:none">
+          <div><div class="account-name" style="font-weight:700">Total payments</div></div>
+          <div class="account-balance">${(ytdInt+ytdPri) > 0 ? fmt(ytdInt+ytdPri,2) : '—'}</div>
+        </div>
+      </div>
+      ${sortedMks.length ? `
+      <div class="section-label">Monthly Breakdown</div>
+      <div class="card" style="padding:0;overflow:hidden">
+        <div style="overflow-x:auto">
+          <table style="width:100%;border-collapse:collapse;min-width:320px">
+            <thead><tr>
+              <th style="${THL}">Month</th>
+              <th style="${TH}">Interest</th>
+              <th style="${TH}">Principal</th>
+              <th style="${TH}">Total</th>
+              <th style="${TH}">Balance</th>
+            </tr></thead>
+            <tbody>
+              ${actualRows}
+              ${projSeparator}
+              ${projRows}
+            </tbody>
+          </table>
+        </div>
+      </div>` : ''}
+      ${rateTrackerHTML}
+      ${hvTrackerHTML}`;
+  } catch(e) {
+    el.innerHTML = `<div class="placeholder"><div class="icon">⚠️</div><h2>Error</h2><p>${e.message}</p></div>`;
+  }
+}
+
+async function logMortgageEvent(type) {
+  const label = type === 'rate' ? 'Rate' : 'House Value';
+  const dateStr = window.prompt(`${label} change — effective from (YYYY-MM-DD):`, new Date().toISOString().split('T')[0]);
+  if (!dateStr) return;
+  let value, payment = null, notes;
+  if (type === 'rate') {
+    const rStr = window.prompt('Annual interest rate (e.g. 3.77):', '');
+    if (!rStr) return;
+    value = parseFloat(rStr.replace(',', '.')) / 100;
+    if (isNaN(value)) { toast('Invalid rate'); return; }
+    const pStr = window.prompt('New monthly payment € (leave blank if unchanged):', '');
+    payment = pStr ? parseFloat(pStr.replace(',', '.')) : null;
+    if (pStr && isNaN(payment)) { toast('Invalid payment'); return; }
+    notes = window.prompt('Notes (optional):', '') || null;
+  } else {
+    const vStr = window.prompt('House value €:', '');
+    if (!vStr) return;
+    value = parseFloat(vStr.replace(/[^0-9.,]/g, '').replace(',', '.'));
+    if (isNaN(value)) { toast('Invalid value'); return; }
+    notes = window.prompt('Notes (optional):', '') || null;
+  }
+  try {
+    await dbPost('mortgage_events', [{ type, value, effective_from: dateStr, payment, notes }]);
+    // Keep accounts.House in sync so NW / Balances tab stays accurate
+    if (type === 'house_value') {
+      await dbPatch('accounts', '?name=eq.House', { balance: value, last_updated: dateStr }).catch(() => {});
+    }
+    toast(`${label} change logged ✓`);
+    loadMortgage();
+    if (activeTab === 'balances')  loadBalances();
+    if (activeTab === 'settings')  loadImportLog();
+  } catch(e) { toast('Error: ' + e.message); }
+}
+
+// ── OneDrive Import ──────────────────────────────────────────────────────────
+const MSAL_CONFIG = {
+  auth: {
+    clientId: '18011266-b5dc-4f5f-b26d-46d2628e2605',
+    authority: 'https://login.microsoftonline.com/common',
+    redirectUri: 'https://gen465.github.io/finanzas-app/'
+  },
+  cache: { cacheLocation: 'localStorage', storeAuthStateInCookie: false }
+};
+const OD_SCOPES   = ['Files.Read'];
+const OD_FOLDER   = 'Finanzas/OneMoneyApp';
+let msalInstance  = null;
+let msalReady     = false;
+
+function isMobileOrPWA() {
+  return window.matchMedia('(display-mode: standalone)').matches ||
+         window.navigator.standalone === true ||
+         /Mobi|Android/i.test(navigator.userAgent);
+}
+
+async function getMSAL() {
+  if (!msalInstance) {
+    msalInstance = new msal.PublicClientApplication(MSAL_CONFIG);
+    await msalInstance.initialize();
+    // Must be called on every page load to complete redirect login flow
+    try {
+      const redirectResult = await msalInstance.handleRedirectPromise();
+      if (redirectResult) {
+        msalInstance.setActiveAccount(redirectResult.account);
+      }
+    } catch(e) { console.warn('MSAL redirect handling:', e); }
+    msalReady = true;
+  }
+  return msalInstance;
+}
+
+async function getODToken() {
+  try {
+    const app      = await getMSAL();
+    const accounts = app.getAllAccounts();
+    if (accounts.length === 0) return null;
+    const res = await app.acquireTokenSilent({ scopes: OD_SCOPES, account: accounts[0] });
+    return res.accessToken;
+  } catch { return null; }
+}
+
+async function initOneDrive() {
+  const statusEl  = document.getElementById('odStatus');
+  const connectBtn= document.getElementById('odConnectBtn');
+  const importBtn = document.getElementById('odImportBtn');
+  if (!statusEl) return;
+  try {
+    const token = await getODToken();
+    if (token) {
+      const app = await getMSAL();
+      const acc = app.getAllAccounts()[0];
+      statusEl.textContent = `Connected · ${acc.username}`;
+      importBtn.style.display = 'block';
+      connectBtn.style.display = 'none';
+      await refreshLatestFileName(token);
+    } else {
+      statusEl.textContent = 'Not connected';
+      connectBtn.style.display = 'block';
+      importBtn.style.display = 'none';
+    }
+  } catch(e) {
+    statusEl.textContent = 'Not connected';
+    connectBtn.style.display = 'block';
+    importBtn.style.display = 'none';
+  }
+}
+
+async function connectOneDrive() {
+  try {
+    const app = await getMSAL();
+    if (isMobileOrPWA()) {
+      // Mobile/PWA: popup is blocked — use redirect flow instead.
+      // Page will navigate away; login completes on return via handleRedirectPromise().
+      await app.loginRedirect({ scopes: OD_SCOPES });
+    } else {
+      const res = await app.loginPopup({ scopes: OD_SCOPES });
+      app.setActiveAccount(res.account);
+      await initOneDrive();
+    }
+  } catch(e) {
+    const msg = e.errorCode || e.message || String(e);
+    toast('Login error: ' + msg);
+    console.error('MSAL error:', e);
+  }
+}
+
+async function refreshLatestFileName(token) {
+  const latestEl = document.getElementById('odLatest');
+  if (!latestEl) return;
+  try {
+    const info = await fetchLatestCSVInfo(token);
+    latestEl.textContent = info ? `Latest: ${info.name}` : 'No CSV files found in folder';
+  } catch { latestEl.textContent = ''; }
+}
+
+async function fetchLatestCSVInfo(token) {
+  const url = `https://graph.microsoft.com/v1.0/me/drive/root:/${OD_FOLDER}:/children?$select=name,id&$top=100`;
+  const r   = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!r.ok) throw new Error('Could not read OneDrive folder');
+  const items = (await r.json()).value || [];
+  const csvs  = items.filter(f => /^1Money_\d{2}_\d{2}_\d{4}\.csv$/i.test(f.name));
+  if (!csvs.length) return null;
+  // Sort by date embedded in filename: 1Money_DD_MM_YYYY.csv
+  csvs.sort((a, b) => {
+    const parse = n => { const p = n.replace('.csv','').split('_'); return new Date(`${p[3]}-${p[2]}-${p[1]}`); };
+    return parse(b.name) - parse(a.name);
+  });
+  return csvs[0];
+}
+
+async function importFromOneDrive() {
+  const btn = document.getElementById('odImportBtn');
+  const latestEl = document.getElementById('odLatest');
+  btn.disabled = true;
+  btn.textContent = 'Fetching…';
+  try {
+    const token = await getODToken();
+    if (!token) { await connectOneDrive(); return; }
+    const info = await fetchLatestCSVInfo(token);
+    if (!info) { toast('No CSV files found in OneDrive folder'); return; }
+    latestEl.textContent = `Importing: ${info.name}…`;
+    const dlUrl = `https://graph.microsoft.com/v1.0/me/drive/root:/${OD_FOLDER}/${info.name}:/content`;
+    const dlRes = await fetch(dlUrl, { headers: { Authorization: `Bearer ${token}` } });
+    if (!dlRes.ok) throw new Error('Could not download file');
+    const text = await dlRes.text();
+    const { transactions, balances } = parseCSVFile(text);
+    if (!transactions.length) { toast('No transactions found in file'); return; }
+    btn.textContent = 'Importing…';
+    // Deduplicate
+    const dates = transactions.map(t => t.date).sort();
+    const existing = await dbGet('transactions', `?date=gte.${dates[0]}&date=lte.${dates[dates.length-1]}&select=date,type,from_account,category,amount`);
+    const existingKeys = new Set(existing.map(dedupKey));
+    const newTx = transactions.filter(t => !existingKeys.has(dedupKey(t)));
+    // Insert in batches
+    for (let i = 0; i < newTx.length; i += 100)
+      await dbPost('transactions', newTx.slice(i, i+100));
+    await updateAccountBalances(balances);
+    await syncMortgagePrincipal(newTx, balances);
+    await dbPost('import_log', { filename: info.name, row_count: newTx.length });
+    toast(`✅ ${newTx.length} new transactions imported`);
+    latestEl.textContent = `Latest: ${info.name}`;
+    loadImportLog();
+    if (activeTab === 'dashboard') loadDashboard();
+  } catch(e) {
+    toast('Import failed: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '⬇ Import Latest CSV';
+  }
+}
+
+async function wipeTransactions() {
+  const confirmed = confirm('Delete ALL transactions? This cannot be undone.\n\nAccount balances will be kept.');
+  if (!confirmed) return;
+  const confirmed2 = confirm('Are you sure? This deletes everything.');
+  if (!confirmed2) return;
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/transactions?date=gte.2000-01-01`, {
+      method: 'DELETE', headers: await authHeaders()
+    });
+    if (!r.ok) throw new Error(await r.text());
+    toast('✅ All transactions wiped');
+    loadImportLog();
+    if (activeTab === 'dashboard') loadDashboard();
+  } catch(e) { toast('Wipe failed: ' + e.message); }
+}
+
+// ── CSV Import ──────────────────────────────────────────────────────────────
+
+const MONTH_KEYS = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+
+function parseCSVLine(line) {
+  const result = [];
+  let field = '', inQuote = false;
+  for (const ch of line) {
+    if (ch === '"') { inQuote = !inQuote; }
+    else if (ch === ',' && !inQuote) { result.push(field); field = ''; }
+    else { field += ch; }
+  }
+  result.push(field);
+  return result;
+}
+
+function csvToISO(dateStr) {
+  const [d, m, y] = dateStr.split('/');
+  return `${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;
+}
+
+function csvToMonthYear(dateStr) {
+  const [, m, y] = dateStr.split('/');
+  return `${MONTH_KEYS[parseInt(m)-1]}-${y.slice(-2)}`;
+}
+
+function parseCategoryField(field) {
+  const s = field.trim();
+  const match = s.match(/^(.+?)\s*\(\s*(.+?)\s*\)\s*$/);
+  if (match) return { category: match[1].trim(), sub_category: match[2].trim() };
+  return { category: s, sub_category: null };
+}
+
+function parseCSVFile(text) {
+  const transactions = [], balances = [];
+  let section = 'none';
+
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const f = parseCSVLine(line);
+
+    if (f[0] === 'DATE' && f[1] === 'TYPE') { section = 'tx'; continue; }
+    if (f[0] === 'NAME' && f[1] === 'BALANCE') { section = 'bal'; continue; }
+
+    if (section === 'tx') {
+      if (!/^\d{2}\/\d{2}\/\d{4}$/.test(f[0])) continue;
+      const [dateStr, type, fromAcc, toField, amount, currency, , , tags, notes] = f;
+      const { category, sub_category } = parseCategoryField(toField);
+      transactions.push({
+        date: csvToISO(dateStr),
+        month_year: csvToMonthYear(dateStr),
+        type: type.trim(),
+        from_account: fromAcc.trim(),
+        category,
+        sub_category,
+        amount: parseFloat(amount),
+        currency: currency.trim(),
+        notes: notes?.trim() || null,
+        tags: tags?.trim() || null
+      });
+    }
+
+    if (section === 'bal') {
+      if (!f[0]?.trim()) continue;
+      balances.push({ name: f[0].trim(), balance: parseFloat(f[1]), currency: (f[2]||'EUR').trim() });
+    }
+  }
+  return { transactions, balances };
+}
+
+function dedupKey(t) {
+  return `${t.date}|${t.type}|${t.from_account}|${t.category}|${t.amount}`;
+}
+
+let pendingImport = null;
+
+document.getElementById('csvInput').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const preview = document.getElementById('importPreview');
+  preview.style.display = 'block';
+  preview.innerHTML = '<div class="spinner"></div>';
+
+  try {
+    const text = await file.text();
+    const { transactions, balances } = parseCSVFile(text);
+
+    if (transactions.length === 0) { toast('No transactions found in file'); preview.style.display='none'; return; }
+
+    const dates = transactions.map(t => t.date).sort();
+    const existing = await dbGet('transactions', `?date=gte.${dates[0]}&date=lte.${dates[dates.length-1]}&select=date,type,from_account,category,amount`);
+    const existingKeys = new Set(existing.map(dedupKey));
+    const newTx = transactions.filter(t => !existingKeys.has(dedupKey(t)));
+
+    pendingImport = { newTx, balances, filename: file.name };
+    renderImportPreview(file.name, transactions.length, newTx.length, balances);
+  } catch(err) {
+    preview.innerHTML = `<div class="card" style="color:var(--red)">Error: ${err.message}</div>`;
+  }
+});
+
+function renderImportPreview(filename, total, newCount, balances) {
+  const skipped = total - newCount;
+  const balRows = balances.map(b => `
+    <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:0.875rem">
+      <span>${b.name}</span>
+      <span style="font-weight:600;${b.balance<0?'color:var(--red)':''}">${fmt(b.balance,2)}</span>
+    </div>`).join('');
+
+  document.getElementById('importPreview').innerHTML = `
+    <div class="card" style="border-left:4px solid var(--accent-2)">
+      <div class="card-title">Ready to import</div>
+      <div style="font-size:0.875rem;line-height:2">
+        📄 <strong>${filename}</strong><br>
+        ✅ <strong>${newCount}</strong> new transactions<br>
+        ${skipped ? `⏭️ <strong>${skipped}</strong> already imported (skipped)` : ''}
+      </div>
+    </div>
+    ${balances.length ? `<div class="card"><div class="card-title">Account balances to update</div>${balRows}</div>` : ''}
+    ${newCount > 0 ? `
+      <button class="btn btn-primary btn-block" id="confirmBtn" onclick="confirmImport()">
+        Import ${newCount} transactions
+      </button>` : `
+      <div class="card" style="text-align:center;color:var(--muted);padding:20px">
+        All transactions already imported.
+      </div>`}
+    ${balances.length && newCount === 0 ? `
+      <button class="btn btn-primary btn-block" style="margin-top:8px" onclick="updateBalancesOnly()">
+        Update balances only
+      </button>` : ''}
+    <button class="btn btn-secondary btn-block" style="margin-top:8px" onclick="cancelImport()">Cancel</button>
+  `;
+}
+
+async function confirmImport() {
+  const btn = document.getElementById('confirmBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Importing…'; }
+  try {
+    const { newTx, balances, filename } = pendingImport;
+    for (let i = 0; i < newTx.length; i += 100)
+      await dbPost('transactions', newTx.slice(i, i+100));
+    await updateAccountBalances(balances);
+    await syncMortgagePrincipal(newTx, balances);
+    await dbPost('import_log', { filename, row_count: newTx.length });
+    toast(`✅ ${newTx.length} transactions imported`);
+    cancelImport();
+    loadImportLog();
+    if (activeTab === 'dashboard') loadDashboard();
+  } catch(err) {
+    toast('Import failed: ' + err.message);
+    if (btn) { btn.disabled = false; btn.textContent = 'Retry'; }
+  }
+}
+
+async function updateAccountBalances(balances) {
+  for (const b of balances)
+    await dbPatch('accounts', `?name=eq.${encodeURIComponent(b.name)}`,
+      { balance: b.balance, last_updated: new Date().toISOString().split('T')[0] });
+}
+
+// After every import, reduce Mortgage Principal balance by any principal payments in newTx
+async function syncMortgagePrincipal(newTx, csvBalances = []) {
+  if (csvBalances.some(b => b.name === 'Mortgage Principal')) return;
+  const paid = newTx
+    .filter(t => t.category === 'Mortgage Principal' && t.type === 'Expense')
+    .reduce((s, t) => s + +t.amount, 0);
+  if (!paid) return;
+  const rows = await dbGet('accounts', '?name=eq.Mortgage Principal&select=balance').catch(() => []);
+  if (!rows.length) return;
+  const newBal = +rows[0].balance + paid; // liability is negative, paid reduces it toward 0
+  await dbPatch('accounts', '?name=eq.Mortgage%20Principal',
+    { balance: newBal, last_updated: new Date().toISOString().split('T')[0] });
+}
+
+async function updateBalancesOnly() {
+  try {
+    await updateAccountBalances(pendingImport.balances);
+    toast('✅ Balances updated');
+    cancelImport();
+    if (activeTab === 'balances') loadBalances();
+  } catch(err) { toast('Error: ' + err.message); }
+}
+
+function cancelImport() {
+  pendingImport = null;
+  document.getElementById('importPreview').style.display = 'none';
+  document.getElementById('csvInput').value = '';
+}
+
+async function loadImportLog() {
+  const el = document.getElementById('importLog');
+  if (!el) return;
+  try {
+    const [logs, accounts] = await Promise.all([
+      dbGet('import_log', '?order=imported_at.desc&limit=10'),
+      dbGet('accounts', '?select=name,balance,last_updated')
+    ]);
+
+    // Property section — read-only, managed entirely from Mortgage tab
+    const acctMap2 = {};
+    accounts.forEach(a => { acctMap2[a.name] = a; });
+    const propAccounts = ['House', 'Mortgage Principal'].map(n => acctMap2[n]).filter(Boolean);
+    const propRows = propAccounts.map(a => {
+      const bal = +a.balance;
+      const isNeg = bal < 0;
+      const label = a.name === 'House' ? 'House Value' : 'Outstanding Balance';
+      const sub   = a.name === 'House' ? 'value history tracked in Mortgage tab' : 'updated when payments are logged';
+      return `
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--border)">
+        <div>
+          <div style="font-size:0.85rem;font-weight:500;color:var(--text)">${label}</div>
+          <div style="font-size:0.68rem;color:var(--muted)">${a.last_updated || 'never updated'} · ${sub}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px">
+          <div style="font-size:0.9rem;font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'}">${fmt(Math.abs(bal),0)}</div>
+          <button onclick="switchTab('mortgage')"
+            style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--accent);cursor:pointer;font-size:0.72rem;padding:4px 8px;font-family:var(--font)">→ Mortgage</button>
+        </div>
+      </div>`;
+    }).join('');
+
+    const manualSection = `
+      <div class="section-label">Property</div>
+      <div style="font-size:0.7rem;color:var(--muted);margin-bottom:8px;padding:0 2px">House value and mortgage balance are managed in the Mortgage tab to keep full history.</div>
+      <div class="card" style="padding:0;margin-bottom:16px;overflow:hidden">
+        ${propRows}
+      </div>`;
+
+    const logSection = `<div class="section-label">Import History</div>` + (
+      !logs.length
+        ? '<div style="text-align:center;color:var(--muted);padding:20px;font-size:0.875rem">No imports yet</div>'
+        : '<div class="card">' + logs.map(l => `
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)">
+              <div>
+                <div style="font-size:0.875rem;font-weight:500">${l.filename}</div>
+                <div style="font-size:0.75rem;color:var(--muted)">${new Date(l.imported_at).toLocaleDateString('es-ES')}</div>
+              </div>
+              <div style="font-size:0.85rem;color:var(--muted)">${l.row_count} rows</div>
+            </div>`).join('') + '</div>'
+    );
+
+    el.innerHTML = manualSection + logSection;
+  } catch(e) { el.innerHTML = ''; }
+}
+
+// ── Init ────────────────────────────────────────────────────────────────────
+// ── Sign-in ─────────────────────────────────────────────────────────────────
+// Single owner account; sign-ups are disabled in Supabase Auth, so
+// signInWithOtp never creates users (shouldCreateUser:false as well).
+function escHtml(t) { return String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function authMsg(t, err = false) { const el = document.getElementById('authMsg'); el.textContent = t; el.classList.toggle('err', err); }
+function showLogin() { document.body.classList.add('locked'); document.getElementById('authGate').classList.add('show'); }
+function hideLogin() { document.body.classList.remove('locked'); document.getElementById('authGate').classList.remove('show'); authMsg(''); }
+
+async function signInPasskey() {
+  if (!window.PublicKeyCredential) return authMsg('This browser does not support passkeys. Use the email code.', true);
+  authMsg('Waiting for passkey…');
+  const { error } = await sb.auth.signInWithPasskey();
+  if (error) return authMsg(error.code === 'webauthn_credential_not_found'
+    ? 'No passkey for this site yet. Sign in with an email code, then add one in Settings.'
+    : (error.message || 'Passkey sign-in failed'), true);
+}
+async function sendOtp() {
+  const email = document.getElementById('authEmail').value.trim();
+  if (!email) return authMsg('Enter your email', true);
+  authMsg('Sending…');
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+  // Same message either way: don't reveal whether the address is the owner's.
+  if (error && error.status !== 422 && error.status !== 400) return authMsg(error.message, true);
+  document.getElementById('otpStep1').style.display = 'none';
+  document.getElementById('otpStep2').style.display = '';
+  authMsg('If that address is the owner account, a code is on its way.');
+  document.getElementById('authCode').focus();
+}
+async function verifyOtp() {
+  const email = document.getElementById('authEmail').value.trim();
+  const token = document.getElementById('authCode').value.trim();
+  if (!token) return authMsg('Enter the code', true);
+  authMsg('Checking…');
+  const { error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
+  if (error) return authMsg('That code did not work. Try again or request a new one.', true);
+}
+function otpBack() {
+  document.getElementById('otpStep2').style.display = 'none';
+  document.getElementById('otpStep1').style.display = '';
+  authMsg('');
+}
+
+async function renderSecurity() {
+  const { data: { user } } = await sb.auth.getUser();
+  document.getElementById('secWho').textContent = user ? `Signed in as ${user.email}` : '—';
+  const box = document.getElementById('secPasskeys');
+  const { data, error } = await sb.auth.passkey.list();
+  if (error) { box.innerHTML = `<div style="font-size:0.78rem;color:var(--muted)">Passkeys unavailable: ${escHtml(error.message)}</div>`; return; }
+  box.innerHTML = data.length
+    ? data.map(k => `<div class="pk-row"><span>🔑 ${escHtml(k.friendly_name || 'Passkey')}<br><span style="color:var(--muted);font-size:0.7rem">added ${escHtml((k.created_at||'').slice(0,10))}${k.last_used_at ? ' · last used ' + escHtml(k.last_used_at.slice(0,10)) : ''}</span></span><button onclick="removePasskey('${escHtml(k.id)}')">Remove</button></div>`).join('')
+    : '<div style="font-size:0.78rem;color:var(--muted)">No passkeys yet. Add one on each device you use (or let iCloud / Google sync it).</div>';
+}
+async function addPasskey() {
+  const { error } = await sb.auth.registerPasskey();
+  if (error) return toast(error.code === 'webauthn_credential_exists' ? 'This device already has a passkey' : 'Passkey not added: ' + error.message);
+  toast('✅ Passkey added');
+  renderSecurity();
+}
+async function removePasskey(id) {
+  if (!confirm('Remove this passkey? You can still sign in with an email code.')) return;
+  const { error } = await sb.auth.passkey.delete({ passkeyId: id });
+  if (error) return toast('Remove failed: ' + error.message);
+  renderSecurity();
+}
+async function signOut() {
+  if (!confirm('Sign out on this device?')) return;
+  await sb.auth.signOut({ scope: 'local' });
+}
+
+// ── App start ───────────────────────────────────────────────────────────────
+let appStarted = false;
+async function startApp() {
+  hideLogin();
+  if (appStarted) return;
+  appStarted = true;
+  const dot = document.getElementById('connDot');
+  try {
+    await loadAccountConfig();
+    dot.classList.add('ok');
+    dot.title = 'Connected';
+  } catch(e) {
+    dot.classList.add('err');
+    dot.title = 'Connection failed';
+    toast('Cannot connect to database');
+  }
+  loadDashboard();
+  renderSecurity();
+  const { data } = await sb.auth.passkey.list();
+  if (data && data.length === 0 && window.PublicKeyCredential) toast('Tip: add a passkey in Settings → Security');
+}
+
+sb.auth.onAuthStateChange((event, session) => {
+  if (event === 'SIGNED_OUT') { appStarted = false; location.reload(); return; }
+  if (session && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) setTimeout(startApp, 0);
+  if (!session && event === 'INITIAL_SESSION') showLogin();
+});
+</script>
+</body>
+</html>
