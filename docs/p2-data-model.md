@@ -40,7 +40,7 @@ REFERENCES / TRIGGER for `authenticated`. Amounts are `numeric(14,2)` in the acc
 |---|---|
 | `id` uuid PK | |
 | `account_id` → accounts | `on delete cascade` |
-| `kind` | `iban_suffix` (recommended: last 4–6 characters of the IBAN), `iban` (full, if the owner prefers), `card_suffix` (last 4 digits on the card PDF), `settlement_text` (text in the current-account line that pays the card), `file_label` (the "Account name" column of the savings file) |
+| `kind` | `iban_suffix` (recommended: last 4–6 characters of the IBAN), `iban` (full, if the owner prefers), `card_suffix` (last 4 digits on the card PDF), `settlement_text` (text in the current-account line that pays the card), `file_label` (the savings file's **"Account"** column: letters + digits, one value per savings account; its "Account name" column is the same for every account, so it cannot tell them apart) |
 | `value` | normalised (upper case, no spaces); unique per `kind` |
 
 Used twice: the parser maps each line's own-account column to an account (exactly one match, else
@@ -168,7 +168,7 @@ Dismiss is a plain PATCH of `status` (nothing else changes). Links written by th
 ## How bank accounts are identified (no identifier in the repo)
 
 1. The owner opens Settings → Bank accounts and, for each account with a bank file, types an identifier: the last
-   4–6 characters of its IBAN (`iban_suffix`), or for the savings file the "Account name" label (`file_label`), and
+   4–6 characters of its IBAN (`iban_suffix`), or for the savings file the value of its "Account" column (`file_label`), and
    for the card the settlement text that appears on the current account and the card's last 4 digits.
 2. The parser reads the file's own-account column for each line and keeps the account whose identifier matches;
    zero or several matches → `unknown_account`, and the Inbox shows "add an identifier" for that file.

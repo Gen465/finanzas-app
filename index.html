@@ -4544,7 +4544,7 @@ const BK_KINDS = [
   ['iban',            'Full IBAN',              'Only if you prefer the whole IBAN; the ending is enough. Letters and digits, no spaces.'],
   ['card_suffix',     'Card last 4 digits',     'The last 4 digits printed on the card.'],
   ['settlement_text', 'Card settlement text',   'Text that appears on the current-account line that pays this card. Spaces inside are kept as single spaces.'],
-  ['file_label',      'Savings file name',      'The "Account name" column of the savings export, exactly as it appears there.'],
+  ['file_label',      'Savings file account',     'The "Account" column of the savings export (letters and digits, e.g. X 111-11111), as it appears there. The "Account name" column is the same for all accounts.'],
 ];
 const BK_ALNUM = ['iban', 'iban_suffix', 'card_suffix'];   // the DB allows only A–Z and 0–9 for these kinds
 let BK = { idents: [], anchors: [], rules: [] };
@@ -5318,6 +5318,205 @@ function reconBalance(input) {
   return out;
 }
 // </recon-pure>
+
+// ── CSV parsers for bank exports (pure: no DOM, no network) ─────────────────
+// tests/csv-parsers.test.js evaluates exactly this block between the markers.
+// Formats (structure only): current account = `;`, quoted, Date YYYYMMDD, no currency column (EUR), one own-account
+// column holding the IBAN; savings = `;`, quoted, ISO dates, Currency column, ONE FILE FOR SEVERAL ACCOUNTS, told
+// apart by the "Account" column (the "Account name" column is the same for all). Both: decimal comma, unsigned
+// amount + Debit/Credit, Resulting balance per line, newest line first (also within one day), CRLF.
+// <csv-pure>
+const CSV_PARSER_VERSION = 'c1';
+const CSV_SPECS = {
+  bank_csv_current: {
+    need: ['Date', 'Name / Description', 'Account', 'Counterparty', 'Code', 'Debit/credit', 'Amount (EUR)', 'Transaction type', 'Notifications', 'Resulting balance'],
+    amount: 'Amount (EUR)', currency: null, defaultCurrency: 'EUR', name: 'Name / Description', desc: 'Notifications', tag: 'Tag', own: 'Account'
+  },
+  bank_csv_savings: {
+    need: ['Date', 'Description', 'Account', 'Account name', 'Counterparty', 'Debit/credit', 'Amount', 'Currency', 'Transaction type', 'Notifications', 'Resulting balance'],
+    amount: 'Amount', currency: 'Currency', defaultCurrency: null, name: null, desc: 'Description', tag: null, own: 'Account'
+  }
+};
+
+// RFC-4180 style records: quotes, "" escapes, delimiter / newline inside quotes, CRLF or LF, BOM, trailing blank lines.
+function csvRecords(text, delim = ';') {
+  const s = String(text ?? '').replace(/^﻿/, '');
+  const out = [];
+  let rec = [], f = '', q = false, any = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) {
+      if (c === '"') { if (s[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c;
+    } else if (c === '"') { q = true; any = true; }
+    else if (c === delim) { rec.push(f); f = ''; any = true; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && s[i + 1] === '\n') i++;
+      if (any || f !== '' || rec.length) { rec.push(f); out.push(rec); }
+      rec = []; f = ''; any = false;
+    } else { f += c; any = true; }
+  }
+  if (any || f !== '' || rec.length) { rec.push(f); out.push(rec); }
+  return out.filter(r => r.some(x => x.trim() !== ''));
+}
+
+// → 'bank_csv_current' | 'bank_csv_savings' | 'onemoney_csv' | null, from the header row only.
+function csvDetect(text) {
+  const head = String(text ?? '').replace(/^﻿/, '').split(/\r?\n/).slice(0, 12);
+  const first = (csvRecords(head[0] || '')[0] || []).map(x => x.trim());
+  for (const [kind, spec] of Object.entries(CSV_SPECS)) if (spec.need.every(n => first.includes(n))) return kind;
+  if (head.some(l => /^"?DATE"?,"?TYPE"?,/.test(l.trim()))) return 'onemoney_csv';
+  return null;
+}
+
+// "1.234,56" / "12,5" / "7" → integer cents (null if not a plain decimal-comma number). Optional leading minus.
+function csvCents(txt) {
+  let s = String(txt ?? '').replace(/[\s ]/g, '');
+  const neg = s.startsWith('-'); if (neg) s = s.slice(1);
+  if (!/^(\d{1,3}(\.\d{3})+|\d+)(,\d{1,2})?$/.test(s)) return null;
+  const [i, d = ''] = s.replace(/\./g, '').split(',');
+  const c = Number(i) * 100 + Number((d + '00').slice(0, 2));
+  return neg ? -c : c;
+}
+// YYYYMMDD or YYYY-MM-DD → ISO, or null when it is not a real calendar date.
+function csvDate(txt) {
+  const m = String(txt ?? '').trim().match(/^(\d{4})-?(\d{2})-?(\d{2})$/);
+  if (!m) return null;
+  const [y, mo, d] = [+m[1], +m[2], +m[3]], t = new Date(Date.UTC(y, mo - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d ? `${m[1]}-${m[2]}-${m[3]}` : null;
+}
+const csvIdent = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');       // IBAN-like comparison
+const csvLabel = s => String(s ?? '').trim().toUpperCase().replace(/\s+/g, ' ');       // file_label comparison (same as the Settings form)
+
+// text → { lines, errors, fileError }. Lines in FILE order. Debit = negative. Errors carry the data-row number and a
+// code, never the row's content. `own_ident` is the own-account column, used only to resolve the account: never stored.
+function csvParseBank(text, kind) {
+  const spec = CSV_SPECS[kind];
+  if (!spec) return { lines: [], errors: [], fileError: 'unsupported_kind' };
+  const recs = csvRecords(text);
+  if (!recs.length) return { lines: [], errors: [], fileError: 'empty' };
+  const head = recs[0].map(x => x.trim()), idx = {};
+  const miss = spec.need.filter(n => !head.includes(n));
+  if (miss.length) return { lines: [], errors: [], fileError: 'missing_columns:' + miss.join('|') };
+  head.forEach((h, i) => { if (!(h in idx)) idx[h] = i; });
+  const get = (r, name) => (name && name in idx ? String(r[idx[name]] ?? '') : '').trim();
+  const orNull = s => (s === '' ? null : s);
+  const lines = [], errors = [];
+  recs.slice(1).forEach((r, n) => {
+    const line_no = n + 1, err = code => errors.push({ line_no, code });
+    if (r.length < head.length) return err('short_row');
+    const date = csvDate(get(r, 'Date'));
+    if (!date) return err('bad_date');
+    const dir = get(r, 'Debit/credit').toLowerCase();
+    const sign = dir === 'debit' || dir === 'af' ? -1 : dir === 'credit' || dir === 'bij' ? 1 : 0;
+    if (!sign) return err('bad_direction');
+    const ac = csvCents(get(r, spec.amount));
+    if (ac == null || ac < 0) return err('bad_amount');
+    if (ac === 0) return err('zero_amount');
+    const bt = get(r, 'Resulting balance'), bc = bt === '' ? null : csvCents(bt);
+    if (bt !== '' && bc == null) return err('bad_balance');
+    const currency = (spec.currency ? get(r, spec.currency) : spec.defaultCurrency).toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) return err('bad_currency');
+    lines.push({
+      line_no, date, value_date: null, amount: sign * ac / 100, currency, balance_after: bc == null ? null : bc / 100,
+      counterparty_name: orNull(get(r, spec.name)), counterparty_ident: orNull(get(r, 'Counterparty')),
+      description: orNull(get(r, spec.desc)), code: orNull(get(r, 'Code')), tx_kind: orNull(get(r, 'Transaction type')),
+      notifications: orNull(get(r, 'Notifications')), tag: orNull(get(r, spec.tag)),
+      account_id: null, own_ident: get(r, spec.own)
+    });
+  });
+  return { lines, errors, fileError: null };
+}
+
+// Sets account_id from the identifiers: iban (equal), iban_suffix (ends with), file_label (equal after upper-casing
+// and single spaces). Exactly one distinct account → account_id; none → 'unknown'; several → 'ambiguous'. With
+// `accounts` given, a line whose currency differs from its account's is refused ('currency_mismatch', never converted).
+function csvResolveAccounts(lines, identifiers, accounts) {
+  const cur = {}; (accounts || []).forEach(a => { cur[a.id] = a.currency; });
+  const cache = {};
+  const pick = own => {
+    if (own in cache) return cache[own];
+    const id = csvIdent(own), lab = csvLabel(own), hit = new Set();
+    for (const x of identifiers || []) {
+      if (x.kind === 'iban' && id && csvIdent(x.value) === id) hit.add(x.account_id);
+      else if (x.kind === 'iban_suffix' && id && csvIdent(x.value) && id.endsWith(csvIdent(x.value))) hit.add(x.account_id);
+      else if (x.kind === 'file_label' && lab && csvLabel(x.value) === lab) hit.add(x.account_id);
+    }
+    return (cache[own] = [...hit]);
+  };
+  return lines.map(l => {
+    const hit = pick(l.own_ident);
+    let account_id = null, resolution = hit.length === 1 ? 'ok' : hit.length ? 'ambiguous' : 'unknown';
+    if (hit.length === 1) {
+      account_id = hit[0];
+      if (accounts && cur[account_id] && cur[account_id] !== l.currency) { account_id = null; resolution = 'currency_mismatch'; }
+    }
+    return { ...l, account_id, resolution };
+  });
+}
+
+// One statement per account (lines without an account are left out). The chain test is previous balance + amount =
+// resulting balance, in the file's own direction: it is tried newest-first and oldest-first and the better fit wins.
+// opening_balance = balance before the chronologically first line, closing_balance = after the last.
+function csvStatements(lines) {
+  const by = new Map();
+  lines.forEach(l => { if (l.account_id) { if (!by.has(l.account_id)) by.set(l.account_id, []); by.get(l.account_id).push(l); } });
+  const out = [];
+  for (const [account_id, ls0] of by) {
+    const ls = [...ls0].sort((a, b) => a.line_no - b.line_no);
+    const c = x => Math.round(x * 100);
+    const allBal = ls.every(l => l.balance_after != null);
+    const breaksOf = chrono => chrono.reduce((acc, l, i) => (i && c(chrono[i - 1].balance_after) + c(l.amount) !== c(l.balance_after) ? acc.concat(l.line_no) : acc), []);
+    let chrono = [...ls].reverse(), breaks = null;                       // file is newest-first (both known formats)
+    if (allBal) {
+      const desc = breaksOf(chrono), asc = breaksOf(ls);
+      if (asc.length < desc.length) { chrono = ls; breaks = asc; } else breaks = desc;
+    } else if (ls.length > 1 && ls[0].date < ls[ls.length - 1].date) chrono = ls;
+    const first = chrono[0], last = chrono[chrono.length - 1];
+    const dates = ls.map(l => l.date).sort();
+    out.push({
+      account_id, period_from: dates[0], period_to: dates[dates.length - 1], line_count: ls.length,
+      opening_balance: first.balance_after == null ? null : (c(first.balance_after) - c(first.amount)) / 100,
+      closing_balance: last.balance_after == null ? null : last.balance_after,
+      chain_ok: allBal ? breaks.length === 0 : null, chain_breaks: allBal ? breaks.length : 0,
+      direction: chrono === ls && ls.length > 1 ? 'oldest_first' : 'newest_first'
+    });
+  }
+  return out;
+}
+
+async function csvSha256(data) {                                          // string or ArrayBuffer/Uint8Array → hex
+  const buf = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+  const h = await globalThis.crypto.subtle.digest('SHA-256', buf);
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+// Stable key per line, unique per account. With a resulting balance: 'b1:' + sha256(account|date|cents|balance cents),
+// which survives the bank rewording a description and gives two identical-looking lines different keys. Without one:
+// 'b2:' + sha256(account|date|cents|normalised description|occurrence), occurrence = nth identical line (1, 2, …).
+async function bankRef(line, occurrence = 1) {
+  const cents = Math.round(line.amount * 100), acct = line.account_id || 'unknown';
+  if (line.balance_after != null) return 'b1:' + await csvSha256(`${acct}|${line.date}|${cents}|${Math.round(line.balance_after * 100)}`);
+  const d = String(line.description ?? line.counterparty_name ?? '').toUpperCase().replace(/\s+/g, ' ').trim();
+  return 'b2:' + await csvSha256(`${acct}|${line.date}|${cents}|${d}|${occurrence}`);
+}
+// Adds bank_ref to every line (occurrence counted per account, in file order).
+async function csvAssignRefs(lines) {
+  const seen = {};
+  return Promise.all(lines.map(l => {
+    const k = `${l.account_id}|${l.date}|${Math.round(l.amount * 100)}|${String(l.description ?? l.counterparty_name ?? '').toUpperCase().replace(/\s+/g, ' ').trim()}`;
+    seen[k] = (seen[k] || 0) + 1;
+    return bankRef(l, seen[k]).then(bank_ref => ({ ...l, bank_ref }));
+  }));
+}
+// The bank_lines columns, nothing else: own_ident / resolution never reach the database.
+const CSV_DB_FIELDS = ['line_no', 'account_id', 'date', 'value_date', 'amount', 'currency', 'balance_after', 'counterparty_name',
+  'counterparty_ident', 'description', 'code', 'tx_kind', 'notifications', 'tag', 'bank_ref'];
+const csvForDb = line => Object.fromEntries(CSV_DB_FIELDS.map(k => [k, line[k] ?? null]));
+// Bytes → text: UTF-8, else Windows-1252 (a BOM is stripped later by csvRecords).
+function csvDecode(bytes) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch(e) { return new TextDecoder('windows-1252').decode(bytes); }
+}
+// </csv-pure>
 
 // ── Recurring rules (Settings) ──────────────────────────────────────────────
 // public.recurring_rules is used as it is. A rule describes the schedule; the

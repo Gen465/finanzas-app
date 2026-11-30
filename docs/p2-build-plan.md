@@ -58,7 +58,7 @@ Prompt:
 >   line_no, and `own_ident` (the own-account column, normalised, used only to resolve the account; never stored).
 >   `;` separator, quotes with escaped quotes, decimal comma, empty trailing lines, BOM.
 > - `csvResolveAccounts(lines, identifiers)` → sets `account_id` per line (`iban` equal, `iban_suffix` endsWith,
->   `file_label` equal for the savings file's account-name column); 0 or 2+ matches → `account_id: null`.
+>   `file_label` equal, after upper-casing and single spaces, for the savings file's **Account** column); 0 or 2+ matches → `account_id: null`.
 > - `csvStatements(lines)` → one statement per account: period_from / period_to, opening_balance (first
 >   `balance_after − amount`), closing_balance, line_count, `chain_ok` / `chain_breaks` (previous balance + amount =
 >   balance_after, in file order, either sort direction).
