@@ -580,6 +580,11 @@
     .ae-name { display:block; font-size:var(--fs-base); font-weight:600; }
     .ae-meta { display:block; font-size:var(--fs-2xs); color:var(--muted); margin-top:2px; }
     .ae-chev { color:var(--muted); font-size:var(--fs-lg); }
+    .ae-row[aria-expanded="true"] > .ae-chev { transform:rotate(90deg); }
+    .ae-grp { padding:14px 16px 4px; font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:0.07em; color:var(--muted); border-top:1px solid var(--border); }
+    .sec-top { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:var(--fs-sm); color:var(--muted); }
+    .sec-top > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #secCard #secPasskeys { margin:8px 0; }
     .ae-form { padding:12px 16px 14px; background:var(--bg); border-top:1px solid var(--border); border-bottom:1px solid var(--border); }
     .ae-form:first-child { border-top:none; }
     .ae-form label { display:block; font-size:var(--fs-xs); font-weight:600; color:var(--muted); margin-bottom:10px; }
@@ -807,7 +812,7 @@
     .auth-msg { min-height:1.2em; font-size:var(--fs-xs); color:var(--muted); margin-top:10px; }
     .auth-msg.err { color:var(--red); }
     .auth-link { background:none; border:none; color:var(--accent-2); font:inherit; font-size:var(--fs-xs); cursor:pointer; margin-top:6px; }
-    .pk-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0;
+    .pk-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:4px 0; font-size:var(--fs-sm);
       border-bottom:1px solid var(--border); font-size:var(--fs-sm); }
     .pk-row:last-child { border-bottom:none; }
     .pk-row button { background:none; border:none; color:var(--red); font:inherit; font-size:var(--fs-xs); cursor:pointer; }
@@ -896,14 +901,6 @@
     <!-- Settings -->
     <div class="tab-panel" id="tab-settings">
 
-      <div class="section-label">Security</div>
-      <div class="card" id="secCard">
-        <div id="secWho" style="font-size:var(--fs-sm);color:var(--muted);margin-bottom:12px">—</div>
-        <div id="secPasskeys" style="margin-bottom:12px"></div>
-        <button class="btn btn-primary btn-block" onclick="addPasskey()">🔑 Add a passkey on this device</button>
-        <button class="btn btn-block" style="margin-top:8px" onclick="signOut()">Sign out</button>
-      </div>
-
       <div class="section-label">Appearance</div>
       <div class="card" id="themeCard">
         <div class="seg" id="themeSeg" role="group" aria-label="Appearance">
@@ -923,6 +920,9 @@
 
       <div class="section-label">Recurring</div>
       <div class="card ae-card" id="recEditor"><div class="spinner"></div></div>
+
+      <div class="section-label">Mortgage</div>
+      <div class="card ae-card" id="mtgSplitBox"><div class="spinner"></div></div>
 
       <div class="section-label">OneDrive Import</div>
       <div class="card" id="odCard">
@@ -952,6 +952,13 @@
       <div id="importPreview" style="display:none"></div>
 
       <div id="importLog"><div class="spinner"></div></div>
+
+      <div class="section-label">Security</div>
+      <div class="card" id="secCard">
+        <div class="sec-top"><span id="secWho">—</span><button type="button" class="ex-btn bk-sm" onclick="signOut()">Sign out</button></div>
+        <div id="secPasskeys"></div>
+        <button type="button" class="ex-btn bk-sm" onclick="addPasskey()">Add a passkey on this device</button>
+      </div>
 
       <div class="section-label">Danger Zone</div>
       <div class="card" style="border:1px solid var(--red-light)">
@@ -1264,7 +1271,7 @@ function switchTab(tab) {
   if (tab === 'balances')     loadBalances();
   if (tab === 'runway')       loadRunway();
   if (tab === 'mortgage')     loadMortgage();
-  if (tab === 'settings')     { loadImportLog(); initOneDrive(); renderAccountEditor(); renderRecurring(); }
+  if (tab === 'settings')     { loadImportLog(); initOneDrive(); renderAccountEditor(); renderRecurring(); renderMtgSplitSettings(); }
 }
 
 document.querySelectorAll('.nav-btn').forEach(b =>
@@ -3472,12 +3479,11 @@ async function loadMortgage() {
     const todayMk = monthKey(now.getMonth(), now.getFullYear());
     const yr     = yy(activeYear);
 
-    const [accounts, txMtg, evts, splitCfg] = await Promise.all([
+    const [accounts, txMtg, evts] = await Promise.all([
       loadAccounts(),
       // Fetch all years so the table and projection have full history
       txGet('?type=eq.Expense&category=like.Mortgage%25&select=amount,category,month_year'),
-      dbGet('mortgage_events', '?order=effective_from.asc').catch(e => { console.error('mortgage_events fetch failed:', e.message); return []; }),
-      mtgGetCfg()
+      dbGet('mortgage_events', '?order=effective_from.asc').catch(e => { console.error('mortgage_events fetch failed:', e.message); return []; })
     ]);
 
 
@@ -3764,7 +3770,6 @@ async function loadMortgage() {
           </table>
         </div>
       </div>` : ''}
-      ${mtgSplitCardHtml(splitCfg)}
       ${rateTrackerHTML}
       ${hvTrackerHTML}`;
   } catch(e) {
@@ -3778,9 +3783,8 @@ function mtgSplitCardHtml(cfg) {
   const accts = liveAccounts().filter(a => a.type !== 'mortgage' && a.type !== 'property');
   const opts = accts.map(a => `<option value="${a.id}"${cfg && cfg.account_id === a.id ? ' selected' : ''}>${escHtml(acctLabel(a))} (${escHtml(a.currency)})</option>`).join('');
   const inp = 'width:64px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit';
-  return `<div class="section-label">Automatic split of payments</div>
-    <div class="card" id="mtgSplitCard" style="margin-bottom:12px">
-      <p class="bk-help" style="margin:0 0 10px">When a bank line on the paying account looks like your mortgage payment, Inbox → Review suggests splitting it into interest (debt × rate ÷ 12) and principal. Nothing is saved until you accept.</p>
+  return `<div id="mtgSplitCard" style="padding:4px 16px 16px">
+      <p class="bk-help" style="margin:0 0 10px">Tells Inbox which account pays the mortgage. When a bank line there looks like the payment, Inbox → Review suggests splitting it into interest (debt × rate ÷ 12) and principal. Nothing changes until you accept.</p>
       <label class="bk-lbl" style="display:block;margin-bottom:8px">Paid from
         <select class="note-in" id="mtgCfgAcct"><option value="">— not set —</option>${opts}</select></label>
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:var(--fs-sm)">
@@ -3792,6 +3796,18 @@ function mtgSplitCardHtml(cfg) {
       <p class="bk-help" style="margin:10px 0 0">${cfg ? 'On. Tap Reconcile in Inbox to look for payments.' : 'Off.'}</p>
     </div>`;
 }
+// Settings → Mortgage: one row (On / Off), the set-up opens under it.
+let mtgSetOpen = false;
+async function renderMtgSplitSettings() {
+  const box = document.getElementById('mtgSplitBox');
+  if (!box) return;
+  let cfg = null;
+  try { if (!ACCOUNTS.length) await loadAccounts(); cfg = await mtgGetCfg(); }
+  catch(e) { box.innerHTML = `<div class="ae-msg">Could not load: ${escHtml(bkErrText(e))}</div>${dbRetryBtn()}`; return; }
+  box.innerHTML = `<button type="button" class="ae-row" id="mtgToggle" aria-expanded="${mtgSetOpen}"><span><span class="ae-name">Split mortgage payments</span>
+      <span class="ae-meta">${cfg ? 'On' : 'Off'} · interest and principal suggested in Inbox</span></span><span class="ae-chev" aria-hidden="true">›</span></button>${mtgSetOpen ? mtgSplitCardHtml(cfg) : ''}`;
+  box.querySelector('#mtgToggle').addEventListener('click', () => { mtgSetOpen = !mtgSetOpen; renderMtgSplitSettings(); });
+}
 async function mtgSaveCfg() {
   const acct = document.getElementById('mtgCfgAcct').value, from = parseInt(document.getElementById('mtgCfgFrom').value, 10),
     to = parseInt(document.getElementById('mtgCfgTo').value, 10), err = document.getElementById('mtgCfgErr');
@@ -3799,11 +3815,11 @@ async function mtgSaveCfg() {
   if (!(from >= 1 && to <= 31 && from <= to)) { err.textContent = 'Days must be between 1 and 31, the first not after the last.'; return; }
   try {
     await dbPost('app_settings', [{ key: 'mtg_split', value: JSON.stringify({ account_id: acct, day_from: from, day_to: to }) }], true);
-    toast('Saved ✓'); loadMortgage();
+    toast('Saved ✓'); renderMtgSplitSettings();
   } catch(e) { err.textContent = 'Not saved: ' + bkErrText(e); }
 }
 async function mtgClearCfg() {
-  try { await dbDelete('app_settings', '?key=eq.mtg_split'); toast('Turned off'); loadMortgage(); }
+  try { await dbDelete('app_settings', '?key=eq.mtg_split'); toast('Turned off'); renderMtgSplitSettings(); }
   catch(e) { document.getElementById('mtgCfgErr').textContent = 'Not saved: ' + bkErrText(e); }
 }
 
@@ -4318,7 +4334,7 @@ async function renderSecurity() {
   const { data, error } = await sb.auth.passkey.list();
   if (error) { box.innerHTML = `<div style="font-size:var(--fs-xs);color:var(--muted)">Passkeys unavailable: ${escHtml(error.message)}</div>`; return; }
   box.innerHTML = data.length
-    ? data.map(k => `<div class="pk-row"><span>🔑 ${escHtml(k.friendly_name || 'Passkey')}<br><span style="color:var(--muted);font-size:var(--fs-2xs)">added ${escHtml((k.created_at||'').slice(0,10))}${k.last_used_at ? ' · last used ' + escHtml(k.last_used_at.slice(0,10)) : ''}</span></span><button onclick="removePasskey('${escHtml(k.id)}')">Remove</button></div>`).join('')
+    ? data.map(k => `<div class="pk-row"><span>🔑 ${escHtml(k.friendly_name || 'Passkey')} <span style="color:var(--muted);font-size:var(--fs-2xs)">· added ${escHtml((k.created_at||'').slice(0,10))}</span></span><button onclick="removePasskey('${escHtml(k.id)}')">Remove</button></div>`).join('')
     : '<div style="font-size:var(--fs-xs);color:var(--muted)">No passkeys yet. Add one on each device you use (or let iCloud / Google sync it).</div>';
 }
 async function addPasskey() {
@@ -5003,6 +5019,7 @@ document.addEventListener('keydown', e => {
 const ACCT_TYPES = [['debit','Debit'],['credit_card','Credit card'],['savings','Savings (apartado)'],
                     ['investment','Investment'],['mortgage','Mortgage'],['property','Property']];
 const typeLabel = t => (ACCT_TYPES.find(x => x[0] === t) || [t, t])[1];
+let acctListOpen = false;   // the grouped list under the "All accounts" row
 let acctEditId = null;           // the one open account panel (account fields + bank details)
 let acctDraft = null;            // unsaved account-field edits, kept across re-renders of the open panel
 let acctWired = false, acctFocus = false;
@@ -5028,7 +5045,10 @@ function acctDraw() {
   }
   if (!ACCOUNTS.length) { box.innerHTML = '<div class="ae-msg">No accounts yet.</div>'; rbox.hidden = true; return; }
   if (acctEditId && !ACCT_BY_ID[acctEditId]) acctEditId = null;
-  box.innerHTML = ACCOUNTS.map(acctRow).join('');
+  const open = acctListOpen || !!acctEditId, nLive = ACCOUNTS.filter(a => !a.archived).length, nArch = ACCOUNTS.length - nLive;
+  box.innerHTML = `<button type="button" class="ae-row" data-act="acct-toggle" aria-expanded="${open}"><span><span class="ae-name">All accounts</span>
+      <span class="ae-meta">${nLive} account${nLive === 1 ? '' : 's'}${nArch ? ` · ${nArch} archived` : ''}</span></span><span class="ae-chev" aria-hidden="true">›</span></button>`
+    + (open ? acctGroups().map(([label, list]) => `<div class="ae-grp">${escHtml(label)}</div>${list.map(acctRow).join('')}`).join('') : '');
   rbox.hidden = false;
   rbox.innerHTML = bkRulesHtml();
   const form = box.querySelector('form.ae-form');
@@ -5039,16 +5059,24 @@ function acctDraw() {
   }
 }
 
+// The list under "All accounts": one block per kind (the owner's order), archived ones last.
+function acctGroups() {
+  const live = ACCOUNTS.filter(a => !a.archived), known = ACCT_TYPES.map(t => t[0]);
+  const groups = ACCT_TYPES.map(([t, l]) => [l, live.filter(a => a.type === t)]);
+  groups.push(['Other', live.filter(a => !known.includes(a.type))], ['Archived', ACCOUNTS.filter(a => a.archived)]);
+  return groups.filter(g => g[1].length);
+}
+// Bank details (identifiers, opening balance) only make sense where a bank statement can exist.
+const BANK_DETAIL_TYPES = ['debit', 'credit_card', 'savings', 'investment'];
 function acctRow(a) {
   const open = a.id === acctEditId, live = !a.archived;
   const ids = BK.idents.filter(i => i.account_id === a.id), op = BK.anchors.filter(x => x.account_id === a.id);
-  const meta = [typeLabel(a.type), a.currency,
-                ...(live ? [ids.length ? `${ids.length} identifier${ids.length > 1 ? 's' : ''}` : 'no identifiers', op.length ? `opening ${op[0].as_of}` : 'no opening balance'] : ['archived'])];
+  const meta = [a.currency, ...(live && BANK_DETAIL_TYPES.includes(a.type) ? [ids.length ? `${ids.length} identifier${ids.length > 1 ? 's' : ''}` : '', op.length ? `opening ${op[0].as_of}` : ''] : [])].filter(Boolean);
   return `<div class="bk-acct" data-id="${a.id}">
     <button type="button" class="ae-row${a.archived ? ' archived' : ''}" data-act="open" data-id="${a.id}" data-edit="${a.id}" aria-expanded="${open}">
       <span><span class="ae-name">${escHtml(a.name)}</span><span class="ae-meta">${escHtml(meta.join(' · '))}</span></span>
       <span class="ae-chev" aria-hidden="true">›</span></button>
-    ${open ? acctForm(a) + (live ? bkPanel(a, ids, op) : '') : ''}
+    ${open ? acctForm(a) + (live && BANK_DETAIL_TYPES.includes(a.type) ? bkPanel(a, ids, op) : '') : ''}
   </div>`;
 }
 function acctForm(a) {
@@ -5238,6 +5266,7 @@ function bkWire(box, rbox) {
     if (!t) return;
     const id = t.dataset.id;
     switch (t.dataset.act) {
+      case 'acct-toggle':   acctListOpen = !acctListOpen; if (!acctListOpen) { acctEditId = null; acctDraft = null; bkEditAnchor = null; } acctDraw(); break;
       case 'open':          acctOpen(id); break;
       case 'acct-cancel':   acctEditId = null; acctDraft = null; bkEditAnchor = null; acctDraw(); break;
       case 'anchor-edit':   bkEditAnchor = id; bkDraw(); break;

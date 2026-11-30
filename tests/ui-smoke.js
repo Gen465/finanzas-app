@@ -64,6 +64,18 @@ async function newPage(browser, { now, seed, down, defaultTabs, ...opts } = {}) 
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png') });
 const sheetOpen = page => page.evaluate(() => document.getElementById('sheet').classList.contains('open'));
 const settle = page => page.waitForTimeout(700);
+// Settings → Mortgage: one row (On / Off); the set-up opens under it
+async function openMtgSettings(page) {
+  await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#mtgToggle');
+  if (!(await page.$('#mtgSplitCard'))) await page.click('#mtgToggle');
+  await page.waitForSelector('#mtgSplitCard');
+}
+// Settings → Accounts: one row ("All accounts"); the list grouped by kind opens under it
+async function openAccounts(page) {
+  await page.waitForSelector('#acctEditor [data-act="acct-toggle"]');
+  if (!(await page.$('#acctEditor .bk-acct'))) await page.click('#acctEditor [data-act="acct-toggle"]');
+  await page.waitForSelector('#acctEditor .bk-acct');
+}
 // Inbox: Upload / Balance check / Review / Files are folding sections; tests that work inside them open every one first (real taps on the summaries)
 async function openInbox(page) {
   await page.click('.nav-btn[data-tab="inbox"]');
@@ -245,8 +257,8 @@ async function step3(browser) {
   await page.screenshot({ path: path.join(OUT, '7-overview.png'), fullPage: true });
 
   await page.click('.nav-btn[data-tab="settings"]');
-  await page.waitForSelector('#acctEditor .ae-row');
-  ok((await page.$$('#acctEditor .ae-row')).length === 10, 'editor lists every account, archived included');
+  await openAccounts(page);
+  ok((await page.$$('#acctEditor .bk-acct > .ae-row')).length === 10, 'editor lists every account, archived included');
   await page.click('#acctEditor [data-edit="a-pot"]');
   ok(await page.$eval('#aeName', e => document.activeElement === e && e.value === 'Pot Holiday'), 'tapping an account opens its form inline');
   await page.fill('#aeName', 'Second Debit');
@@ -682,13 +694,16 @@ async function bankAccounts(browser) {
   page.on('console', m => logs.push(m.text()));
   await page.waitForSelector('#addContent .cat-grid');
   await page.click('.nav-btn[data-tab="settings"]');
-  await page.waitForSelector('#acctEditor .bk-acct');
+  ok(!(await page.$('#acctEditor .bk-acct')), 'Accounts starts as one closed row');
+  await openAccounts(page);
+  const heads = await page.$$eval('#acctEditor .ae-grp', e => e.map(x => x.textContent));
+  ok(heads[0] === 'Debit' && heads[heads.length - 1] === 'Archived' && heads.includes('Savings (apartado)') && heads.includes('Mortgage'), `the list is split by kind, archived last (${heads.join(', ')})`);
   const ids = await page.$$eval('#acctEditor .bk-acct', els => els.map(e => e.dataset.id));
-  ok(ids.filter(i => i !== 'a-old').join() === 'a-deb1,a-deb2,a-card,a-pot,a-brk,a-mxn,a-mxc,a-house,a-mtg' && ids.includes('a-old'), `one row per account (archived included), same order as the editor (${ids.length})`);
+  ok(ids.join() === 'a-deb1,a-deb2,a-card,a-mxc,a-pot,a-mxn,a-brk,a-mtg,a-house,a-old', `one row per account (archived last), grouped by kind in the type order (${ids.length})`);
   ok(new Set(ids).size === ids.length && ids.length === 10, 'each account appears exactly once in Settings');
   ok(!(await page.$('#bank' + 'Editor')) && !(await page.$$eval('.section-label', e => e.some(x => /Bank accounts/.test(x.textContent)))), 'no separate Bank accounts section');
   const metaOf = id => page.$eval(`.bk-acct[data-id="${id}"] .ae-meta`, e => e.textContent);
-  ok(/^Debit · EUR · no identifiers · no opening balance$/.test(await metaOf('a-deb1')) && /^Debit · EUR · archived$/.test(await metaOf('a-old')) && /MXN/.test(await metaOf('a-mxn')), 'row meta combines type, currency, identifiers and opening balance (archived: the flag only)');
+  ok(/^EUR$/.test(await metaOf('a-deb1')) && /^EUR$/.test(await metaOf('a-old')) && /MXN/.test(await metaOf('a-mxn')), 'row meta is short: currency, then identifiers and opening balance only when there are some (the kind is the group heading); (was: row meta combines type, currency, identifiers and opening balance (archived: the flag only)');
   ok(await page.$$eval('#acctEditor .ae-row', els => els.every(e => e.getBoundingClientRect().height >= 44)), 'rows are at least 44px tall');
   const row = id => `.bk-acct[data-id="${id}"]`;
   const open = async id => { await page.click(`${row(id)} > .ae-row`); await page.waitForSelector(`${row(id)} .bk-panel`); };
@@ -710,6 +725,9 @@ async function bankAccounts(browser) {
   await page.click(`${row('a-old')} > .ae-row`); await page.waitForSelector(`${row('a-old')} #aeName`);
   ok(!(await page.$(`${row('a-old')} .bk-panel`)) && await page.$eval('#aeArch', e => e.checked), 'archived account: account fields only, no bank details');
   await page.click(`${row('a-old')} > .ae-row`);
+  await page.click(`${row('a-mtg')} > .ae-row`); await page.waitForSelector(`${row('a-mtg')} #aeName`);
+  ok(!(await page.$(`${row('a-mtg')} .bk-panel`)), 'a mortgage account has no bank details (no statements for it)');
+  await page.click(`${row('a-mtg')} > .ae-row`);
   rest.db.account_identifiers.length = 0;
   const idErr = id => page.textContent(`${row(id)} form[data-form="ident"] [data-err]`);
   const addIdent = async (id, kind, value) => {
@@ -1515,8 +1533,10 @@ async function mortgageSplit(browser) {
   ok(!db.app_settings.some(r => r.key === 'mtg_split'), 'no setting stored yet');
 
   // set up in the Mortgage tab
-  await page.click('.nav-btn[data-tab="mortgage"]'); await page.waitForSelector('#mtgSplitCard');
-  ok(/Off\./.test(await page.textContent('#mtgSplitCard')), 'card says Off before set-up');
+  await page.click('.nav-btn[data-tab="mortgage"]'); await page.waitForTimeout(900);
+  ok(!(await page.$('#mtgSplitCard')), 'the Mortgage tab no longer carries the split set-up');
+  await openMtgSettings(page);
+  ok(/Off\./.test(await page.textContent('#mtgSplitCard')) && /Off/.test(await page.textContent('#mtgToggle')), 'card says Off before set-up');
   await page.click('#mtgSplitCard .ex-btn.primary');
   ok(/Pick the account/.test(await page.textContent('#mtgCfgErr')) && !db.app_settings.some(r => r.key === 'mtg_split'), 'saving without an account is refused');
   await page.selectOption('#mtgCfgAcct', 'MP'); await page.fill('#mtgCfgFrom', '9'); await page.fill('#mtgCfgTo', '3');
@@ -1587,7 +1607,7 @@ async function mortgageSplit(browser) {
   ok(!split() && entries().length === 0, 'Dismiss: not suggested again');
 
   // turning it off: the payment goes back to the matcher
-  await page.click('.nav-btn[data-tab="mortgage"]'); await page.waitForSelector('#mtgSplitCard');
+  await openMtgSettings(page);
   await page.click('#mtgSplitCard .ex-btn:not(.primary)'); await page.waitForFunction(() => /Off\./.test(document.getElementById('mtgSplitCard').textContent));
   ok(!db.app_settings.some(r => r.key === 'mtg_split'), 'Turn off removes the setting');
   ok(errors.length === 0, 'no JS errors (mortgage split)' + (errors.length ? ': ' + errors.join(' | ') : ''));
@@ -1846,6 +1866,30 @@ async function tabOrder(browser) {
   await ctx.close();
 }
 
+// ── Settings layout: order of the sections, compact Security, Accounts as one row ──
+async function settingsLayout(browser) {
+  console.log('\n— Settings layout');
+  const { page, ctx, errors } = await newPage(browser);
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#acctEditor .ae-row'); await page.waitForTimeout(900);
+  const labels = await page.$$eval('#tab-settings .section-label', e => e.map(x => x.textContent.trim()));
+  const at = n => labels.findIndex(l => l.toLowerCase() === n.toLowerCase());
+  ok(at('Appearance') < at('Accounts') && at('Accounts') < at('Recurring') && at('Recurring') < at('Mortgage'), `Appearance, Accounts, Recurring, Mortgage come first (${labels.join(' > ')})`);
+  ok(at('Security') === at('Danger Zone') - 1, 'Security sits right above the delete-transactions section');
+  const sec = await page.$eval('#secCard', e => e.getBoundingClientRect().height);
+  ok(sec < 170, `Security is compact (${Math.round(sec)}px)`);
+  ok(await page.$('#secCard button:has-text("Sign out")') && await page.$('#secCard button:has-text("Add a passkey")'), 'sign out and add a passkey are still there');
+  ok(!(await page.$('#acctEditor .bk-acct')) && /accounts/.test(await page.textContent('#acctEditor [data-act="acct-toggle"]')), 'Accounts is one row with a count until you open it');
+  await page.click('#acctEditor [data-act="acct-toggle"]');
+  ok((await page.$$('#acctEditor .ae-grp')).length >= 4, 'opening it lists the accounts under one heading per kind');
+  await page.click('#acctEditor [data-act="acct-toggle"]');
+  ok(!(await page.$('#acctEditor .bk-acct')), 'tapping the row again closes the list');
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
+  await shot(page, 'settings-layout');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -1861,7 +1905,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
