@@ -465,6 +465,13 @@
     .note-in { width:100%; font:inherit; font-size:1rem; padding:11px 12px; border:1px solid var(--border); border-radius:12px;
       background:var(--card); color:var(--text); }
     .note-in:focus, .amt:focus-visible, .chip:focus-visible, .key:focus-visible, .sheet-save:focus-visible { outline:3px solid var(--accent-2); outline-offset:1px; }
+    .outbox { border:1px solid var(--yellow); border-radius:12px; padding:12px 14px; margin-bottom:12px; background:var(--card); }
+    .outbox h3 { font-size:0.8rem; margin:0 0 6px; }
+    .outbox .ob-row { display:flex; align-items:center; gap:8px; font-size:0.78rem; padding:6px 0; border-top:1px solid var(--border); font-variant-numeric:tabular-nums; }
+    .outbox .ob-row span { flex:1; }
+    .outbox .ob-rej { color:var(--red); font-size:0.7rem; }
+    .outbox button, .sheet-foot .ob-save { min-height:44px; padding:0 14px; border-radius:10px; border:1px solid var(--border); background:var(--card); color:var(--text); font-family:var(--font); font-size:0.8rem; cursor:pointer; }
+    .sheet-foot .ob-save { display:block; width:100%; margin-bottom:8px; }
     .sheet-err { min-height:1.1em; font-size:0.75rem; color:var(--red); margin-top:8px; }
     .sheet-foot { padding:6px 12px 10px; border-top:1px solid var(--border); background:var(--card); flex:none; }
     .keypad { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
@@ -784,6 +791,7 @@
 
     <!-- Add (input home) -->
     <div class="tab-panel active" id="tab-add">
+      <div id="outboxCard"></div>
       <div id="addContent"><div class="spinner"></div></div>
     </div>
 
@@ -4530,6 +4538,71 @@ function openTransferSheet() {
   presentSheet(null);
 }
 
+// ── Outbox: entries the owner chose to keep on this phone while the database is unreachable ──
+// Opt-in only (a button in the failed-save message); nothing is queued or retried silently. Each queued entry carries its own
+// id, so sending it twice (the first try may have arrived) is harmless: a duplicate-key answer counts as sent.
+// <outbox-pure>
+const OUTBOX_KEY = 'fin.outbox';
+function outboxParse(str) {
+  try { const a = JSON.parse(str || '[]'); return Array.isArray(a) ? a.filter(x => x && x.body && x.body.id) : []; } catch (e) { return []; }
+}
+function outboxIsDup(e) { return !!e && e.status === 409 && /23505|duplicate key/i.test(e.message || ''); }
+// Sends in order. Stops at the first "database asleep / not signed in" answer (the rest stay waiting). Any other error
+// marks that entry rejected (kept for the owner to read and remove, never retried).
+async function outboxFlush(list, send, isStop, errText) {
+  const left = []; let sent = 0, stopped = false;
+  for (const it of list) {
+    if (stopped || it.rejected) { left.push(it); continue; }
+    try { await send(it.body); sent++; }
+    catch (e) {
+      if (outboxIsDup(e)) { sent++; continue; }
+      if (isStop(e)) { stopped = true; left.push(it); } else left.push({ ...it, rejected: String(errText(e)).slice(0, 140) });
+    }
+  }
+  return { left, sent, stopped };
+}
+// </outbox-pure>
+const outboxGet = () => outboxParse(lsGet(OUTBOX_KEY));
+const outboxSet = l => { lsSet(OUTBOX_KEY, JSON.stringify(l)); renderOutbox(); };
+let _obBusy = false;
+const newUuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
+
+function queueSheet() {
+  const p = sheet.pending; if (!p) return;
+  outboxSet([...outboxGet(), { body: { ...p.body, id: newUuid() }, what: p.what, ccy: sheetCcy(), queued: new Date().toISOString() }]);
+  lsSet(LAST_ACCT_KEY, sheet.acct);
+  closeSheet();
+  toast('Kept on this phone · will be sent when the database is reachable');
+}
+async function outboxSend(manual) {
+  const list = outboxGet();
+  if (_obBusy || !list.some(x => !x.rejected)) { if (manual) toast('Nothing waiting'); return; }
+  _obBusy = true;
+  try {
+    const r = await outboxFlush(list, b => dbPost('transactions', [b]), e => dbIsAsleep(e) || e.status === 401 || /not signed in/i.test(e.message || ''), dbErrText);
+    outboxSet(r.left);
+    if (r.sent) { toast(`Sent ${r.sent} ${r.sent === 1 ? 'entry' : 'entries'}`); afterMoneyWrite(); }
+    else if (manual && r.stopped) toast(DB_ASLEEP_MSG.replace('Nothing was changed', 'Nothing was sent'));
+  } finally { _obBusy = false; }
+}
+function outboxRemove(i) {
+  const l = outboxGet(); const [it] = l.splice(i, 1); if (!it) return;
+  outboxSet(l);
+  showUndo(`Removed · ${it.what}`, null, async () => { outboxSet([...outboxGet(), it]); });
+}
+function renderOutbox() {
+  const el = document.getElementById('outboxCard'); if (!el) return;
+  const l = outboxGet();
+  if (!l.length) { el.innerHTML = ''; return; }
+  const waiting = l.filter(x => !x.rejected).length;
+  el.innerHTML = `<div class="outbox" role="status"><h3>${waiting ? `${waiting} waiting to send` : 'Not sent'} · kept on this phone, not counted anywhere yet</h3>
+    ${l.map((x, i) => `<div class="ob-row"><span>${escHtml(x.what)} · ${escHtml(fmt(x.body.amount, 2, x.ccy || BASE_CCY))} · ${escHtml(x.body.date)}${x.rejected ? `<div class="ob-rej">Not accepted: ${escHtml(x.rejected)}</div>` : ''}</span>
+      <button onclick="outboxRemove(${i})" aria-label="Remove from the waiting list">Remove</button></div>`).join('')}
+    ${waiting ? '<div style="margin-top:8px"><button onclick="outboxSend(true)">Send now</button></div>' : ''}</div>`;
+}
+window.addEventListener('online', () => outboxSend(false));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') outboxSend(false); });
+
 async function saveSheet() {
   const s = sheet, why = sheetProblem();
   if (why || s.saving) { document.getElementById('sheetErr').textContent = why; return; }
@@ -4546,19 +4619,27 @@ async function saveSheet() {
   const note = s.note.trim();
   if (note) body.notes = note;
 
+  const what = s.mode === 'transfer'
+    ? `${acctLabel(ACCT_BY_ID[s.acct])} → ${acctLabel(ACCT_BY_ID[s.to])}`
+    : s.category;
+  s.pending = { body, what };
+  document.getElementById('sheetKeep')?.remove();
   s.saving = true; updSheet();
   try {
     const [row] = await dbPost('transactions', body);
     lsSet(LAST_ACCT_KEY, s.acct);
-    const what = s.mode === 'transfer'
-      ? `${acctLabel(ACCT_BY_ID[s.acct])} → ${acctLabel(ACCT_BY_ID[s.to])}`
-      : s.category;
     closeSheet();
     showUndo(`Saved ${fmt(body.amount, 2, sheetCcy())} · ${what}`, row && row.id);
     afterMoneyWrite();
   } catch(e) {
     s.saving = false; updSheet();
-    document.getElementById('sheetErr').textContent = dbIsAsleep(e) ? DB_ASLEEP_MSG : 'Not saved: ' + e.message + '. Try again.';
+    const errEl = document.getElementById('sheetErr');
+    errEl.textContent = dbIsAsleep(e) ? DB_ASLEEP_MSG : 'Not saved: ' + e.message + '. Try again.';
+    if (dbIsAsleep(e)) {   // the owner may keep it on this phone and send it later (never automatic)
+      const b = document.createElement('button'); b.className = 'ob-save'; b.id = 'sheetKeep'; b.type = 'button';
+      b.textContent = 'Keep on this phone, send later'; b.onclick = queueSheet;
+      document.querySelector('#sheet .sheet-foot').prepend(b);   // in the footer: always reachable, never under it
+    }
   }
 }
 
@@ -7543,8 +7624,9 @@ async function startApp() {
     dot.title = 'Connection failed';
     toast('Cannot connect to database');
   }
+  renderOutbox();
   loadAdd();
-  if (dot.classList.contains('ok')) generateExpected();   // expected entries from the recurring rules (never blocks the UI)
+  if (dot.classList.contains('ok')) { outboxSend(false); generateExpected(); }   // expected entries from the recurring rules (never blocks the UI)
   renderSecurity();
   const { data } = await sb.auth.passkey.list();
   if (data && data.length === 0 && window.PublicKeyCredential) toast('Tip: add a passkey in Settings → Security');

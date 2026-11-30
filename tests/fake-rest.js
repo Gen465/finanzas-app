@@ -390,6 +390,7 @@ function createFakeRest(db) {
               to_account_id: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null,
               created_at: new Date().toISOString(), ...it });
             checkRecurringPair(db, row, staged);
+            if ([...db.transactions, ...staged].some(x => x.id === row.id)) throw dupErr('transactions_pkey');
             staged.push(row);
           } else if (table === 'recurring_rules') {
             Object.keys(it).forEach(k => { if (!RULE_COLS.has(k)) throw Object.assign(new Error(`PGRST204 column ${k} does not exist`), { status: 400 }); });

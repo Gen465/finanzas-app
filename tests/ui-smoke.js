@@ -1635,10 +1635,34 @@ async function dbAsleep(browser) {
   const n1 = w.net.hits; await w.page.waitForTimeout(2500);
   ok(await sheetOpen(w.page) && /Nothing was changed/.test(await w.page.textContent('#sheetErr')), 'failed save: sheet stays open, message says nothing was changed');
   ok(w.net.hits === n1 && n1 <= 2 && w.rest.db.transactions.length === before, 'failed save is not retried automatically and writes nothing');
+  // opt-in outbox: keep it on the phone, nothing is sent until the database answers
+  ok(await w.page.isVisible('#sheetKeep'), 'failed save offers "Keep on this phone"');
+  await w.page.click('#sheetKeep'); await settle(w.page);
+  ok(!(await sheetOpen(w.page)) && w.rest.db.transactions.length === before, 'kept: sheet closed, nothing in the database');
+  ok(/1 waiting to send/.test(await w.page.textContent('#outboxCard')) && /not counted/.test(await w.page.textContent('#outboxCard')), 'outbox card shows one waiting entry, not counted');
+  const hits0 = w.net.hits; await w.page.waitForTimeout(1500);
+  ok(w.net.hits === hits0, 'no automatic retry while offline');
+  const kept = JSON.parse(await w.page.evaluate(() => localStorage.getItem('fin.outbox')));
   w.net.mode = null;
-  await w.page.click('#sheetSave');
-  await w.page.waitForSelector('#undoBar.show');
-  ok(w.rest.db.transactions.length === before + 1, 'owner taps again: saved exactly once');
+  w.rest.db.transactions.push({ ...w.rest.db.transactions[0], id: kept[0].body.id });   // the first try had in fact arrived
+  const before2 = w.rest.db.transactions.length;
+  await w.page.click('#outboxCard button:has-text("Send now")');
+  await w.page.waitForFunction(() => !document.querySelector('#outboxCard .outbox'));
+  ok(w.rest.db.transactions.length === before2, 'already-arrived entry is not added twice');
+  ok(await w.page.evaluate(() => localStorage.getItem('fin.outbox') === '[]'), 'outbox empty after sending');
+  // second entry: kept, then sent once the network is back (the "online" event)
+  w.net.mode = 'abort';
+  await w.page.click('.cat:has(.name:text-is("Super"))'); await settle(w.page);
+  await w.page.click('.key[data-k="3"]'); await w.page.click('#sheetSave');
+  await w.page.waitForSelector('#sheetKeep'); await w.page.click('#sheetKeep'); await settle(w.page);
+  const before3 = w.rest.db.transactions.length;
+  w.net.mode = null; await w.page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await w.page.waitForFunction(() => !document.querySelector('#outboxCard .outbox'));
+  ok(w.rest.db.transactions.length === before3 + 1 && w.rest.db.transactions.at(-1).amount === 3 && w.rest.db.transactions.at(-1).source === 'manual', 'back online: sent once, as a manual entry');
+  await w.page.click('.cat:has(.name:text-is("Super"))'); await settle(w.page);
+  await w.page.click('.key[data-k="7"]');
+  await w.page.click('#sheetSave'); await w.page.waitForSelector('#undoBar.show');
+  ok(w.rest.db.transactions.length === before3 + 2, 'saving normally still works after the outbox: saved exactly once');
   await w.ctx.close();
 }
 
