@@ -125,6 +125,57 @@ async function step1(browser) {
   await ctx.close();
 }
 
+async function step2(browser) {
+  console.log('\n— Step 2: transfers');
+  const { page, ctx, rest, errors } = await newPage(browser);
+  await page.waitForSelector('#xferBtn');
+  await page.click('#xferBtn'); await settle(page);
+  ok(await sheetOpen(page) && (await page.textContent('#sheetTitle')).includes('Transfer'), 'Transfer button opens the transfer sheet');
+  ok((await page.$eval('#chipsFrom .chip.on', e => e.textContent.trim())) === 'Debit', 'From defaults to the last used / first debit account');
+  ok(await page.$eval('#chipsTo .chip[data-to="a-deb1"]', e => e.disabled), 'the From account cannot be picked as To');
+  for (const k of ['5', '0']) await page.click(`.key[data-k="${k}"]`);
+  ok((await page.textContent('#sheetSave')).includes('Pick the To account') && await page.$eval('#sheetSave', b => b.disabled), 'Save asks for the To account');
+  await page.click('#chipsTo .chip:has-text("Holiday")');
+  ok(!(await page.$('.amt[data-f="amt2"]')), 'same currency: no second amount');
+  await shot(page, '5-transfer');
+  await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
+  const p1 = rest.log.filter(l => l.method === 'POST' && l.table === 'transactions').pop().body;
+  ok(p1.type === 'Transfer' && p1.account_id === 'a-deb1' && p1.to_account_id === 'a-pot' && p1.amount === 50
+     && !('category' in p1) && !('amount2' in p1), 'transfer POST: ids, amount, no category, no amount2');
+  ok((await page.textContent('#undoBar span')).includes('Debit → Holiday'), 'undo bar names From → To');
+
+  // cross-currency
+  await settle(page);
+  await page.click('#xferBtn'); await settle(page);
+  await page.click('#chipsTo .chip:has-text("Pesos")');
+  ok(!!(await page.$('.amt[data-f="amt2"]')), 'different currencies: second amount appears');
+  for (const k of ['1', '0', '0']) await page.click(`.key[data-k="${k}"]`);
+  await page.click('.amt[data-f="amt2"]');
+  for (const k of ['2', '0', '0', '0']) await page.click(`.key[data-k="${k}"]`);
+  const amts = await page.$$eval('#amtRow .num', e => e.map(x => x.textContent.trim()));
+  ok(amts[0] === '100 €' && /^2\.000 MX\$$/.test(amts[1]), `each amount keeps its own currency (${amts.join(' | ')})`);
+  await shot(page, '6-transfer-mxn');
+  await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
+  const p2 = rest.log.filter(l => l.method === 'POST' && l.table === 'transactions').pop().body;
+  ok(p2.to_account_id === 'a-mxn' && p2.amount === 100 && p2.amount2 === 2000, 'cross-currency POST carries amount2 = 2000');
+  // amount2 optional
+  await settle(page);
+  await page.click('#xferBtn'); await settle(page);
+  await page.click('#chipsTo .chip:has-text("Pesos")');
+  await page.click('.key[data-k="9"]'); await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
+  const p3 = rest.log.filter(l => l.method === 'POST' && l.table === 'transactions').pop().body;
+  ok(p3.amount === 9 && !('amount2' in p3), 'amount2 is optional (left out when empty)');
+  // switching From to the current To clears To
+  await settle(page);
+  await page.click('#xferBtn'); await settle(page);
+  await page.click('#chipsTo .chip:has-text("Holiday")');
+  await page.click('#chipsFrom .chip:has-text("Holiday")');
+  ok(!(await page.$('#chipsTo .chip.on')), 'picking the To account as From clears To');
+  ok(rest.violations.length === 0, 'no from_account / month_year / currency sent');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function tabs(browser) {
   console.log('\n— Every tab still renders');
   const { page, ctx, errors } = await newPage(browser);
@@ -155,7 +206,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

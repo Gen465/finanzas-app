@@ -3958,6 +3958,7 @@ async function loadAdd() {
           <button role="tab" aria-selected="${isExp}" class="${isExp ? 'on' : ''}" onclick="addSetType('Expense')">Expenses</button>
           <button role="tab" aria-selected="${!isExp}" class="${!isExp ? 'on' : ''}" onclick="addSetType('Income')">Income</button>
         </div>
+        <button class="xfer-btn" id="xferBtn" onclick="openTransferSheet()">⇄ Transfer</button>
       </div>
       ${cats.length ? `<div class="cat-grid">${cats.map((c, i) => {
         const v = byCat[c] || 0;
@@ -4039,11 +4040,11 @@ function updSheet() {
   const s = sheet;
   const a1 = amtText(s.amt, sheetCcy());
   let html = `<button class="amt${s.field === 'amt' ? ' on' : ''}" data-f="amt" aria-label="Amount">
-      ${crossCcy() ? `<span class="cap">They send (${sheetCcy()})</span>` : ''}<span class="num${a1.zero ? ' zero' : ''}">${a1.txt}</span></button>`;
+      ${crossCcy() ? `<span class="cap">Sent (${sheetCcy()})</span>` : ''}<span class="num${a1.zero ? ' zero' : ''}">${a1.txt}</span></button>`;
   if (crossCcy()) {
     const a2 = amtText(s.amt2, sheetCcy2());
     html += `<button class="amt${s.field === 'amt2' ? ' on' : ''}" data-f="amt2" aria-label="Amount received">
-      <span class="cap">They receive (${sheetCcy2()}) · optional</span><span class="num${a2.zero ? ' zero' : ''}">${a2.txt}</span></button>`;
+      <span class="cap">Received (${sheetCcy2()}) · optional</span><span class="num${a2.zero ? ' zero' : ''}">${a2.txt}</span></button>`;
   } else if (s.field === 'amt2') s.field = 'amt';
   const row = document.getElementById('amtRow');
   row.className = 'amt-row' + (crossCcy() ? ' two' : '');
@@ -4126,6 +4127,16 @@ function openEntrySheet(category, type) {
     amt:'', amt2:'', field:'amt', date: isoLocal(new Date()), note:'', saving:false });
   renderSheet();
   presentSheet(category === 'Otros' ? 'sheetNote' : null);
+}
+
+// Transfers: From → To (must differ). When the currencies differ, a second,
+// optional amount in the destination currency is sent as amount2; nothing is
+// converted. The trigger sets category = destination name.
+function openTransferSheet() {
+  Object.assign(sheet, { mode:'transfer', type:'Transfer', category:null, sub:null, acct: defaultAccountId(), to:null,
+    amt:'', amt2:'', field:'amt', date: isoLocal(new Date()), note:'', saving:false });
+  renderSheet();
+  presentSheet(null);
 }
 
 async function saveSheet() {
