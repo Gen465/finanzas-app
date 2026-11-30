@@ -43,6 +43,19 @@ the phases and the current status. Update its **Status** table before you finish
 
 ## Working style
 
+Decided 2026-12-01: the app is a **rebuild**; the owner's data can be re-uploaded, so mistakes are cheap.
+
 - One phase or sub-task per session. Opus/high for security, schema and matcher
   design; Sonnet/medium for UI and well-specified builds.
-- Work on a branch; don't push to `master` without the owner's OK.
+- Push small and medium changes straight to `master` once the whole test suite passes,
+  and tell the owner what was pushed. Use a branch only when the owner asks, or for a big
+  change they want to look at first. (The phone only gets `master`; don't ask the owner to test branches.)
+- Write a short plan first, but stop for the owner's OK only on choices that are theirs:
+  what a screen shows, layout, schema changes. Be bolder on the rest.
+- Still need the owner's OK: any migration or change to the live Supabase, and anything
+  that touches the privacy rules. Reconciliation stays proposals-only.
+- Keep the privacy rules above: the repo is public, so real statements, IBANs and keys never go in it,
+  however disposable the data is.
+- Sessions in parallel: only if they touch different areas (e.g. a UI tab vs a parser). All work is in
+  one `index.html`, so rebase / merge before pushing and re-run the tests; never run two sessions on
+  the same screen or the same migration.
