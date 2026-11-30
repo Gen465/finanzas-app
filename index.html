@@ -8,7 +8,8 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.38.3/lib/msal-browser.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <meta name="theme-color" content="#1e40af">
+  <meta name="theme-color" content="#1e40af" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1220" media="(prefers-color-scheme: dark)">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -31,7 +32,24 @@
       --yellow: #d97706;
       --yellow-light: #fef3c7;
       --radius: 14px;
+      --fs-2xs: 0.6875rem;  /* 11px: uppercase labels only */
+      --fs-xs: 0.75rem;     /* 12px: meta, captions */
+      --fs-sm: 0.8125rem;   /* 13px: secondary text, table cells */
+      --fs-base: 0.9375rem; /* 15px: body, buttons */
+      --fs-md: 1.0625rem;   /* 17px: card titles, key numbers */
+      --fs-lg: 1.25rem;     /* 20px: KPI values */
+      --fs-xl: 1.75rem;     /* 28px: hero numbers */
+      --accent-text: #1e40af;
+      color-scheme: light dark;
       --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1220; --card: #141d30; --border: #27334b; --text: #e6eaf2; --muted: #9aa6ba;
+        --accent: #2f5fd6; --accent-2: #6b95f5; --accent-light: #1c2b57; --accent-text: #9db8ff;
+        --green: #34d399; --green-light: #0f2f26; --red: #f87171; --red-light: #3b1a20;
+        --yellow: #fbbf24; --yellow-light: #3a2c0e;
+      }
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -67,14 +85,14 @@
       justify-content: space-between;
     }
     header h1 {
-      font-size: 1.15rem;
+      font-size: var(--fs-lg);
       font-weight: 700;
       letter-spacing: -0.01em;
     }
     header h1 span {
       opacity: 0.65;
       font-weight: 400;
-      font-size: 0.95rem;
+      font-size: var(--fs-base);
       margin-left: 6px;
     }
     .header-actions { display: flex; align-items: center; gap: 10px; }
@@ -84,7 +102,7 @@
       color: white;
       border-radius: 20px;
       padding: 4px 14px;
-      font-size: 0.85rem;
+      font-size: var(--fs-sm);
       font-weight: 600;
       cursor: pointer;
       font-family: var(--font);
@@ -130,7 +148,7 @@
       background: none;
       cursor: pointer;
       color: var(--muted);
-      font-size: 9.5px;
+      font-size: var(--fs-2xs);
       font-family: var(--font);
       font-weight: 600;
       text-transform: uppercase;
@@ -138,7 +156,7 @@
       transition: color 0.15s;
       -webkit-tap-highlight-color: transparent;
     }
-    .nav-btn.active { color: var(--accent); }
+    .nav-btn.active { color: var(--accent-text); }
     .nav-icon { font-size: 21px; line-height: 1; }
 
     /* ── Main ── */
@@ -159,7 +177,7 @@
       margin-bottom: 12px;
     }
     .card-title {
-      font-size: 0.68rem;
+      font-size: var(--fs-2xs);
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.08em;
@@ -182,7 +200,7 @@
       text-align: center;
     }
     .kpi-label {
-      font-size: 0.63rem;
+      font-size: var(--fs-2xs);
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.07em;
@@ -190,7 +208,7 @@
       margin-bottom: 5px;
     }
     .kpi-value {
-      font-size: 1rem;
+      font-size: var(--fs-md);
       font-weight: 700;
       font-variant-numeric: tabular-nums;
     }
@@ -200,7 +218,7 @@
 
     /* ── Section label ── */
     .section-label {
-      font-size: 0.68rem;
+      font-size: var(--fs-2xs);
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.08em;
@@ -217,7 +235,7 @@
       color: white;
     }
     .hero-label {
-      font-size: 0.68rem;
+      font-size: var(--fs-2xs);
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.08em;
@@ -225,24 +243,24 @@
       margin-bottom: 6px;
     }
     .hero-value {
-      font-size: 2rem;
+      font-size: var(--fs-xl);
       font-weight: 800;
       font-variant-numeric: tabular-nums;
       letter-spacing: -0.02em;
     }
     .hero-sub {
-      font-size: 0.8rem;
+      font-size: var(--fs-sm);
       opacity: 0.7;
       margin-top: 4px;
     }
 
     /* ── Monthly table ── */
-    .month-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    .month-table { width: 100%; border-collapse: collapse; font-size: var(--fs-base); }
     .month-table th {
       text-align: left;
       padding: 6px 0 8px;
       border-bottom: 1px solid var(--border);
-      font-size: 0.63rem;
+      font-size: var(--fs-2xs);
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.07em;
@@ -262,10 +280,10 @@
       border-bottom: 1px solid var(--border);
     }
     .account-row:last-child { border-bottom: none; }
-    .account-name { font-size: 0.9rem; font-weight: 500; }
-    .account-updated { font-size: 0.72rem; color: var(--muted); margin-top: 1px; }
+    .account-name { font-size: var(--fs-base); font-weight: 500; }
+    .account-updated { font-size: var(--fs-xs); color: var(--muted); margin-top: 1px; }
     .account-balance {
-      font-size: 0.9rem;
+      font-size: var(--fs-base);
       font-weight: 700;
       font-variant-numeric: tabular-nums;
     }
@@ -276,15 +294,15 @@
       padding: 52px 24px;
       color: var(--muted);
     }
-    .placeholder .icon { font-size: 3rem; margin-bottom: 14px; }
-    .placeholder h2 { font-size: 1.05rem; font-weight: 700; color: var(--text); margin-bottom: 6px; }
-    .placeholder p { font-size: 0.875rem; line-height: 1.55; max-width: 280px; margin: 0 auto; }
+    .placeholder .icon { font-size: var(--fs-xl); margin-bottom: 14px; }
+    .placeholder h2 { font-size: var(--fs-md); font-weight: 700; color: var(--text); margin-bottom: 6px; }
+    .placeholder p { font-size: var(--fs-base); line-height: 1.55; max-width: 280px; margin: 0 auto; }
 
     /* ── Buttons ── */
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
       border: none; border-radius: 10px; padding: 12px 20px;
-      font-size: 0.95rem; font-weight: 600; font-family: var(--font);
+      font-size: var(--fs-base); font-weight: 600; font-family: var(--font);
       cursor: pointer; transition: opacity 0.15s; -webkit-tap-highlight-color: transparent;
     }
     .btn:active { opacity: 0.78; }
@@ -302,7 +320,7 @@
       color: #fff;
       border-radius: 20px;
       padding: 10px 20px;
-      font-size: 0.875rem;
+      font-size: var(--fs-base);
       font-weight: 500;
       z-index: 400;
       opacity: 0;
@@ -327,7 +345,7 @@
     .view-toggle { display:flex; gap:6px; margin-bottom:14px; }
     .view-btn {
       flex:1; padding:8px; border-radius:20px; border:1px solid var(--border);
-      font-size:0.82rem; font-weight:600; font-family:var(--font);
+      font-size:var(--fs-sm); font-weight:600; font-family:var(--font);
       cursor:pointer; background:var(--card); color:var(--muted);
       transition:all 0.15s; -webkit-tap-highlight-color:transparent;
     }
@@ -340,12 +358,12 @@
     }
     .month-nav button {
       width:36px; height:36px; border-radius:50%; border:1px solid var(--border);
-      background:var(--card); font-size:1rem; cursor:pointer;
+      background:var(--card); font-size:var(--fs-md); cursor:pointer;
       display:flex; align-items:center; justify-content:center;
       -webkit-tap-highlight-color:transparent;
     }
     .month-nav button:disabled { opacity:0.3; cursor:default; }
-    .month-nav span { font-weight:700; font-size:1rem; }
+    .month-nav span { font-weight:700; font-size:var(--fs-md); }
 
     /* ── Net worth breakdown ── */
     .nw-row {
@@ -354,15 +372,15 @@
     }
     .nw-row:last-child { border-bottom:none; }
     .nw-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; margin-right:8px; }
-    .nw-label { font-size:0.875rem; font-weight:500; display:flex; align-items:center; }
-    .nw-value { font-size:0.875rem; font-weight:700; font-variant-numeric:tabular-nums; }
+    .nw-label { font-size:var(--fs-base); font-weight:500; display:flex; align-items:center; }
+    .nw-value { font-size:var(--fs-base); font-weight:700; font-variant-numeric:tabular-nums; }
 
     /* ── Budget progress bars ── */
     .budget-row { margin-bottom:13px; }
     .budget-row:last-child { margin-bottom:0; }
     .budget-meta {
       display:flex; justify-content:space-between; align-items:baseline;
-      font-size:0.82rem; margin-bottom:4px;
+      font-size:var(--fs-sm); margin-bottom:4px;
     }
     .budget-name { font-weight:500; max-width:55%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .budget-nums { color:var(--muted); flex-shrink:0; }
@@ -372,59 +390,59 @@
     /* ── Year dropdown ── */
     .year-menu {
       position:absolute; right:0; top:calc(100% + 8px);
-      background:white; border-radius:10px;
+      background:var(--card); border-radius:10px;
       box-shadow:0 4px 20px rgba(0,0,0,0.18);
       overflow:hidden; z-index:300; min-width:90px;
     }
     .year-opt {
       display:block; width:100%; padding:11px 16px;
-      border:none; background:none; font-size:0.9rem;
+      border:none; background:none; font-size:var(--fs-base);
       font-weight:600; font-family:var(--font);
       cursor:pointer; text-align:left;
       -webkit-tap-highlight-color:transparent;
     }
     .year-opt:hover { background:var(--bg); }
-    .year-opt.active { color:var(--accent); }
+    .year-opt.active { color:var(--accent-text); }
 
     /* ── Desktop ── */
     @media (min-width: 600px) {
       main { padding: 24px 24px 88px; }
       header { padding: 18px 24px 14px; }
-      .kpi-value { font-size: 1.1rem; }
+      .kpi-value { font-size: var(--fs-md); }
     }
 
     /* ── Add tab: month header + category grid ───────────── */
     .add-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
     .month-step { width:44px; height:44px; border-radius:12px; border:1px solid var(--border); background:var(--card);
-      color:var(--text); font-size:1.2rem; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+      color:var(--text); font-size:var(--fs-lg); cursor:pointer; -webkit-tap-highlight-color:transparent; }
     .month-step:active { background:var(--bg); transform:scale(0.96); }
-    .month-name { font-size:1rem; font-weight:700; letter-spacing:-0.01em; }
+    .month-name { font-size:var(--fs-md); font-weight:700; letter-spacing:-0.01em; }
     .add-total { background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px; margin-bottom:12px; }
-    .add-total .lbl { font-size:0.72rem; font-weight:600; color:var(--muted); }
-    .add-total .val { font-size:1.75rem; font-weight:800; letter-spacing:-0.02em; font-variant-numeric:tabular-nums; margin-top:2px; }
-    .add-total .ccy-line { font-size:0.75rem; color:var(--muted); margin-top:4px; font-variant-numeric:tabular-nums; }
+    .add-total .lbl { font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
+    .add-total .val { font-size:var(--fs-xl); font-weight:800; letter-spacing:-0.02em; font-variant-numeric:tabular-nums; margin-top:2px; }
+    .add-total .ccy-line { font-size:var(--fs-xs); color:var(--muted); margin-top:4px; font-variant-numeric:tabular-nums; }
     .add-bar { display:flex; gap:8px; margin-bottom:14px; }
     .seg { flex:1; display:flex; background:var(--border); border-radius:12px; padding:3px; }
-    .seg button { flex:1; min-height:40px; border:none; background:none; border-radius:10px; font:inherit; font-size:0.88rem;
+    .seg button { flex:1; min-height:40px; border:none; background:none; border-radius:10px; font:inherit; font-size:var(--fs-base);
       font-weight:600; color:var(--muted); cursor:pointer; -webkit-tap-highlight-color:transparent; }
     .seg button.on { background:var(--card); color:var(--text); box-shadow:0 1px 3px rgba(15,23,42,.12); }
     .xfer-btn { min-height:46px; padding:0 16px; border-radius:12px; border:1px solid var(--border); background:var(--card);
-      font:inherit; font-size:0.88rem; font-weight:600; color:var(--accent); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+      font:inherit; font-size:var(--fs-base); font-weight:600; color:var(--accent-text); cursor:pointer; -webkit-tap-highlight-color:transparent; }
     .xfer-btn:active { background:var(--accent-light); }
     .cat-grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:14px 6px; }
     @media (min-width:600px) { .cat-grid { grid-template-columns:repeat(6, 1fr); } }
     .cat { display:flex; flex-direction:column; align-items:center; gap:6px; border:none; background:none; padding:2px 0;
       font:inherit; color:var(--text); cursor:pointer; -webkit-tap-highlight-color:transparent; min-width:0; }
     .cat .dot { width:64px; height:64px; border-radius:50%; display:flex; align-items:center; justify-content:center;
-      background:color-mix(in srgb, var(--c) 12%, white); color:var(--c); font-size:0.78rem; font-weight:700;
+      background:color-mix(in srgb, var(--c) 12%, var(--card)); color:var(--c); font-size:var(--fs-xs); font-weight:700;
       font-variant-numeric:tabular-nums; letter-spacing:-0.01em; transition:transform 0.1s ease-out; padding:0 4px; text-align:center; }
-    .cat.spent .dot { background:var(--c); color:#fff; }
+    .cat.spent .dot { background:var(--c); color:light-dark(#fff,#0b1220); }
     .cat:active .dot { transform:scale(0.92); }
     .cat:focus-visible { outline:none; }
     .cat:focus-visible .dot { outline:3px solid var(--accent-2); outline-offset:2px; }
-    .cat .name { font-size:0.72rem; font-weight:500; line-height:1.2; text-align:center; max-width:100%;
+    .cat .name { font-size:var(--fs-xs); font-weight:500; line-height:1.2; text-align:center; max-width:100%;
       display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
-    .add-empty { text-align:center; color:var(--muted); font-size:0.85rem; padding:24px 8px; line-height:1.5; }
+    .add-empty { text-align:center; color:var(--muted); font-size:var(--fs-sm); padding:24px 8px; line-height:1.5; }
 
     /* ── Input sheet ─────────────────────────────────────── */
     .scrim { position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:590; opacity:0; display:none; touch-action:none; }
@@ -437,49 +455,49 @@
     .sheet-grab { touch-action:none; cursor:grab; padding:8px 16px 4px; user-select:none; -webkit-user-select:none; }
     .sheet-grab::before { content:''; display:block; width:38px; height:5px; border-radius:3px; background:var(--border); margin:0 auto 8px; }
     .sheet-title { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-    .sheet-title h3 { font-size:1.05rem; font-weight:700; letter-spacing:-0.01em; display:flex; align-items:center; gap:8px; min-width:0; }
+    .sheet-title h3 { font-size:var(--fs-md); font-weight:700; letter-spacing:-0.01em; display:flex; align-items:center; gap:8px; min-width:0; }
     .sheet-title h3 .swatch { width:12px; height:12px; border-radius:50%; background:var(--c, var(--accent)); flex:none; }
     .sheet-title h3 span.t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .sheet-x { width:36px; height:36px; border-radius:50%; border:none; background:var(--bg); color:var(--muted); font-size:1.1rem; cursor:pointer; flex:none; }
+    .sheet-x { width:36px; height:36px; border-radius:50%; border:none; background:var(--bg); color:var(--muted); font-size:var(--fs-md); cursor:pointer; flex:none; }
     .sheet-scroll { overflow-y:auto; overscroll-behavior:contain; padding:4px 16px 8px; flex:1 1 auto; min-height:0; }
     .amt-row { display:flex; gap:8px; margin:6px 0 12px; }
     .amt { flex:1; min-width:0; border:2px solid transparent; border-radius:14px; background:var(--bg); padding:8px 12px; text-align:right;
       font:inherit; cursor:pointer; color:var(--text); }
     .amt.on { border-color:var(--accent-2); background:var(--card); }
-    .amt .cap { display:block; font-size:0.68rem; font-weight:600; color:var(--muted); text-align:left; }
-    .amt .num { display:block; font-size:2.1rem; font-weight:800; letter-spacing:-0.03em; font-variant-numeric:tabular-nums; line-height:1.15;
+    .amt .cap { display:block; font-size:var(--fs-2xs); font-weight:600; color:var(--muted); text-align:left; }
+    .amt .num { display:block; font-size:var(--fs-xl); font-weight:800; letter-spacing:-0.03em; font-variant-numeric:tabular-nums; line-height:1.15;
       white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .amt-row.two .amt .num { font-size:1.45rem; }
+    .amt-row.two .amt .num { font-size:var(--fs-lg); }
     .amt .num.zero { color:var(--muted); font-weight:600; }
-    .fld-lbl { font-size:0.7rem; font-weight:600; color:var(--muted); margin:10px 0 6px; display:flex; justify-content:space-between; }
+    .fld-lbl { font-size:var(--fs-2xs); font-weight:600; color:var(--muted); margin:10px 0 6px; display:flex; justify-content:space-between; }
     .chips { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; margin:0 -16px; padding:0 16px 2px; scroll-snap-type:x proximity; scroll-padding-inline:16px; }
     .chips::-webkit-scrollbar { display:none; }
     .chip { flex:none; min-height:38px; padding:0 14px; border-radius:999px; border:1px solid var(--border); background:var(--card);
-      font:inherit; font-size:0.85rem; font-weight:500; color:var(--text); cursor:pointer; white-space:nowrap; scroll-snap-align:start;
+      font:inherit; font-size:var(--fs-sm); font-weight:500; color:var(--text); cursor:pointer; white-space:nowrap; scroll-snap-align:start;
       -webkit-tap-highlight-color:transparent; display:inline-flex; align-items:center; gap:6px; }
-    .chip small { font-size:0.68rem; color:var(--muted); font-weight:600; }
+    .chip small { font-size:var(--fs-2xs); color:var(--muted); font-weight:600; }
     .chip.on { background:var(--accent); border-color:var(--accent); color:#fff; }
     .chip.on small { color:#dbeafe; }
     .chip:disabled { opacity:0.35; cursor:default; }
     .chip input[type=date] { border:none; background:transparent; font:inherit; color:inherit; min-height:36px; }
-    .note-in { width:100%; font:inherit; font-size:1rem; padding:11px 12px; border:1px solid var(--border); border-radius:12px;
+    .note-in { width:100%; font:inherit; font-size:var(--fs-md); padding:11px 12px; border:1px solid var(--border); border-radius:12px;
       background:var(--card); color:var(--text); }
     .note-in:focus, .amt:focus-visible, .chip:focus-visible, .key:focus-visible, .sheet-save:focus-visible { outline:3px solid var(--accent-2); outline-offset:1px; }
     .outbox { border:1px solid var(--yellow); border-radius:12px; padding:12px 14px; margin-bottom:12px; background:var(--card); }
-    .outbox h3 { font-size:0.8rem; margin:0 0 6px; }
-    .outbox .ob-row { display:flex; align-items:center; gap:8px; font-size:0.78rem; padding:6px 0; border-top:1px solid var(--border); font-variant-numeric:tabular-nums; }
+    .outbox h3 { font-size:var(--fs-sm); margin:0 0 6px; }
+    .outbox .ob-row { display:flex; align-items:center; gap:8px; font-size:var(--fs-xs); padding:6px 0; border-top:1px solid var(--border); font-variant-numeric:tabular-nums; }
     .outbox .ob-row span { flex:1; }
-    .outbox .ob-rej { color:var(--red); font-size:0.7rem; }
-    .outbox button, .sheet-foot .ob-save { min-height:44px; padding:0 14px; border-radius:10px; border:1px solid var(--border); background:var(--card); color:var(--text); font-family:var(--font); font-size:0.8rem; cursor:pointer; }
+    .outbox .ob-rej { color:var(--red); font-size:var(--fs-2xs); }
+    .outbox button, .sheet-foot .ob-save { min-height:44px; padding:0 14px; border-radius:10px; border:1px solid var(--border); background:var(--card); color:var(--text); font-family:var(--font); font-size:var(--fs-sm); cursor:pointer; }
     .sheet-foot .ob-save { display:block; width:100%; margin-bottom:8px; }
-    .sheet-err { min-height:1.1em; font-size:0.75rem; color:var(--red); margin-top:8px; }
+    .sheet-err { min-height:1.1em; font-size:var(--fs-xs); color:var(--red); margin-top:8px; }
     .sheet-foot { padding:6px 12px 10px; border-top:1px solid var(--border); background:var(--card); flex:none; }
     .keypad { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
-    .key { height:52px; border:none; border-radius:12px; background:var(--bg); font:inherit; font-size:1.45rem; font-weight:500;
+    .key { height:52px; border:none; border-radius:12px; background:var(--bg); font:inherit; font-size:var(--fs-lg); font-weight:500;
       color:var(--text); cursor:pointer; font-variant-numeric:tabular-nums; -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
     .key:active { background:var(--border); transform:scale(0.96); }
     .sheet-save { width:100%; margin-top:8px; min-height:52px; border:none; border-radius:14px; background:var(--accent); color:#fff;
-      font:inherit; font-size:1rem; font-weight:700; cursor:pointer; touch-action:manipulation; }
+      font:inherit; font-size:var(--fs-md); font-weight:700; cursor:pointer; touch-action:manipulation; }
     .sheet-save:disabled { background:var(--border); color:var(--muted); cursor:default; }
     .sheet-save:not(:disabled):active { transform:scale(0.98); }
     @media (prefers-reduced-motion: reduce) {
@@ -490,7 +508,7 @@
     /* ── Undo bar ─────────────────────────────────────────── */
     .undo-bar { position:fixed; left:50%; bottom:calc(76px + env(safe-area-inset-bottom, 0px)); transform:translate(-50%, 16px);
       background:#0f172a; color:#fff; border-radius:14px; padding:6px 6px 6px 16px; display:flex; align-items:center; gap:12px;
-      font-size:0.875rem; z-index:450; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; max-width:calc(100% - 32px); }
+      font-size:var(--fs-base); z-index:450; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; max-width:calc(100% - 32px); }
     .undo-bar.show { opacity:1; transform:translate(-50%, 0); pointer-events:auto; }
     .undo-bar span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .undo-bar button { border:none; background:none; color:#93c5fd; font:inherit; font-weight:700; padding:10px 12px; cursor:pointer; border-radius:10px; flex:none; }
@@ -499,52 +517,52 @@
     /* ── Accounts overview (Balances) ────────────────────── */
     .ov-card { padding:0; overflow:hidden; }
     .ov-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:11px 16px;
-      background:color-mix(in srgb, var(--c) 9%, white); border-bottom:1px solid color-mix(in srgb, var(--c) 20%, white);
-      font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.07em; color:var(--c); }
-    .ov-total { font-size:0.92rem; letter-spacing:0; text-transform:none; font-variant-numeric:tabular-nums; }
+      background:color-mix(in srgb, var(--c) 9%, var(--card)); border-bottom:1px solid color-mix(in srgb, var(--c) 20%, var(--card));
+      font-size:var(--fs-xs); font-weight:700; text-transform:uppercase; letter-spacing:0.07em; color:var(--c); }
+    .ov-total { font-size:var(--fs-base); letter-spacing:0; text-transform:none; font-variant-numeric:tabular-nums; }
     .ov-total.neg, .ov-now.neg, .ov-num.neg, .ov-td.neg { color:var(--red); }
-    .ov-name { font-size:0.84rem; font-weight:600; color:var(--text); }
-    .ov-sub { font-size:0.68rem; font-weight:400; color:var(--muted); margin-top:1px; }
+    .ov-name { font-size:var(--fs-sm); font-weight:600; color:var(--text); }
+    .ov-sub { font-size:var(--fs-2xs); font-weight:400; color:var(--muted); margin-top:1px; }
     .ov-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; border-top:1px solid var(--border); }
     .ov-row:first-of-type { border-top:none; }
-    .ov-num { font-size:0.92rem; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
-    .ov-foot { background:color-mix(in srgb, var(--c) 6%, white); }
+    .ov-num { font-size:var(--fs-base); font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .ov-foot { background:color-mix(in srgb, var(--c) 6%, var(--card)); }
     .ov-foot .ov-name, .ov-foot .ov-num { color:var(--c); }
     .ov-scroll { overflow-x:auto; }
     .ov-table { width:100%; border-collapse:collapse; }
-    .ov-th { text-align:right; font-size:0.7rem; font-weight:600; color:var(--muted); padding:6px 10px; white-space:nowrap; border-bottom:1px solid var(--border); }
+    .ov-th { text-align:right; font-size:var(--fs-2xs); font-weight:600; color:var(--muted); padding:6px 10px; white-space:nowrap; border-bottom:1px solid var(--border); }
     .ov-th-name { text-align:left; padding-left:16px; }
     .ov-th:last-child, .ov-td:last-child { padding-right:16px; }
     .ov-table tbody tr + tr td { border-top:1px solid var(--border); }
     .ov-td-name { padding:8px 10px 8px 16px; vertical-align:top; min-width:128px; }
-    .ov-td { text-align:right; font-size:0.8rem; font-variant-numeric:tabular-nums; padding:8px 10px; white-space:nowrap; vertical-align:top; }
+    .ov-td { text-align:right; font-size:var(--fs-sm); font-variant-numeric:tabular-nums; padding:8px 10px; white-space:nowrap; vertical-align:top; }
     .ov-hist { color:var(--muted); }
-    .ov-now { font-weight:700; font-size:0.84rem; color:var(--text); }
-    .ov-table tfoot td { border-top:1px solid color-mix(in srgb, var(--c) 25%, white); background:color-mix(in srgb, var(--c) 5%, white);
+    .ov-now { font-weight:700; font-size:var(--fs-sm); color:var(--text); }
+    .ov-table tfoot td { border-top:1px solid color-mix(in srgb, var(--c) 25%, var(--card)); background:color-mix(in srgb, var(--c) 5%, var(--card));
       color:var(--c); font-weight:700; }
 
     /* ── Account editor (Settings) ───────────────────────── */
     .ae-card { padding:4px 0; }
-    .ae-msg { padding:12px 16px; font-size:0.82rem; color:var(--muted); }
+    .ae-msg { padding:12px 16px; font-size:var(--fs-sm); color:var(--muted); }
     .ae-row { display:flex; width:100%; align-items:center; justify-content:space-between; gap:10px; text-align:left;
       padding:11px 16px; border:none; background:none; font:inherit; color:var(--text); cursor:pointer; border-top:1px solid var(--border); }
     .ae-row:first-child { border-top:none; }
     .ae-row:active { background:var(--bg); }
     .ae-row:focus-visible { outline:3px solid var(--accent-2); outline-offset:-3px; }
     .ae-row.archived .ae-name { color:var(--muted); }
-    .ae-name { display:block; font-size:0.88rem; font-weight:600; }
-    .ae-meta { display:block; font-size:0.7rem; color:var(--muted); margin-top:2px; }
-    .ae-chev { color:var(--muted); font-size:1.2rem; }
+    .ae-name { display:block; font-size:var(--fs-base); font-weight:600; }
+    .ae-meta { display:block; font-size:var(--fs-2xs); color:var(--muted); margin-top:2px; }
+    .ae-chev { color:var(--muted); font-size:var(--fs-lg); }
     .ae-form { padding:12px 16px 14px; background:var(--bg); border-top:1px solid var(--border); border-bottom:1px solid var(--border); }
     .ae-form:first-child { border-top:none; }
-    .ae-form label { display:block; font-size:0.72rem; font-weight:600; color:var(--muted); margin-bottom:10px; }
+    .ae-form label { display:block; font-size:var(--fs-xs); font-weight:600; color:var(--muted); margin-bottom:10px; }
     .ae-form label .note-in { margin-top:4px; }
     .ae-form select.note-in { appearance:auto; }
     .ae-2 { display:grid; grid-template-columns:2fr 1fr; gap:10px; }
     .ae-hint { font-weight:400; color:var(--muted); }
-    .ae-ro { font-size:0.78rem; color:var(--muted); margin:2px 0 10px; }
+    .ae-ro { font-size:var(--fs-xs); color:var(--muted); margin:2px 0 10px; }
     .ae-ro strong { color:var(--text); }
-    .ae-check { display:flex !important; align-items:center; gap:8px; font-size:0.85rem !important; color:var(--text) !important; }
+    .ae-check { display:flex !important; align-items:center; gap:8px; font-size:var(--fs-sm) !important; color:var(--text) !important; }
     .ae-check input { width:20px; height:20px; accent-color:var(--accent); }
     .ae-actions { display:flex; gap:8px; justify-content:flex-end; }
 
@@ -557,10 +575,10 @@
     .rec-main:focus-visible, .rec-sw:focus-visible, .rec-new:focus-visible { outline:3px solid var(--accent-2); outline-offset:-3px; }
     .rec-main > span:first-child { min-width:0; }
     .rec-main .ae-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .rec-amt { font-size:0.88rem; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
-    .rec-amt.inc { color:var(--green); } .rec-amt.trf { color:#7c3aed; }
+    .rec-amt { font-size:var(--fs-base); font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .rec-amt.inc { color:var(--green); } .rec-amt.trf { color:light-dark(#7c3aed,#b197fc); }
     .rec-row.paused .ae-name, .rec-row.paused .rec-amt { color:var(--muted); }
-    .rec-tag { display:inline-block; font-size:0.62rem; font-weight:700; letter-spacing:0.05em; text-transform:uppercase;
+    .rec-tag { display:inline-block; font-size:var(--fs-2xs); font-weight:700; letter-spacing:0.05em; text-transform:uppercase;
       padding:1px 6px; border-radius:4px; background:var(--yellow-light); color:var(--yellow); margin-left:6px; vertical-align:1px; }
     .rec-sw { flex:none; width:64px; height:56px; border:none; background:none; cursor:pointer; display:grid; place-items:center;
       -webkit-tap-highlight-color:transparent; }
@@ -571,86 +589,86 @@
     .rec-sw[aria-checked="true"] i::after { transform:translateX(16px); }
     .rec-sw:disabled { opacity:.5; cursor:default; }
     .rec-new { display:block; width:100%; text-align:left; padding:14px 16px; border:none; border-top:1px solid var(--border); background:none;
-      font:inherit; font-size:0.88rem; font-weight:700; color:var(--accent); cursor:pointer; min-height:48px; }
+      font:inherit; font-size:var(--fs-base); font-weight:700; color:var(--accent-text); cursor:pointer; min-height:48px; }
     .rec-new:first-child { border-top:none; }
     .rec-new:active { background:var(--bg); }
     .rec-form .seg { margin-bottom:12px; }
     /* ── Expected entries (Activity) ─────────────────────── */
-    .ex-card { padding:0; overflow:hidden; border:1px dashed #cbd5e1; background:#f8fafc; }
+    .ex-card { padding:0; overflow:hidden; border:1px dashed var(--border); background:var(--bg); }
     .ex-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:10px 14px 8px; }
-    .ex-head b { font-size:0.7rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); }
-    .ex-head span { font-size:0.68rem; color:var(--muted); }
-    .ex-row { display:grid; grid-template-columns:40px 1fr auto; align-items:center; gap:0 8px; padding:8px 14px 8px 11px; border-top:1px dashed #cbd5e1;
-      border-left:3px dashed #cbd5e1; }
+    .ex-head b { font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); }
+    .ex-head span { font-size:var(--fs-2xs); color:var(--muted); }
+    .ex-row { display:grid; grid-template-columns:40px 1fr auto; align-items:center; gap:0 8px; padding:8px 14px 8px 11px; border-top:1px dashed var(--border);
+      border-left:3px dashed var(--border); }
     .ex-row.overdue { border-left-color:var(--yellow); }
     .ex-date { text-align:center; line-height:1.2; color:var(--muted); }
-    .ex-date b { display:block; font-size:0.92rem; font-weight:700; }
-    .ex-date span { font-size:0.58rem; text-transform:uppercase; letter-spacing:0.04em; }
+    .ex-date b { display:block; font-size:var(--fs-base); font-weight:700; }
+    .ex-date span { font-size:var(--fs-2xs); text-transform:uppercase; letter-spacing:0.04em; }
     .ex-text { min-width:0; }
-    .ex-title { font-size:0.8rem; font-weight:600; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .ex-sub { font-size:0.66rem; color:var(--muted); margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .ex-amt { font-size:0.87rem; font-weight:700; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; font-style:italic; }
+    .ex-title { font-size:var(--fs-sm); font-weight:600; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ex-sub { font-size:var(--fs-2xs); color:var(--muted); margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ex-amt { font-size:var(--fs-base); font-weight:700; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; font-style:italic; }
     .ex-actions { grid-column:1 / -1; display:flex; gap:8px; justify-content:flex-end; margin-top:6px; }
     .ex-btn { min-height:44px; min-width:92px; padding:0 16px; border-radius:12px; border:1px solid var(--border); background:var(--card); color:var(--text);
-      font:inherit; font-size:0.85rem; font-weight:700; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+      font:inherit; font-size:var(--fs-sm); font-weight:700; cursor:pointer; -webkit-tap-highlight-color:transparent; }
     .ex-btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
     .ex-btn:active { opacity:0.78; }
     .ex-btn:disabled { opacity:0.5; cursor:default; }
     .ex-btn:focus-visible { outline:3px solid var(--accent-2); outline-offset:2px; }
-    .ex-else { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:10px; font-size:0.74rem; color:var(--muted); }
-    .ex-else button { min-height:34px; padding:0 12px; border-radius:999px; border:1px dashed #94a3b8; background:var(--card); color:var(--text);
-      font:inherit; font-size:0.74rem; font-weight:600; cursor:pointer; }
-    .ro-line { font-size:0.95rem; font-weight:600; padding:2px 0 2px; }
-    .ro-hint { font-size:0.72rem; color:var(--muted); margin-top:2px; }
+    .ex-else { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:10px; font-size:var(--fs-xs); color:var(--muted); }
+    .ex-else button { min-height:34px; padding:0 12px; border-radius:999px; border:1px dashed var(--muted); background:var(--card); color:var(--text);
+      font:inherit; font-size:var(--fs-xs); font-weight:600; cursor:pointer; }
+    .ro-line { font-size:var(--fs-base); font-weight:600; padding:2px 0 2px; }
+    .ro-hint { font-size:var(--fs-xs); color:var(--muted); margin-top:2px; }
     .amt .num.sel { background:var(--accent-light); border-radius:8px; }
     .rec-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
     .rec-2 > label, .rec-form input[type=date] { min-width:0; }
     /* ── Inbox ───────────────────────────────────────────── */
-    .ib-drop { text-align:center; border:1px dashed #94a3b8; background:var(--card); }
+    .ib-drop { text-align:center; border:1px dashed var(--muted); background:var(--card); }
     .ib-drop.over { border-color:var(--accent); background:var(--accent-light); }
-    .ib-hint { font-size:0.78rem; color:var(--muted); margin:10px 0 6px; }
+    .ib-hint { font-size:var(--fs-xs); color:var(--muted); margin:10px 0 6px; }
     .ib-notes { display:grid; gap:8px; margin-bottom:14px; }
-    .ib-note { font-size:0.8rem; line-height:1.45; padding:10px 12px; border-radius:12px; border:1px solid var(--border); background:var(--card); overflow-wrap:anywhere; }
+    .ib-note { font-size:var(--fs-sm); line-height:1.45; padding:10px 12px; border-radius:12px; border:1px solid var(--border); background:var(--card); overflow-wrap:anywhere; }
     .ib-note b { font-weight:700; }
     .ib-note.ok { background:var(--green-light); border-color:var(--green); }
     .ib-note.warn { background:var(--yellow-light); border-color:var(--yellow); }
     .ib-note.err { background:var(--red-light); border-color:var(--red); }
     /* ── Reconcile queue (Inbox) ─────────────────────────── */
     .rq-bar-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
-    .rq-open-n { font-size:1.05rem; font-weight:800; }
-    .rq-status { font-size:0.78rem; color:var(--muted); margin-top:2px; line-height:1.4; }
+    .rq-open-n { font-size:var(--fs-md); font-weight:800; }
+    .rq-status { font-size:var(--fs-xs); color:var(--muted); margin-top:2px; line-height:1.4; }
     .rq-status.err { color:var(--red); }
-    .rq-run { min-height:44px; padding:0 22px; border-radius:12px; border:none; font:inherit; font-size:0.9rem; font-weight:700; cursor:pointer; background:var(--accent); color:#fff; }
+    .rq-run { min-height:44px; padding:0 22px; border-radius:12px; border:none; font:inherit; font-size:var(--fs-base); font-weight:700; cursor:pointer; background:var(--accent); color:#fff; }
     .rq-run:disabled { opacity:0.5; cursor:default; }
     .rq-run:focus-visible { outline:3px solid var(--accent-2); outline-offset:2px; }
-    .rq-warn { font-size:0.78rem; color:var(--yellow); font-weight:600; margin-top:10px; line-height:1.4; }
-    .rq-month > summary, .rq-matched > summary { list-style:none; display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:52px; padding:0 16px; cursor:pointer; font-weight:700; font-size:0.9rem; }
+    .rq-warn { font-size:var(--fs-xs); color:var(--yellow); font-weight:600; margin-top:10px; line-height:1.4; }
+    .rq-month > summary, .rq-matched > summary { list-style:none; display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:52px; padding:0 16px; cursor:pointer; font-weight:700; font-size:var(--fs-base); }
     .rq-month > summary::-webkit-details-marker, .rq-matched > summary::-webkit-details-marker { display:none; }
     .rq-month > summary:focus-visible, .rq-matched > summary:focus-visible { outline:3px solid var(--accent-2); outline-offset:-3px; }
     .rq-month[open] > summary .ae-chev, .rq-matched[open] > summary .ae-chev { transform:rotate(90deg); }
-    .rq-acct { font-size:0.68rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:var(--muted); padding:12px 16px 2px; border-top:1px solid var(--border); }
+    .rq-acct { font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:var(--muted); padding:12px 16px 2px; border-top:1px solid var(--border); }
     .rq-card { padding:12px 16px 14px; border-top:1px solid var(--border); }
     .rq-acct + .rq-card { border-top:none; }
     .rq-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
-    .rq-kind { font-size:0.9rem; font-weight:800; }
-    .rq-date { font-size:0.74rem; color:var(--muted); white-space:nowrap; }
-    .rq-why { font-size:0.82rem; line-height:1.45; margin:4px 0 8px; }
+    .rq-kind { font-size:var(--fs-base); font-weight:800; }
+    .rq-date { font-size:var(--fs-xs); color:var(--muted); white-space:nowrap; }
+    .rq-why { font-size:var(--fs-sm); line-height:1.45; margin:4px 0 8px; }
     .rq-sides { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px; }
     .rq-side { border:1px solid var(--border); border-radius:10px; padding:8px 10px; background:var(--bg); min-width:0; }
-    .rq-side h4 { font-size:0.62rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:var(--muted); margin-bottom:4px; }
+    .rq-side h4 { font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:var(--muted); margin-bottom:4px; }
     .rq-item + .rq-item { border-top:1px dashed var(--border); margin-top:6px; padding-top:6px; }
-    .rq-top { display:flex; justify-content:space-between; gap:8px; font-size:0.84rem; font-weight:600; font-variant-numeric:tabular-nums; }
+    .rq-top { display:flex; justify-content:space-between; gap:8px; font-size:var(--fs-sm); font-weight:600; font-variant-numeric:tabular-nums; }
     .rq-top b { font-weight:700; white-space:nowrap; }
-    .rq-sub { font-size:0.72rem; color:var(--muted); overflow-wrap:anywhere; margin-top:1px; }
-    .rq-none { font-size:0.78rem; color:var(--muted); }
+    .rq-sub { font-size:var(--fs-xs); color:var(--muted); overflow-wrap:anywhere; margin-top:1px; }
+    .rq-none { font-size:var(--fs-xs); color:var(--muted); }
     .rq-item.gone .rq-top { text-decoration:line-through; color:var(--muted); }
-    .rq-fix { font-size:0.82rem; line-height:1.45; background:var(--accent-light); border-radius:10px; padding:8px 10px; margin-bottom:10px; }
+    .rq-fix { font-size:var(--fs-sm); line-height:1.45; background:var(--accent-light); border-radius:10px; padding:8px 10px; margin-bottom:10px; }
     .rq-actions { display:flex; flex-wrap:wrap; gap:8px; }
     .rq-actions .ex-btn { min-width:0; flex:1 1 auto; }
-    .rq-err { font-size:0.78rem; color:var(--red); margin:0 0 8px; line-height:1.4; }
+    .rq-err { font-size:var(--fs-xs); color:var(--red); margin:0 0 8px; line-height:1.4; }
     .rq-amt-row { margin-bottom:10px; }
-    .rq-amt-row label { display:block; font-size:0.72rem; font-weight:600; color:var(--muted); }
-    .rq-form label { display:block; font-size:0.72rem; font-weight:600; color:var(--muted); margin-bottom:10px; }
+    .rq-amt-row label { display:block; font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
+    .rq-form label { display:block; font-size:var(--fs-xs); font-weight:600; color:var(--muted); margin-bottom:10px; }
     .rq-form label .note-in { margin-top:4px; }
     .rq-form select.note-in { appearance:auto; }
     .rq-form .ro-line { margin-bottom:10px; }
@@ -659,68 +677,68 @@
     @media (max-width:519px) { .rq-sides { grid-template-columns:1fr; } .rq-match { flex-direction:column; align-items:stretch; } }
     /* ── Balance check (Inbox) ───────────────────────────── */
     .bc-bar { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:14px 16px; }
-    .bc-bar label { display:block; font-size:0.72rem; font-weight:600; color:var(--muted); }
+    .bc-bar label { display:block; font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
     .bc-bar select { margin-top:4px; min-width:200px; appearance:auto; }
-    .bc-count { font-size:0.78rem; color:var(--muted); line-height:1.4; }
+    .bc-count { font-size:var(--fs-xs); color:var(--muted); line-height:1.4; }
     .bc-acct { padding:14px 16px 16px; border-top:1px solid var(--border); }
     .bc-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
-    .bc-name { font-size:0.92rem; font-weight:800; }
-    .bc-chip { display:inline-block; font-size:0.66rem; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; padding:3px 8px; border-radius:6px; }
+    .bc-name { font-size:var(--fs-base); font-weight:800; }
+    .bc-chip { display:inline-block; font-size:var(--fs-2xs); font-weight:700; letter-spacing:0.05em; text-transform:uppercase; padding:3px 8px; border-radius:6px; }
     .bc-chip.ok { background:var(--green-light); color:var(--green); }
     .bc-chip.explained { background:var(--accent-light); color:var(--accent); }
     .bc-chip.unexplained { background:var(--red-light); color:var(--red); }
     .bc-chip.no_anchor, .bc-chip.no_bank { background:var(--yellow-light); color:var(--yellow); }
-    .bc-tbl { width:100%; border-collapse:collapse; font-size:0.84rem; font-variant-numeric:tabular-nums; margin:10px 0 6px; }
+    .bc-tbl { width:100%; border-collapse:collapse; font-size:var(--fs-sm); font-variant-numeric:tabular-nums; margin:10px 0 6px; }
     .bc-tbl th { text-align:left; font-weight:600; padding:5px 0; }
     .bc-tbl td { padding:5px 0; text-align:right; white-space:nowrap; }
     .bc-tbl .sub th { padding-left:14px; color:var(--muted); font-weight:500; }
     .bc-tbl .tot th, .bc-tbl .tot td { border-top:1px solid var(--border); font-weight:800; padding-top:8px; }
     .bc-tbl .bad td { color:var(--red); }
-    .bc-tbl td .ex-btn { min-height:32px; margin-left:8px; font-size:0.74rem; padding:0 10px; }
-    .bc-note { font-size:0.78rem; color:var(--muted); line-height:1.45; margin:6px 0 10px; }
+    .bc-tbl td .ex-btn { min-height:32px; margin-left:8px; font-size:var(--fs-xs); padding:0 10px; }
+    .bc-note { font-size:var(--fs-xs); color:var(--muted); line-height:1.45; margin:6px 0 10px; }
     .bc-note.warn { color:var(--yellow); font-weight:600; }
     .bc-form { display:flex; align-items:flex-end; gap:8px; flex-wrap:wrap; margin:8px 0 6px; }
-    .bc-form label { font-size:0.72rem; font-weight:600; color:var(--muted); }
+    .bc-form label { font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
     .bc-form select.note-in { appearance:auto; margin-top:4px; }
     .bc-form .ex-btn { flex:none; }
     .bc-form .sheet-err { flex-basis:100%; margin:0; }
-    .rq-filter { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:0.8rem; padding:10px 14px; margin-bottom:12px; background:var(--accent-light); border-radius:12px; }
+    .rq-filter { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:var(--fs-sm); padding:10px 14px; margin-bottom:12px; background:var(--accent-light); border-radius:12px; }
     /* ── Bank accounts (Settings) ────────────────────────── */
     .bk-acct + .bk-acct { border-top:1px solid var(--border); }
     .bk-acct > .ae-row { border-top:none; min-height:56px; }
     .bk-acct > .ae-row[aria-expanded="true"] .ae-chev { transform:rotate(90deg); }
     .bk-panel { padding-top:14px; border-top:none; }
-    .bk-title { font-size:0.95rem; margin-bottom:10px; }
-    .bk-h { font-size:0.82rem; font-weight:700; color:var(--text); margin:0 0 6px; }
+    .bk-title { font-size:var(--fs-base); margin-bottom:10px; }
+    .bk-h { font-size:var(--fs-sm); font-weight:700; color:var(--text); margin:0 0 6px; }
     .bk-h:not(:first-child) { margin-top:20px; }
     .bk-list { list-style:none; margin:0 0 12px; padding:0; }
     .bk-item { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 0; border-top:1px solid var(--border); min-height:52px; }
     .bk-item:first-child { border-top:none; }
     .bk-main { min-width:0; flex:1; }
-    .bk-val { display:block; font-size:0.9rem; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-    .bk-none { font-size:0.8rem; color:var(--muted); margin:0 0 12px; }
-    .bk-help { font-size:0.74rem; color:var(--muted); line-height:1.45; margin:0 0 8px; }
+    .bk-val { display:block; font-size:var(--fs-base); font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+    .bk-none { font-size:var(--fs-sm); color:var(--muted); margin:0 0 12px; }
+    .bk-help { font-size:var(--fs-xs); color:var(--muted); line-height:1.45; margin:0 0 8px; }
     .bk-help:last-of-type { margin-bottom:10px; }
     .ex-btn.bk-sm { min-width:0; padding:0 14px; flex:none; }
     .ex-btn.bk-danger { color:var(--red); }
     .bk-amt { display:flex; align-items:center; gap:8px; margin-top:4px; }
     .bk-sym { flex:none; min-width:2.6em; padding:11px 10px; border:1px solid var(--border); border-radius:12px; background:var(--card);
-      font-size:0.95rem; font-weight:600; text-align:center; color:var(--muted); }
+      font-size:var(--fs-base); font-weight:600; text-align:center; color:var(--muted); }
     .bk-amt .note-in { flex:1; min-width:0; }
     .bk-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
     .bk-2 > label { min-width:0; }
-    .bk-bal { font-size:0.95rem; font-weight:700; font-variant-numeric:tabular-nums; }
+    .bk-bal { font-size:var(--fs-base); font-weight:700; font-variant-numeric:tabular-nums; }
     .bk-rules > summary { list-style:none; display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:56px;
-      padding:11px 16px; font-size:0.88rem; font-weight:600; cursor:pointer; }
+      padding:11px 16px; font-size:var(--fs-base); font-weight:600; cursor:pointer; }
     .bk-rules > summary::-webkit-details-marker { display:none; }
     .bk-rules > summary:focus-visible { outline:3px solid var(--accent-2); outline-offset:-3px; }
     .bk-rules[open] > summary .ae-chev { transform:rotate(90deg); }
     .bk-rule { padding:11px 16px; border-top:1px solid var(--border); }
-    .bk-key { font-size:0.84rem; font-weight:600; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-    .bk-pred { font-size:0.88rem; margin-top:2px; }
+    .bk-key { font-size:var(--fs-sm); font-weight:600; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .bk-pred { font-size:var(--fs-base); margin-top:2px; }
     .bk-rule .ex-actions { margin-top:8px; justify-content:flex-start; }
     .rec-form [hidden] { display:none !important; }
-    .rec-hint { font-size:0.75rem; color:var(--muted); line-height:1.45; margin:-4px 0 10px; }
+    .rec-hint { font-size:var(--fs-xs); color:var(--muted); line-height:1.45; margin:-4px 0 10px; }
     .rec-hint .warn { color:var(--yellow); font-weight:600; }
     .rec-hint div + div { margin-top:4px; }
     @media (prefers-reduced-motion: reduce) { .rec-sw i, .rec-sw i::after { transition:none; } }
@@ -734,20 +752,20 @@
     .auth-box { width:100%; max-width:360px; background:var(--card); border-radius:var(--radius);
       padding:28px 22px; box-shadow:0 1px 3px rgba(15,23,42,.08); text-align:center; }
     .auth-box img { width:64px; height:64px; border-radius:16px; margin-bottom:12px; }
-    .auth-box h2 { font-size:1.35rem; font-weight:800; margin-bottom:4px; }
-    .auth-box p  { font-size:0.82rem; color:var(--muted); margin-bottom:18px; line-height:1.45; }
-    .auth-box input { width:100%; font:inherit; font-size:1rem; padding:12px; border:1px solid var(--border);
+    .auth-box h2 { font-size:var(--fs-lg); font-weight:800; margin-bottom:4px; }
+    .auth-box p  { font-size:var(--fs-sm); color:var(--muted); margin-bottom:18px; line-height:1.45; }
+    .auth-box input { width:100%; font:inherit; font-size:var(--fs-md); padding:12px; border:1px solid var(--border);
       border-radius:10px; margin-bottom:10px; background:var(--card); color:var(--text); }
     .auth-box input.code { letter-spacing:0.4em; text-align:center; font-variant-numeric:tabular-nums; }
-    .auth-sep { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:0.72rem; margin:18px 0 14px; }
+    .auth-sep { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:var(--fs-xs); margin:18px 0 14px; }
     .auth-sep::before, .auth-sep::after { content:''; flex:1; height:1px; background:var(--border); }
-    .auth-msg { min-height:1.2em; font-size:0.78rem; color:var(--muted); margin-top:10px; }
+    .auth-msg { min-height:1.2em; font-size:var(--fs-xs); color:var(--muted); margin-top:10px; }
     .auth-msg.err { color:var(--red); }
-    .auth-link { background:none; border:none; color:var(--accent-2); font:inherit; font-size:0.78rem; cursor:pointer; margin-top:6px; }
+    .auth-link { background:none; border:none; color:var(--accent-2); font:inherit; font-size:var(--fs-xs); cursor:pointer; margin-top:6px; }
     .pk-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0;
-      border-bottom:1px solid var(--border); font-size:0.82rem; }
+      border-bottom:1px solid var(--border); font-size:var(--fs-sm); }
     .pk-row:last-child { border-bottom:none; }
-    .pk-row button { background:none; border:none; color:var(--red); font:inherit; font-size:0.75rem; cursor:pointer; }
+    .pk-row button { background:none; border:none; color:var(--red); font:inherit; font-size:var(--fs-xs); cursor:pointer; }
   .db-retry{margin-top:12px;min-height:44px;padding:0 22px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
 .db-asleep .db-retry{background:var(--accent,#3b82f6);border-color:transparent;color:#fff}
 </style>
@@ -835,7 +853,7 @@
 
       <div class="section-label">Security</div>
       <div class="card" id="secCard">
-        <div id="secWho" style="font-size:0.82rem;color:var(--muted);margin-bottom:12px">—</div>
+        <div id="secWho" style="font-size:var(--fs-sm);color:var(--muted);margin-bottom:12px">—</div>
         <div id="secPasskeys" style="margin-bottom:12px"></div>
         <button class="btn btn-primary btn-block" onclick="addPasskey()">🔑 Add a passkey on this device</button>
         <button class="btn btn-block" style="margin-top:8px" onclick="signOut()">Sign out</button>
@@ -851,20 +869,20 @@
 
       <div class="section-label">OneDrive Import</div>
       <div class="card" id="odCard">
-        <div id="odStatus" style="font-size:0.82rem;color:var(--muted);margin-bottom:12px">Checking…</div>
+        <div id="odStatus" style="font-size:var(--fs-sm);color:var(--muted);margin-bottom:12px">Checking…</div>
         <button id="odConnectBtn" class="btn btn-primary btn-block" onclick="connectOneDrive()" style="display:none">
           Connect OneDrive
         </button>
         <button id="odImportBtn" class="btn btn-primary btn-block" onclick="importFromOneDrive()" style="display:none">
           ⬇ Import Latest CSV
         </button>
-        <div id="odLatest" style="font-size:0.72rem;color:var(--muted);margin-top:8px;text-align:center"></div>
+        <div id="odLatest" style="font-size:var(--fs-xs);color:var(--muted);margin-top:8px;text-align:center"></div>
       </div>
 
       <div class="section-label">Manual Import</div>
       <div class="card">
         <div class="card-title">Select CSV File</div>
-        <p style="font-size:0.85rem;color:var(--muted);margin-bottom:14px;line-height:1.5">
+        <p style="font-size:var(--fs-sm);color:var(--muted);margin-bottom:14px;line-height:1.5">
           Export from OneMoneyApp → save to OneDrive → select below.<br>
           Duplicates are skipped automatically.
         </p>
@@ -879,11 +897,11 @@
       <div class="section-label">Danger Zone</div>
       <div class="card" style="border:1px solid var(--red-light)">
         <div class="card-title" style="color:var(--red)">Wipe All Transactions</div>
-        <p style="font-size:0.82rem;color:var(--muted);margin-bottom:14px;line-height:1.5">
+        <p style="font-size:var(--fs-sm);color:var(--muted);margin-bottom:14px;line-height:1.5">
           Deletes every transaction from the database. Account balances are kept. Use this before a full re-import.
         </p>
         <button class="btn btn-block" onclick="wipeTransactions()"
-          style="background:var(--red);color:#fff;border:none;padding:12px;border-radius:var(--radius);font-size:0.9rem;font-weight:600;cursor:pointer;font-family:var(--font)">
+          style="background:var(--red);color:#fff;border:none;padding:12px;border-radius:var(--radius);font-size:var(--fs-base);font-weight:600;cursor:pointer;font-family:var(--font)">
           🗑 Wipe All Transactions
         </button>
       </div>
@@ -1157,6 +1175,7 @@ const TAB_LABELS = {
 };
 
 function switchTab(tab) {
+  chartTheme();
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById(`tab-${tab}`).classList.add('active');
@@ -1254,7 +1273,7 @@ async function loadDashboard() {
       <div class="hero-card">
         <div style="display:flex;align-items:center;justify-content:space-between">
           <div class="hero-label">Net Worth</div>
-          <button onclick="toggleNWBlur()" id="nwBlurBtn" style="background:none;border:none;cursor:pointer;font-size:1.1rem;opacity:0.6;padding:4px;-webkit-tap-highlight-color:transparent" title="Hide/show">👁</button>
+          <button onclick="toggleNWBlur()" id="nwBlurBtn" style="background:none;border:none;cursor:pointer;font-size:var(--fs-md);opacity:0.6;padding:4px;-webkit-tap-highlight-color:transparent" title="Hide/show">👁</button>
         </div>
         <div class="hero-value" id="nwHeroVal">${fmt(netWorth, 0)}</div>
         ${asOf ? `<div class="hero-sub">as of ${asOf}</div>` : ''}
@@ -1345,47 +1364,47 @@ async function loadDashboard() {
         <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:14px">
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px">
             <div class="kpi" style="padding:10px 4px">
-              <div class="kpi-label" style="font-size:0.55rem">Total Spent</div>
-              <div class="kpi-value red" style="font-size:0.82rem">${fmt(totalExpAll,0)}</div>
+              <div class="kpi-label" style="font-size:var(--fs-2xs)">Total Spent</div>
+              <div class="kpi-value red" style="font-size:var(--fs-sm)">${fmt(totalExpAll,0)}</div>
             </div>
             <div class="kpi" style="padding:10px 4px">
-              <div class="kpi-label" style="font-size:0.55rem">Cash Income</div>
-              <div class="kpi-value green" style="font-size:0.82rem">${fmt(cashIncome,0)}</div>
+              <div class="kpi-label" style="font-size:var(--fs-2xs)">Cash Income</div>
+              <div class="kpi-value green" style="font-size:var(--fs-sm)">${fmt(cashIncome,0)}</div>
             </div>
             <div class="kpi" style="padding:10px 4px">
-              <div class="kpi-label" style="font-size:0.55rem">vs Budget</div>
-              <div class="kpi-value" style="font-size:0.82rem;color:${vsBdgtC}">${vsBudget !== null ? pct(vsBudget) : '—'}</div>
+              <div class="kpi-label" style="font-size:var(--fs-2xs)">vs Budget</div>
+              <div class="kpi-value" style="font-size:var(--fs-sm);color:${vsBdgtC}">${vsBudget !== null ? pct(vsBudget) : '—'}</div>
             </div>
           </div>
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px">
             <div class="kpi" style="padding:8px 4px">
-              <div class="kpi-label" style="font-size:0.5rem">ex Mortgage</div>
-              <div class="kpi-value" style="font-size:0.75rem;color:var(--red)">${fmt(totalExpExclMtg,0)}</div>
+              <div class="kpi-label" style="font-size:var(--fs-2xs)">ex Mortgage</div>
+              <div class="kpi-value" style="font-size:var(--fs-xs);color:var(--red)">${fmt(totalExpExclMtg,0)}</div>
             </div>
             <div class="kpi" style="padding:8px 4px">
-              <div class="kpi-label" style="font-size:0.5rem">Val & Interest</div>
-              <div class="kpi-value" style="font-size:0.75rem;color:#06b6d4">${valIncome ? fmt(valIncome,0) : '—'}</div>
+              <div class="kpi-label" style="font-size:var(--fs-2xs)">Val & Interest</div>
+              <div class="kpi-value" style="font-size:var(--fs-xs);color:#06b6d4">${valIncome ? fmt(valIncome,0) : '—'}</div>
             </div>
             <div class="kpi" style="padding:8px 4px">
-              <div class="kpi-label" style="font-size:0.5rem">Savings Rate</div>
-              <div class="kpi-value" style="font-size:0.75rem;color:${savColor}">${savRate !== null ? pct(savRate) : '—'}</div>
+              <div class="kpi-label" style="font-size:var(--fs-2xs)">Savings Rate</div>
+              <div class="kpi-value" style="font-size:var(--fs-xs);color:${savColor}">${savRate !== null ? pct(savRate) : '—'}</div>
             </div>
           </div>
         </div>`;
 
       // Top 10
-      const TH2   = 'padding:5px 8px;font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);border-bottom:2px solid var(--border)';
+      const TH2   = 'padding:5px 8px;font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);border-bottom:2px solid var(--border)';
       const TD2   = 'padding:6px 8px;border-bottom:1px solid var(--border)';
       const STKY  = 'position:sticky;left:0;z-index:1';
       const top10Rows = top10.map((r, i) => {
         const d    = r.date ? r.date.split('-').slice(1).join('/') : '—';
         const desc = r.notes || r.sub_category || '';
         return `<tr>
-          <td style="${TD2};font-size:0.72rem;color:var(--muted);font-weight:600;width:24px">${i+1}</td>
-          <td style="${TD2};font-size:0.7rem;color:var(--muted);white-space:nowrap">${d}</td>
-          <td style="${TD2};font-size:0.78rem;font-weight:500">${r.category}</td>
-          <td style="${TD2};font-size:0.72rem;color:var(--muted);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${desc || '—'}</td>
-          <td style="${TD2};text-align:right;font-size:0.82rem;font-weight:700;font-variant-numeric:tabular-nums">${fmt(+r.amount,0)}</td>
+          <td style="${TD2};font-size:var(--fs-xs);color:var(--muted);font-weight:600;width:24px">${i+1}</td>
+          <td style="${TD2};font-size:var(--fs-2xs);color:var(--muted);white-space:nowrap">${d}</td>
+          <td style="${TD2};font-size:var(--fs-xs);font-weight:500">${r.category}</td>
+          <td style="${TD2};font-size:var(--fs-xs);color:var(--muted);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${desc || '—'}</td>
+          <td style="${TD2};text-align:right;font-size:var(--fs-sm);font-weight:700;font-variant-numeric:tabular-nums">${fmt(+r.amount,0)}</td>
         </tr>`;
       }).join('');
       const top10Card = top10.length ? `
@@ -1417,17 +1436,17 @@ async function loadDashboard() {
           const subRows = subCatActual[cat]
             ? Object.entries(subCatActual[cat]).sort((a,b) => b[1]-a[1]).map(([sub,amt]) =>
                 `<tr>
-                  <td style="${TD2};padding-left:20px;font-size:0.72rem;color:var(--muted);${STKY};background:var(--card)">↳ ${sub}</td>
-                  <td style="${TD2};text-align:right;font-size:0.72rem;color:var(--muted);font-variant-numeric:tabular-nums">${fmt(amt,0)}</td>
+                  <td style="${TD2};padding-left:20px;font-size:var(--fs-xs);color:var(--muted);${STKY};background:var(--card)">↳ ${sub}</td>
+                  <td style="${TD2};text-align:right;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums">${fmt(amt,0)}</td>
                   <td style="${TD2}"></td><td style="${TD2}"></td><td style="${TD2}"></td>
                 </tr>`).join('')
             : '';
           return `<tr>
-            <td style="${TD2};font-size:0.8rem;font-weight:500;${STKY};background:var(--card)">${cat}</td>
-            <td style="${TD2};text-align:right;font-weight:700;font-size:0.82rem;font-variant-numeric:tabular-nums">${fmt(actual,0)}</td>
-            <td style="${TD2};text-align:right;font-size:0.78rem;color:var(--muted);font-variant-numeric:tabular-nums">${budget ? fmt(budget,0) : '—'}</td>
-            <td style="${TD2};text-align:right;font-weight:700;font-size:0.78rem;color:${vsColor};font-variant-numeric:tabular-nums">${vsCat !== null ? pct(vsCat) : '—'}</td>
-            <td style="${TD2};text-align:right;font-size:0.72rem;color:var(--muted)">${pct(pctTot)}</td>
+            <td style="${TD2};font-size:var(--fs-sm);font-weight:500;${STKY};background:var(--card)">${cat}</td>
+            <td style="${TD2};text-align:right;font-weight:700;font-size:var(--fs-sm);font-variant-numeric:tabular-nums">${fmt(actual,0)}</td>
+            <td style="${TD2};text-align:right;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums">${budget ? fmt(budget,0) : '—'}</td>
+            <td style="${TD2};text-align:right;font-weight:700;font-size:var(--fs-xs);color:${vsColor};font-variant-numeric:tabular-nums">${vsCat !== null ? pct(vsCat) : '—'}</td>
+            <td style="${TD2};text-align:right;font-size:var(--fs-xs);color:var(--muted)">${pct(pctTot)}</td>
           </tr>${subRows}`;
         }).filter(Boolean).join('');
         if (!catRows) return '';
@@ -1435,10 +1454,10 @@ async function loadDashboard() {
         const totVsB   = totBdgt > 0 ? groupTotal / totBdgt : null;
         const totColor = totVsB === null ? '' : totVsB > 1 ? 'var(--red)' : totVsB > 0.8 ? 'var(--yellow)' : 'var(--green)';
         return `<tr style="background:var(--bg)">
-            <td style="padding:6px 8px;font-size:0.63rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);border-bottom:1px solid var(--border);${STKY};background:var(--bg)">${group.label}</td>
-            <td style="padding:6px 8px;text-align:right;font-size:0.78rem;font-weight:700;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${groupTotal ? fmt(groupTotal,0) : '—'}</td>
-            <td style="padding:6px 8px;text-align:right;font-size:0.78rem;color:var(--muted);border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${totBdgt ? fmt(totBdgt,0) : '—'}</td>
-            <td style="padding:6px 8px;text-align:right;font-size:0.78rem;font-weight:700;color:${totColor};border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${totVsB !== null ? pct(totVsB) : '—'}</td>
+            <td style="padding:6px 8px;font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);border-bottom:1px solid var(--border);${STKY};background:var(--bg)">${group.label}</td>
+            <td style="padding:6px 8px;text-align:right;font-size:var(--fs-xs);font-weight:700;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${groupTotal ? fmt(groupTotal,0) : '—'}</td>
+            <td style="padding:6px 8px;text-align:right;font-size:var(--fs-xs);color:var(--muted);border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${totBdgt ? fmt(totBdgt,0) : '—'}</td>
+            <td style="padding:6px 8px;text-align:right;font-size:var(--fs-xs);font-weight:700;color:${totColor};border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${totVsB !== null ? pct(totVsB) : '—'}</td>
             <td style="padding:6px 8px;border-bottom:1px solid var(--border)"></td>
           </tr>
           ${catRows}
@@ -1447,8 +1466,8 @@ async function loadDashboard() {
 
       const mtgRows = Object.entries(mtgSub).map(([cat,amt]) =>
         `<tr>
-          <td style="${TD2};font-size:0.8rem;font-weight:500;${STKY};background:var(--card)">${cat}</td>
-          <td style="${TD2};text-align:right;font-weight:700;font-size:0.82rem;font-variant-numeric:tabular-nums">${fmt(amt,0)}</td>
+          <td style="${TD2};font-size:var(--fs-sm);font-weight:500;${STKY};background:var(--card)">${cat}</td>
+          <td style="${TD2};text-align:right;font-weight:700;font-size:var(--fs-sm);font-variant-numeric:tabular-nums">${fmt(amt,0)}</td>
           <td style="${TD2}"></td><td style="${TD2}"></td><td style="${TD2}"></td>
         </tr>`).join('');
 
@@ -1469,27 +1488,27 @@ async function loadDashboard() {
               <tbody>
                 ${catSummaryGroups}
                 <tr>
-                  <td style="${TD2};font-size:0.8rem;font-weight:700;${STKY};background:var(--card)">Total (excl. mtg)</td>
-                  <td style="${TD2};text-align:right;font-weight:700;font-size:0.82rem;font-variant-numeric:tabular-nums">${fmt(totalExpExclMtg,0)}</td>
-                  <td style="${TD2};text-align:right;font-size:0.78rem;color:var(--muted);font-variant-numeric:tabular-nums">${totalBudget ? fmt(totalBudget,0) : '—'}</td>
-                  <td style="${TD2};text-align:right;font-weight:700;font-size:0.78rem;color:${vsBdgtTotC};font-variant-numeric:tabular-nums">${vsBudget !== null ? pct(vsBudget) : '—'}</td>
+                  <td style="${TD2};font-size:var(--fs-sm);font-weight:700;${STKY};background:var(--card)">Total (excl. mtg)</td>
+                  <td style="${TD2};text-align:right;font-weight:700;font-size:var(--fs-sm);font-variant-numeric:tabular-nums">${fmt(totalExpExclMtg,0)}</td>
+                  <td style="${TD2};text-align:right;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums">${totalBudget ? fmt(totalBudget,0) : '—'}</td>
+                  <td style="${TD2};text-align:right;font-weight:700;font-size:var(--fs-xs);color:${vsBdgtTotC};font-variant-numeric:tabular-nums">${vsBudget !== null ? pct(vsBudget) : '—'}</td>
                   <td style="${TD2}"></td>
                 </tr>
                 ${mortgageTotal > 0 ? `
                 <tr style="background:var(--bg)">
-                  <td style="padding:6px 8px;font-size:0.63rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);border-bottom:1px solid var(--border);${STKY};background:var(--bg)">Mortgage</td>
-                  <td style="padding:6px 8px;text-align:right;font-size:0.78rem;font-weight:700;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${fmt(mortgageTotal,0)}</td>
+                  <td style="padding:6px 8px;font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);border-bottom:1px solid var(--border);${STKY};background:var(--bg)">Mortgage</td>
+                  <td style="padding:6px 8px;text-align:right;font-size:var(--fs-xs);font-weight:700;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${fmt(mortgageTotal,0)}</td>
                   <td style="padding:6px 8px;border-bottom:1px solid var(--border)" colspan="3"></td>
                 </tr>
                 ${mtgRows}` : ''}
                 <tr style="border-top:2px solid var(--border)">
-                  <td style="padding:8px 8px;font-size:0.8rem;font-weight:700;color:var(--green);${STKY};background:var(--card)">Cash Income</td>
-                  <td style="padding:8px 8px;text-align:right;font-weight:700;font-size:0.82rem;color:var(--green);font-variant-numeric:tabular-nums">${fmt(cashIncome,0)}</td>
+                  <td style="padding:8px 8px;font-size:var(--fs-sm);font-weight:700;color:var(--green);${STKY};background:var(--card)">Cash Income</td>
+                  <td style="padding:8px 8px;text-align:right;font-weight:700;font-size:var(--fs-sm);color:var(--green);font-variant-numeric:tabular-nums">${fmt(cashIncome,0)}</td>
                   <td colspan="3" style="padding:8px 8px"></td>
                 </tr>
                 <tr>
-                  <td style="${TD2};font-size:0.8rem;font-weight:700;${STKY};background:var(--card)">Savings Rate</td>
-                  <td style="${TD2};text-align:right;font-weight:700;font-size:0.82rem;color:${savColor};font-variant-numeric:tabular-nums">${savRate !== null ? pct(savRate) : '—'}</td>
+                  <td style="${TD2};font-size:var(--fs-sm);font-weight:700;${STKY};background:var(--card)">Savings Rate</td>
+                  <td style="${TD2};text-align:right;font-weight:700;font-size:var(--fs-sm);color:${savColor};font-variant-numeric:tabular-nums">${savRate !== null ? pct(savRate) : '—'}</td>
                   <td colspan="3" style="${TD2}"></td>
                 </tr>
               </tbody>
@@ -1500,7 +1519,7 @@ async function loadDashboard() {
       // Otros deep dive
       const otrosCard = otrosTx.length ? `
         <div class="card" style="padding:16px 0">
-          <div class="card-title" style="padding:0 16px 8px">"Otros" Deep Dive <span style="font-weight:400;font-size:0.68rem;color:var(--muted)">Total: ${fmt(otrosTotal,0)}</span></div>
+          <div class="card-title" style="padding:0 16px 8px">"Otros" Deep Dive <span style="font-weight:400;font-size:var(--fs-2xs);color:var(--muted)">Total: ${fmt(otrosTotal,0)}</span></div>
           <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
             <thead><tr>
               <th style="${TH2}">Date</th>
@@ -1513,10 +1532,10 @@ async function loadDashboard() {
               const desc = r.sub_category || r.notes || '—';
               const pp   = otrosTotal > 0 ? (r.amount / otrosTotal * 100).toFixed(1) : '0';
               return `<tr>
-                <td style="${TD2};font-size:0.72rem;color:var(--muted);white-space:nowrap">${d}</td>
-                <td style="${TD2};font-size:0.8rem">${desc}</td>
-                <td style="${TD2};text-align:right;font-weight:600;font-size:0.82rem;font-variant-numeric:tabular-nums">${fmt(+r.amount,0)}</td>
-                <td style="${TD2};text-align:right;font-size:0.72rem;color:var(--muted)">${pp}%</td>
+                <td style="${TD2};font-size:var(--fs-xs);color:var(--muted);white-space:nowrap">${d}</td>
+                <td style="${TD2};font-size:var(--fs-sm)">${desc}</td>
+                <td style="${TD2};text-align:right;font-weight:600;font-size:var(--fs-sm);font-variant-numeric:tabular-nums">${fmt(+r.amount,0)}</td>
+                <td style="${TD2};text-align:right;font-size:var(--fs-xs);color:var(--muted)">${pp}%</td>
               </tr>`;
             }).join('')}</tbody>
           </table></div>
@@ -1537,9 +1556,9 @@ async function loadDashboard() {
         </div>
         ${!hasData
           ? `<div class="card" style="text-align:center;color:var(--muted);padding:28px">
-               <div style="font-size:1.8rem;margin-bottom:8px">📭</div>
+               <div style="font-size:var(--fs-xl);margin-bottom:8px">📭</div>
                <div style="font-weight:600;color:var(--text)">No data for ${mk}</div>
-               <div style="font-size:0.83rem;margin-top:4px">Import a CSV in Settings</div>
+               <div style="font-size:var(--fs-sm);margin-top:4px">Import a CSV in Settings</div>
              </div>`
           : statsBar + top10Card + catSummaryCard + otrosCard + dailyCard}`;
 
@@ -1618,7 +1637,7 @@ async function loadDashboard() {
       });
 
       // Table helpers
-      const TH = 'text-align:right;padding:5px 8px;font-size:0.7rem;font-weight:700;color:var(--muted);border-bottom:2px solid var(--border);min-width:72px';
+      const TH = 'text-align:right;padding:5px 8px;font-size:var(--fs-2xs);font-weight:700;color:var(--muted);border-bottom:2px solid var(--border);min-width:72px';
       const TD = 'text-align:right;padding:5px 8px;border-bottom:1px solid var(--border)';
       const STICKY = 'position:sticky;left:0;z-index:1';
 
@@ -1640,12 +1659,12 @@ async function loadDashboard() {
             const bg   = avg > 0 && amt > avg * 1.5 ? 'rgba(220,38,38,0.1)'
                        : avg > 0 && amt > avg * 1.2 ? 'rgba(217,119,6,0.1)' : '';
             return `<td style="${TD};background:${bg}">
-              <div style="font-weight:600;font-size:0.78rem;font-variant-numeric:tabular-nums">${fmt(amt,0)}</div>
-              <div style="font-size:0.65rem;color:var(--muted)">${pp}%</div>
+              <div style="font-weight:600;font-size:var(--fs-xs);font-variant-numeric:tabular-nums">${fmt(amt,0)}</div>
+              <div style="font-size:var(--fs-2xs);color:var(--muted)">${pp}%</div>
             </td>`;
           }).join('');
           return `<tr>
-            <td style="padding:5px 8px;border-bottom:1px solid var(--border);font-size:0.78rem;white-space:nowrap;${STICKY};background:var(--card)">${cat}</td>
+            <td style="padding:5px 8px;border-bottom:1px solid var(--border);font-size:var(--fs-xs);white-space:nowrap;${STICKY};background:var(--card)">${cat}</td>
             ${cells}
           </tr>`;
         }).filter(Boolean).join('');
@@ -1654,12 +1673,12 @@ async function loadDashboard() {
 
         const headerCells = activeMonths.map(mk => {
           const t = groupTotal[mk];
-          return `<td style="text-align:right;padding:7px 8px;font-size:0.75rem;font-weight:700;color:var(--muted);border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${t ? fmt(t,0) : '—'}</td>`;
+          return `<td style="text-align:right;padding:7px 8px;font-size:var(--fs-xs);font-weight:700;color:var(--muted);border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums">${t ? fmt(t,0) : '—'}</td>`;
         }).join('');
 
         const n = activeMonths.length + 1;
         return `<tr style="background:var(--bg)">
-            <td style="padding:7px 8px;font-size:0.65rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);border-bottom:1px solid var(--border);${STICKY};background:var(--bg)">${group.label}</td>
+            <td style="padding:7px 8px;font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);border-bottom:1px solid var(--border);${STICKY};background:var(--bg)">${group.label}</td>
             ${headerCells}
           </tr>
           ${catRows}
@@ -1667,25 +1686,25 @@ async function loadDashboard() {
       }).join('');
 
       const footerRow = (label, cells, color = '') => `<tr>
-        <td style="padding:6px 8px;font-size:0.8rem;font-weight:700;border-bottom:1px solid var(--border);${STICKY};background:var(--card);${color ? `color:${color}` : ''}">${label}</td>
+        <td style="padding:6px 8px;font-size:var(--fs-sm);font-weight:700;border-bottom:1px solid var(--border);${STICKY};background:var(--card);${color ? `color:${color}` : ''}">${label}</td>
         ${cells}
       </tr>`;
 
       const totalExpCells = activeMonths.map(mk =>
-        `<td style="${TD};font-weight:700;font-size:0.8rem;font-variant-numeric:tabular-nums">${nmTotal[mk] ? fmt(nmTotal[mk],0) : '—'}</td>`).join('');
+        `<td style="${TD};font-weight:700;font-size:var(--fs-sm);font-variant-numeric:tabular-nums">${nmTotal[mk] ? fmt(nmTotal[mk],0) : '—'}</td>`).join('');
       const incCells = activeMonths.map(mk =>
-        `<td style="${TD};font-weight:700;font-size:0.8rem;color:var(--green);font-variant-numeric:tabular-nums">${mIncCash[mk] ? fmt(mIncCash[mk],0) : '—'}</td>`).join('');
+        `<td style="${TD};font-weight:700;font-size:var(--fs-sm);color:var(--green);font-variant-numeric:tabular-nums">${mIncCash[mk] ? fmt(mIncCash[mk],0) : '—'}</td>`).join('');
       const netCells = activeMonths.map(mk => {
         const n = mInc[mk] - mExp[mk];
-        return `<td style="${TD};font-weight:700;font-size:0.8rem;color:${n>=0?'var(--green)':'var(--red)'};font-variant-numeric:tabular-nums">${fmt(n,0)}</td>`;
+        return `<td style="${TD};font-weight:700;font-size:var(--fs-sm);color:${n>=0?'var(--green)':'var(--red)'};font-variant-numeric:tabular-nums">${fmt(n,0)}</td>`;
       }).join('');
       const savRateCells = activeMonths.map(mk => {
         const r = mIncCash[mk] > 0 ? (mIncCash[mk] - mExp[mk]) / mIncCash[mk] : null;
         const color = r === null ? 'var(--muted)' : r >= 0 ? 'var(--green)' : 'var(--red)';
-        return `<td style="${TD};font-weight:700;font-size:0.8rem;color:${color};font-variant-numeric:tabular-nums">${r !== null ? pct(r) : '—'}</td>`;
+        return `<td style="${TD};font-weight:700;font-size:var(--fs-sm);color:${color};font-variant-numeric:tabular-nums">${r !== null ? pct(r) : '—'}</td>`;
       }).join('');
       const nwCells = activeMonths.map(mk =>
-        `<td style="${TD};font-weight:700;font-size:0.8rem;color:var(--accent-2);font-variant-numeric:tabular-nums">${fmt(nwByMonth[mk],0)}</td>`).join('');
+        `<td style="${TD};font-weight:700;font-size:var(--fs-sm);color:var(--accent-2);font-variant-numeric:tabular-nums">${fmt(nwByMonth[mk],0)}</td>`).join('');
 
       el.innerHTML = heroCard + viewToggle + `
         <div class="kpi-row">
@@ -1753,7 +1772,7 @@ async function loadDashboard() {
             }
             return '<div style="text-align:center;flex:1;min-width:0">' +
               '<div style="width:26px;height:26px;border-radius:50%;background:' + bg + ';border:2px solid ' + border + ';margin:0 auto"></div>' +
-              '<div style="font-size:0.57rem;color:var(--muted);margin-top:3px;font-weight:600">' + mo + '</div>' +
+              '<div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:3px;font-weight:600">' + mo + '</div>' +
               '</div>';
           }).join('');
 
@@ -1773,12 +1792,12 @@ async function loadDashboard() {
 
         <div class="card" style="padding:16px 0">
           <div class="card-title" style="padding:0 16px 10px">Category Breakdown · ${activeYear}
-            <span style="font-weight:400;font-size:0.68rem;color:var(--muted);margin-left:6px">% = share of non-mortgage spend</span>
+            <span style="font-weight:400;font-size:var(--fs-2xs);color:var(--muted);margin-left:6px">% = share of non-mortgage spend</span>
           </div>
           <div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
             <table style="width:100%;border-collapse:collapse">
               <thead><tr>
-                <th style="text-align:left;padding:5px 8px;font-size:0.7rem;font-weight:700;color:var(--muted);border-bottom:2px solid var(--border);min-width:130px;${STICKY};background:var(--card)">Category</th>
+                <th style="text-align:left;padding:5px 8px;font-size:var(--fs-2xs);font-weight:700;color:var(--muted);border-bottom:2px solid var(--border);min-width:130px;${STICKY};background:var(--card)">Category</th>
                 ${colHeaders}
               </tr></thead>
               <tbody>
@@ -1794,9 +1813,9 @@ async function loadDashboard() {
         </div>
         ` : `
         <div class="card" style="text-align:center;color:var(--muted);padding:28px">
-          <div style="font-size:1.8rem;margin-bottom:8px">📭</div>
+          <div style="font-size:var(--fs-xl);margin-bottom:8px">📭</div>
           <div style="font-weight:600;color:var(--text)">No transactions for ${activeYear}</div>
-          <div style="font-size:0.83rem;margin-top:4px">Go to Settings to import your CSV</div>
+          <div style="font-size:var(--fs-sm);margin-top:4px">Go to Settings to import your CSV</div>
         </div>`}`;
 
       if (!isEmpty) {
@@ -1856,17 +1875,17 @@ async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
   const cardsHTML = `
     <div class="kpi-row" style="grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px">
       <div class="card" style="padding:14px">
-        <div style="font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#06b6d4;margin-bottom:6px">Savings · ${SAV.label}</div>
-        <div class="nw-blur-val" style="font-size:1.3rem;font-weight:800;font-variant-numeric:tabular-nums">${fmt(t212Val,0)}</div>
-        <div class="nw-blur-val" style="font-size:0.72rem;color:var(--muted);margin-top:4px">~${fmt(t212Daily,2)}/day · ${((SAV.rate||0)*100).toFixed(1)}% p.a.</div>
-        ${t212AsOf ? `<div style="font-size:0.65rem;color:var(--muted);margin-top:3px">as of ${t212AsOf}</div>` : ''}
+        <div style="font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#06b6d4;margin-bottom:6px">Savings · ${SAV.label}</div>
+        <div class="nw-blur-val" style="font-size:var(--fs-lg);font-weight:800;font-variant-numeric:tabular-nums">${fmt(t212Val,0)}</div>
+        <div class="nw-blur-val" style="font-size:var(--fs-xs);color:var(--muted);margin-top:4px">~${fmt(t212Daily,2)}/day · ${((SAV.rate||0)*100).toFixed(1)}% p.a.</div>
+        ${t212AsOf ? `<div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:3px">as of ${t212AsOf}</div>` : ''}
       </div>
       <div class="card" style="padding:14px">
-        <div style="font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--green);margin-bottom:6px">Investments · ${INV.label}</div>
-        <div class="nw-blur-val" style="font-size:1.3rem;font-weight:800;font-variant-numeric:tabular-nums">${fmt(finaxVal,0)}</div>
-        <div class="nw-blur-val" style="font-size:0.72rem;color:var(--muted);margin-top:2px">Cost ${fmt(finaxCost,0)} · <span style="color:var(--green);font-weight:700">+${fmt(finaxGain,0)} (+${finaxRetPct.toFixed(1)}%)</span></div>
-        ${finaxAsOf ? `<div style="font-size:0.65rem;color:var(--muted);margin-top:3px">as of ${finaxAsOf}</div>` : ''}
-        <button onclick="editInvestmentSettings()" style="margin-top:6px;font-size:0.65rem;color:var(--muted);background:none;border:none;cursor:pointer;padding:0;text-decoration:underline">✏️ update</button>
+        <div style="font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--green);margin-bottom:6px">Investments · ${INV.label}</div>
+        <div class="nw-blur-val" style="font-size:var(--fs-lg);font-weight:800;font-variant-numeric:tabular-nums">${fmt(finaxVal,0)}</div>
+        <div class="nw-blur-val" style="font-size:var(--fs-xs);color:var(--muted);margin-top:2px">Cost ${fmt(finaxCost,0)} · <span style="color:var(--green);font-weight:700">+${fmt(finaxGain,0)} (+${finaxRetPct.toFixed(1)}%)</span></div>
+        ${finaxAsOf ? `<div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:3px">as of ${finaxAsOf}</div>` : ''}
+        <button onclick="editInvestmentSettings()" style="margin-top:6px;font-size:var(--fs-2xs);color:var(--muted);background:none;border:none;cursor:pointer;padding:0;text-decoration:underline">✏️ update</button>
       </div>
     </div>`;
 
@@ -1929,7 +1948,7 @@ async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
   const chartHTML = `
     <div class="card" style="margin-bottom:14px">
       <div class="card-title">${ACCT_ROLES.investment.label} Portfolio Value</div>
-      ${!hasHistory ? `<div style="font-size:0.72rem;color:var(--muted);padding:0 2px 8px">Book your first Valuacion income transaction in 1Money to start the chart.</div>` : ''}
+      ${!hasHistory ? `<div style="font-size:var(--fs-xs);color:var(--muted);padding:0 2px 8px">Book your first Valuacion income transaction in 1Money to start the chart.</div>` : ''}
       <div style="position:relative;height:200px"><canvas id="wealthChart1"></canvas></div>
     </div>`;
 
@@ -1984,7 +2003,7 @@ async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
       },
       options: { responsive:true, maintainAspectRatio:false,
         plugins:{ legend:{ position:'bottom', labels:{ font:{size:11}, boxWidth:12 }}},
-        scales:{ y:{ ticks:{ callback: v => '€'+Math.round(v/1000)+'k' }, grid:{ color:'rgba(0,0,0,0.05)' }},
+        scales:{ y:{ ticks:{ callback: v => '€'+Math.round(v/1000)+'k' }, grid:{ color:chartGrid() }},
                  x:{ ticks:{ font:{size:10}, maxTicksLimit:8 }}}}
     });
   }
@@ -2000,7 +2019,7 @@ async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
         datasets: [{ label:'Passive Income', data: passiveData, backgroundColor:'rgba(6,182,212,0.7)', borderColor:'#06b6d4', borderWidth:1, borderRadius:4 }]
       },
       options: { responsive:true, maintainAspectRatio:false, plugins:{ legend:{ display:false }},
-        scales:{ y:{ ticks:{ callback: v => '€'+v }, grid:{ color:'rgba(0,0,0,0.05)' }},
+        scales:{ y:{ ticks:{ callback: v => '€'+v }, grid:{ color:chartGrid() }},
                  x:{ ticks:{ font:{size:10}, maxRotation:45 }}}}
     });
   }
@@ -2026,7 +2045,7 @@ function buildCatBars(topCats) {
   const total = topCats.reduce((s, [, v]) => s + v, 0);
   return topCats.map(([cat, amt]) => `
     <div style="margin-bottom:11px">
-      <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:0.82rem;margin-bottom:4px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:var(--fs-sm);margin-bottom:4px">
         <span style="font-weight:500;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${cat}</span>
         <span style="color:var(--muted);flex-shrink:0">${fmt(amt)} · ${(amt / total * 100).toFixed(0)}%</span>
       </div>
@@ -2059,7 +2078,7 @@ function renderMonthChart(mInc, mExp) {
       },
       scales: {
         x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-        y: { grid: { color: 'rgba(0,0,0,0.05)' }, ticks: { font: { size: 10 }, callback: v => v >= 1000 ? `€${(v / 1000).toFixed(0)}k` : `€${v}` } }
+        y: { grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => v >= 1000 ? `€${(v / 1000).toFixed(0)}k` : `€${v}` } }
       }
     }
   });
@@ -2093,7 +2112,7 @@ function renderNWChart(months, nwByMonth) {
       },
       scales: {
         x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-        y: { grid: { color: 'rgba(0,0,0,0.05)' }, ticks: { font: { size: 10 }, callback: v => `€${(v/1000).toFixed(0)}k` } }
+        y: { grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => `€${(v/1000).toFixed(0)}k` } }
       }
     }
   });
@@ -2133,7 +2152,7 @@ function renderCumChart(months, cumIncData, cumExpData) {
       },
       scales: {
         x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-        y: { grid: { color: 'rgba(0,0,0,0.05)' }, ticks: { font: { size: 10 }, callback: v => `€${(v/1000).toFixed(0)}k` } }
+        y: { grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => `€${(v/1000).toFixed(0)}k` } }
       }
     }
   });
@@ -2218,11 +2237,11 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
 // Overview groups for the Balances tab, in display order (EUR accounts only;
 // other currencies are grouped per currency after these).
 const OVERVIEW_GROUPS = [
-  { label: 'Debit',               color: '#1d4ed8', types: ['debit'] },
-  { label: 'Credit cards',        color: '#b45309', types: ['credit_card'] },
-  { label: 'Savings · Apartados', color: '#0e7490', types: ['savings'] },
-  { label: 'Investments',         color: '#047857', types: ['investment'] },
-  { label: 'Home equity',         color: '#6d28d9', types: ['property', 'mortgage'], equity: true },
+  { label: 'Debit',               color: 'light-dark(#1d4ed8,#7ea6ff)', types: ['debit'] },
+  { label: 'Credit cards',        color: 'light-dark(#b45309,#f5a94d)', types: ['credit_card'] },
+  { label: 'Savings · Apartados', color: 'light-dark(#0e7490,#4cc3df)', types: ['savings'] },
+  { label: 'Investments',         color: 'light-dark(#047857,#3dd6a3)', types: ['investment'] },
+  { label: 'Home equity',         color: 'light-dark(#6d28d9,#b197fc)', types: ['property', 'mortgage'], equity: true },
 ];
 function acctSubLine(a) {
   return [a.institution, a.last_updated ? `updated ${a.last_updated}` : 'never synced'].filter(Boolean).join(' · ');
@@ -2333,9 +2352,9 @@ async function loadBalances() {
       accts: live.filter(a => a.currency === BASE_CCY && g.types.includes(a.type)) })).filter(g => g.accts.length);
     const covered = new Set(groups.flatMap(g => g.accts.map(a => a.id)));
     const strays  = live.filter(a => a.currency === BASE_CCY && !covered.has(a.id));
-    if (strays.length) groups.push({ label: 'Other', color: '#475569', currency: BASE_CCY, accts: strays });
+    if (strays.length) groups.push({ label: 'Other', color: 'light-dark(#475569,#9fb0c8)', currency: BASE_CCY, accts: strays });
     [...new Set(live.filter(a => a.currency !== BASE_CCY).map(a => a.currency))].forEach(ccy =>
-      groups.push({ label: ccy === 'MXN' ? 'Pesos' : ccy, color: '#475569', currency: ccy, separate: true,
+      groups.push({ label: ccy === 'MXN' ? 'Pesos' : ccy, color: 'light-dark(#475569,#9fb0c8)', currency: ccy, separate: true,
                     accts: live.filter(a => a.currency === ccy) }));
     const eurCards = groups.filter(g => !g.separate).map(g => acctGroupCard(g, histBal, colMks)).join('');
     // other currencies: Now only (their wider amounts would push Now off-screen on a phone)
@@ -2347,7 +2366,7 @@ async function loadBalances() {
       <div class="hero-card">
         <div style="display:flex;align-items:center;justify-content:space-between">
           <div class="hero-label">Net Worth</div>
-          <button onclick="toggleNWBlur()" style="background:none;border:none;cursor:pointer;font-size:1.1rem;opacity:0.6;padding:4px;-webkit-tap-highlight-color:transparent" title="Hide/show">👁</button>
+          <button onclick="toggleNWBlur()" style="background:none;border:none;cursor:pointer;font-size:var(--fs-md);opacity:0.6;padding:4px;-webkit-tap-highlight-color:transparent" title="Hide/show">👁</button>
         </div>
         <div class="hero-value nw-blur-val">${fmt(netWorth, 0)}</div>
         ${asOf ? `<div class="hero-sub">last synced ${asOf} · manual accounts updated in Settings</div>` : ''}
@@ -2447,7 +2466,7 @@ async function loadTransactions() {
     const stripeMonths = monthsAll.slice(startIdx, endIdx + 1); // oldest→newest
     const canExpand    = startIdx > 0;
 
-    const CHIP = 'flex-shrink:0;padding:4px 9px;border-radius:14px;font-size:0.7rem;font-weight:600;cursor:pointer;border:1.5px solid;-webkit-tap-highlight-color:transparent;font-family:var(--font)';
+    const CHIP = 'flex-shrink:0;padding:4px 9px;border-radius:14px;font-size:var(--fs-2xs);font-weight:600;cursor:pointer;border:1.5px solid;-webkit-tap-highlight-color:transparent;font-family:var(--font)';
     const stripe = `
       <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin-bottom:12px">
         <div style="display:flex;gap:5px;padding:2px 1px">
@@ -2474,7 +2493,7 @@ async function loadTransactions() {
     }
 
     // ── Filter pills ───────────────────────────────────────────────────────
-    const PILL = 'display:inline-flex;align-items:center;padding:5px 12px;border-radius:20px;font-size:0.76rem;font-weight:600;cursor:pointer;border:1.5px solid;-webkit-tap-highlight-color:transparent';
+    const PILL = 'display:inline-flex;align-items:center;padding:5px 12px;border-radius:20px;font-size:var(--fs-xs);font-weight:600;cursor:pointer;border:1.5px solid;-webkit-tap-highlight-color:transparent';
     const pillStyle = (t, c) => txTypes.includes(t)
       ? `${PILL};background:${c};border-color:${c};color:#fff`
       : `${PILL};background:transparent;border-color:var(--border);color:var(--muted)`;
@@ -2491,7 +2510,7 @@ async function loadTransactions() {
     const viewMks   = new Set(fetchMks);
     const elsewhere = Object.entries(expByMonth).filter(([mk]) => !viewMks.has(mk)).sort(([a], [b]) => mkSort(a, b));
 
-    const SEL = 'flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:0.8rem;font-family:var(--font);background:var(--card);color:var(--text);cursor:pointer;min-width:0';
+    const SEL = 'flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:var(--fs-sm);font-family:var(--font);background:var(--card);color:var(--text);cursor:pointer;min-width:0';
     const acctSel = `<select onchange="txAcctF=this.value;loadTransactions()" style="${SEL}">
       <option value="">All accounts</option>
       ${uniqueAccts.map(a => `<option value="${a}" ${a===txAcctF?'selected':''}>${acctName(a)}</option>`).join('')}
@@ -2524,31 +2543,31 @@ async function loadTransactions() {
         <div style="display:grid;grid-template-columns:4px 40px 1fr 46px auto;align-items:center;padding:8px 12px 8px 0;border-bottom:1px solid var(--border)">
           <div style="background:${barC};align-self:stretch;border-radius:0 2px 2px 0"></div>
           <div style="text-align:center;padding:0 6px;line-height:1.2">
-            <div style="font-size:0.92rem;font-weight:700;color:var(--text)">${dayNum}</div>
-            <div style="font-size:0.58rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em">${monAbbr}</div>
+            <div style="font-size:var(--fs-base);font-weight:700;color:var(--text)">${dayNum}</div>
+            <div style="font-size:var(--fs-2xs);color:var(--muted);text-transform:uppercase;letter-spacing:0.04em">${monAbbr}</div>
           </div>
           <div style="min-width:0;padding-right:4px">
-            <div style="font-size:0.79rem;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${catLabel}</div>
-            ${subLabel ? `<div style="font-size:0.65rem;color:var(--muted);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${subLabel}</div>` : ''}
+            <div style="font-size:var(--fs-sm);font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${catLabel}</div>
+            ${subLabel ? `<div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${subLabel}</div>` : ''}
           </div>
-          <div style="font-size:0.65rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px">${acctShort}</div>
+          <div style="font-size:var(--fs-2xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px">${acctShort}</div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">
-            <span style="font-size:0.57rem;font-weight:700;letter-spacing:0.07em;padding:2px 5px;border-radius:4px;background:${badgeBg};color:${amtC}">${badgeLbl}</span>
-            <span style="font-size:0.87rem;font-weight:700;color:${amtC};font-variant-numeric:tabular-nums;white-space:nowrap">${sign}${fmt(+r.amount, 0, r.currency)}</span>
+            <span style="font-size:var(--fs-2xs);font-weight:700;letter-spacing:0.07em;padding:2px 5px;border-radius:4px;background:${badgeBg};color:${amtC}">${badgeLbl}</span>
+            <span style="font-size:var(--fs-base);font-weight:700;color:${amtC};font-variant-numeric:tabular-nums;white-space:nowrap">${sign}${fmt(+r.amount, 0, r.currency)}</span>
           </div>
         </div>`;
     }).join('');
 
     el.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-        <button onclick="prevTxMonth()" style="width:36px;height:36px;border-radius:50%;border:1px solid var(--border);background:var(--card);font-size:1rem;cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent">←</button>
-        <span style="font-weight:700;font-size:0.95rem">${titleStr}</span>
-        <button onclick="nextTxMonth()" style="width:36px;height:36px;border-radius:50%;border:1px solid var(--border);background:var(--card);font-size:1rem;cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent">→</button>
+        <button onclick="prevTxMonth()" style="width:36px;height:36px;border-radius:50%;border:1px solid var(--border);background:var(--card);font-size:var(--fs-md);cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent">←</button>
+        <span style="font-weight:700;font-size:var(--fs-base)">${titleStr}</span>
+        <button onclick="nextTxMonth()" style="width:36px;height:36px;border-radius:50%;border:1px solid var(--border);background:var(--card);font-size:var(--fs-md);cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent">→</button>
       </div>
       ${stripe}
       <div class="kpi-row" style="margin-bottom:12px;grid-template-columns:repeat(4,1fr)">
-        <div class="kpi"><div class="kpi-label" style="font-size:0.6rem">Cash Income</div><div class="kpi-value green">${fmt(cashIncomeTx,0)}</div></div>
-        <div class="kpi"><div class="kpi-label" style="font-size:0.6rem">Val & Interest</div><div class="kpi-value" style="color:#06b6d4">${valIncomeTx ? fmt(valIncomeTx,0) : '—'}</div></div>
+        <div class="kpi"><div class="kpi-label" style="font-size:var(--fs-2xs)">Cash Income</div><div class="kpi-value green">${fmt(cashIncomeTx,0)}</div></div>
+        <div class="kpi"><div class="kpi-label" style="font-size:var(--fs-2xs)">Val & Interest</div><div class="kpi-value" style="color:#06b6d4">${valIncomeTx ? fmt(valIncomeTx,0) : '—'}</div></div>
         <div class="kpi"><div class="kpi-label">Expenses</div><div class="kpi-value red">${fmt(expense,0)}</div></div>
         <div class="kpi"><div class="kpi-label">Net</div><div class="kpi-value ${net>=0?'green':'red'}">${fmt(net,0)}</div></div>
       </div>
@@ -2578,23 +2597,23 @@ async function loadTransactions() {
         const summaryCard = `
           <div class="card" style="margin-top:10px">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-              <span style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted)">${txs.length} transactions</span>
-              <span style="font-size:0.68rem;color:var(--muted)">${ctxParts.join(' · ')}</span>
+              <span style="font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted)">${txs.length} transactions</span>
+              <span style="font-size:var(--fs-2xs);color:var(--muted)">${ctxParts.join(' · ')}</span>
             </div>
-            ${fExp ? `<div style="${R}"><span style="font-size:0.82rem;color:var(--muted)">Expenses</span><span style="font-size:0.9rem;font-weight:700;color:var(--red);font-variant-numeric:tabular-nums">-${fmt(fExp, 2, fCcy)}</span></div>` : ''}
-            ${fInc ? `<div style="${R}"><span style="font-size:0.82rem;color:var(--muted)">Income</span><span style="font-size:0.9rem;font-weight:700;color:var(--green);font-variant-numeric:tabular-nums">+${fmt(fInc, 2, fCcy)}</span></div>` : ''}
-            ${fTrf ? `<div style="${R}"><span style="font-size:0.82rem;color:var(--muted)">Transfers</span><span style="font-size:0.9rem;font-weight:700;color:#8b5cf6;font-variant-numeric:tabular-nums">${fmt(fTrf, 2, fCcy)}</span></div>` : ''}
+            ${fExp ? `<div style="${R}"><span style="font-size:var(--fs-sm);color:var(--muted)">Expenses</span><span style="font-size:var(--fs-base);font-weight:700;color:var(--red);font-variant-numeric:tabular-nums">-${fmt(fExp, 2, fCcy)}</span></div>` : ''}
+            ${fInc ? `<div style="${R}"><span style="font-size:var(--fs-sm);color:var(--muted)">Income</span><span style="font-size:var(--fs-base);font-weight:700;color:var(--green);font-variant-numeric:tabular-nums">+${fmt(fInc, 2, fCcy)}</span></div>` : ''}
+            ${fTrf ? `<div style="${R}"><span style="font-size:var(--fs-sm);color:var(--muted)">Transfers</span><span style="font-size:var(--fs-base);font-weight:700;color:#8b5cf6;font-variant-numeric:tabular-nums">${fmt(fTrf, 2, fCcy)}</span></div>` : ''}
             <div style="${R};border-top:1px solid var(--border);margin-top:4px;padding-top:8px">
-              <span style="font-size:0.88rem;font-weight:700;color:var(--text)">Net</span>
-              <span style="font-size:1rem;font-weight:800;color:${fNet>=0?'var(--green)':'var(--red)'};font-variant-numeric:tabular-nums">${fNet>=0?'+':''}${fmt(fNet, 2, fCcy)}</span>
+              <span style="font-size:var(--fs-base);font-weight:700;color:var(--text)">Net</span>
+              <span style="font-size:var(--fs-md);font-weight:800;color:${fNet>=0?'var(--green)':'var(--red)'};font-variant-numeric:tabular-nums">${fNet>=0?'+':''}${fmt(fNet, 2, fCcy)}</span>
             </div>
           </div>`;
         return `<div class="card" style="padding:0;overflow:hidden">${rows}</div>${summaryCard}`;
       })()
         : `<div class="card" style="text-align:center;color:var(--muted);padding:32px">
-             <div style="font-size:1.8rem;margin-bottom:8px">📭</div>
+             <div style="font-size:var(--fs-xl);margin-bottom:8px">📭</div>
              <div style="font-weight:600;color:var(--text)">${exp.length ? 'No confirmed transactions' : 'No transactions match filters'}</div>
-             <div style="font-size:0.83rem;margin-top:4px">${multiActive ? [...txMultiMonths].join(' · ') : curMk}</div>
+             <div style="font-size:var(--fs-sm);margin-top:4px">${multiActive ? [...txMultiMonths].join(' · ') : curMk}</div>
            </div>`}`;
   } catch(e) {
     el.innerHTML = dbErrCard(e);
@@ -2668,24 +2687,24 @@ async function loadBudget() {
         <div style="display:flex;align-items:center;gap:10px;padding:12px 16px 8px">
           <div style="flex:1">
             <div style="display:flex;align-items:baseline;gap:8px">
-              <span style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">${group.label} Envelope</span>
+              <span style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">${group.label} Envelope</span>
               ${envelope > 0
-                ? `<span style="font-size:0.82rem;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums">${fmt(envelope,0)}/mo</span>`
-                : `<span style="font-size:0.75rem;color:var(--muted);font-style:italic">not set</span>`}
+                ? `<span style="font-size:var(--fs-sm);font-weight:700;color:var(--text);font-variant-numeric:tabular-nums">${fmt(envelope,0)}/mo</span>`
+                : `<span style="font-size:var(--fs-xs);color:var(--muted);font-style:italic">not set</span>`}
             </div>
             ${envelope > 0 ? `
             <div style="margin-top:6px;background:var(--border);border-radius:4px;height:5px;overflow:hidden">
               <div style="width:${(allocPct*100).toFixed(1)}%;height:100%;background:${allocColor};border-radius:4px;transition:width 0.3s"></div>
             </div>
-            <div style="font-size:0.68rem;color:${allocColor};margin-top:3px">
+            <div style="font-size:var(--fs-2xs);color:${allocColor};margin-top:3px">
               ${fmt(catAlloc,0)} allocated${overAlloc ? ` · <b>${fmt(catAlloc-envelope,0)} over</b>` : underAlloc ? ` · ${fmt(unallocated,0)} free` : ' · fully allocated'}
             </div>` : ''}
-            <div class="bud-grp-spent" style="font-size:0.74rem;margin-top:5px;color:${gsCol};font-variant-numeric:tabular-nums">
+            <div class="bud-grp-spent" style="font-size:var(--fs-xs);margin-top:5px;color:${gsCol};font-variant-numeric:tabular-nums">
               ${fmt(gs.spent,0)} spent${gs.cap > 0 ? ` of ${fmt(gs.cap,0)} · ${gs.left >= 0 ? `${fmt(gs.left,0)} left` : `<b>${fmt(-gs.left,0)} over</b>`}` : ''}
             </div>
           </div>
           <button onclick="editGroupBudget('${group.label.replace(/'/g, "\\'")}')"
-            style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:0.72rem;padding:5px 10px;font-family:var(--font);white-space:nowrap">
+            style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:var(--fs-xs);padding:5px 10px;font-family:var(--font);white-space:nowrap">
             ${envelope > 0 ? 'Edit' : 'Set envelope'}
           </button>
         </div>`;
@@ -2697,22 +2716,22 @@ async function loadBudget() {
         const ratio = monthly > 0 ? spent / monthly : null;
         const col   = BUD_COLOR[budStatus(ratio)];
         const spentLine = (spent || monthly)
-          ? `<div class="bud-cat-spent" style="font-size:0.7rem;margin-top:2px;color:${col};font-variant-numeric:tabular-nums">${fmt(spent,0)} spent${monthly ? ` · ${spent <= monthly ? `${fmt(monthly-spent,0)} left` : `<b>${fmt(spent-monthly,0)} over</b>`}` : ' · no target'}</div>`
+          ? `<div class="bud-cat-spent" style="font-size:var(--fs-2xs);margin-top:2px;color:${col};font-variant-numeric:tabular-nums">${fmt(spent,0)} spent${monthly ? ` · ${spent <= monthly ? `${fmt(monthly-spent,0)} left` : `<b>${fmt(spent-monthly,0)} over</b>`}` : ' · no target'}</div>`
           : '';
         const bar = monthly > 0 ? `<div style="margin-top:4px;background:var(--border);border-radius:3px;height:4px;overflow:hidden"><div style="width:${Math.min(ratio,1)*100}%;height:100%;background:${col}"></div></div>` : '';
         return `<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 16px;border-top:1px solid var(--border)">
           <div style="flex:1;padding-right:10px">
-            <div style="font-size:0.82rem;font-weight:500;color:var(--text)">${cat}</div>
-            ${shareOfEnv ? `<div style="font-size:0.67rem;color:var(--muted)">${shareOfEnv}% of envelope</div>` : ''}
+            <div style="font-size:var(--fs-sm);font-weight:500;color:var(--text)">${cat}</div>
+            ${shareOfEnv ? `<div style="font-size:var(--fs-2xs);color:var(--muted)">${shareOfEnv}% of envelope</div>` : ''}
             ${spentLine}${bar}
           </div>
           <div style="display:flex;align-items:center;gap:8px">
             <div style="text-align:right">
-              <div style="font-size:0.88rem;font-weight:700;font-variant-numeric:tabular-nums;color:${monthly ? 'var(--text)' : 'var(--muted)'}">${monthly ? fmt(monthly,0) : '—'}</div>
-              ${monthly ? `<div style="font-size:0.67rem;color:var(--muted)">${fmt(monthly*12,0)}/yr</div>` : ''}
+              <div style="font-size:var(--fs-base);font-weight:700;font-variant-numeric:tabular-nums;color:${monthly ? 'var(--text)' : 'var(--muted)'}">${monthly ? fmt(monthly,0) : '—'}</div>
+              ${monthly ? `<div style="font-size:var(--fs-2xs);color:var(--muted)">${fmt(monthly*12,0)}/yr</div>` : ''}
             </div>
             <button onclick="editBudget('${cat.replace(/'/g, "\\'")}')"
-              style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:0.72rem;padding:4px 8px;font-family:var(--font)">Edit</button>
+              style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:var(--fs-xs);padding:4px 8px;font-family:var(--font)">Edit</button>
           </div>
         </div>`;
       }).join('');
@@ -2735,7 +2754,7 @@ async function loadBudget() {
         <div class="kpi"><div class="kpi-label">Spent</div><div class="kpi-value" style="color:${BUD_COLOR[budStatus(totRatio)]}">${fmt(totalSpent,0)}</div></div>
         <div class="kpi"><div class="kpi-label">${totalCatBudget - totalSpent >= 0 ? 'Left' : 'Over'}</div><div class="kpi-value">${totalCatBudget > 0 ? fmt(Math.abs(totalCatBudget - totalSpent),0) : '—'}</div></div>
       </div>
-      <div style="font-size:0.7rem;color:var(--muted);margin-bottom:10px;padding:0 2px">
+      <div style="font-size:var(--fs-2xs);color:var(--muted);margin-bottom:10px;padding:0 2px">
         Each group has an <b>envelope</b> (total cap). Category budgets are allocations from that envelope. Spent is this month's confirmed euro expenses (mortgage excluded, as on the Dashboard); the yearly budget is Budget/mo × 12.
       </div>
       ${groupHTML}`;
@@ -2899,7 +2918,7 @@ async function loadRunway() {
     const runwayRecent = recentNetBurn > 0 ? netLiquid / recentNetBurn : null;
 
     const heroColor = (runwayTarget ?? runwayRecent ?? 99) < 3 ? '#dc2626'
-                    : (runwayTarget ?? runwayRecent ?? 99) < 6 ? '#d97706' : 'var(--accent)';
+                    : (runwayTarget ?? runwayRecent ?? 99) < 6 ? '#d97706' : 'var(--accent-text)';
 
     const fmtRunway = (r) => r !== null ? r.toFixed(1) + ' mo' : '—';
     const runwayEndDate = (r) => {
@@ -2918,10 +2937,10 @@ async function loadRunway() {
       ? [...allCompleteMks, todayMk].sort(mkSort)
       : allCompleteMks;
 
-    const RTHTD = 'padding:7px 8px;font-size:0.78rem;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums';
+    const RTHTD = 'padding:7px 8px;font-size:var(--fs-xs);border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums';
 
     // Table: Month | Liquid | Income | Expense | vs Target
-    const TH = 'padding:6px 8px;font-size:0.61rem;font-weight:700;text-transform:uppercase;color:var(--muted);border-bottom:2px solid var(--border)';
+    const TH = 'padding:6px 8px;font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;color:var(--muted);border-bottom:2px solid var(--border)';
     const pastTableRows = displayPastMks.map(mk => {
       const isPartial = mk === todayMk;
       const exp = expByMonth[mk] || 0;
@@ -2931,7 +2950,7 @@ async function loadRunway() {
       const tgtC  = vTgt === null ? '' : vTgt > 0 ? 'var(--red)' : 'var(--green)';
       const liqC  = liq !== undefined && liq < netLiquid * 0.3 ? 'var(--red)' : 'var(--muted)';
       const mkLabel = isPartial
-        ? `${mk} <span style="font-size:0.62rem;color:var(--muted);font-weight:400">(partial)</span>`
+        ? `${mk} <span style="font-size:var(--fs-2xs);color:var(--muted);font-weight:400">(partial)</span>`
         : mk;
       return `<tr${isPartial ? ' style="background:rgba(30,64,175,0.04)"' : ''}>
         <td style="${RTHTD};font-weight:500">${mkLabel}</td>
@@ -2945,7 +2964,7 @@ async function loadRunway() {
     // NOW separator
     const todaySepRow = `
       <tr style="background:var(--accent)">
-        <td colspan="5" style="padding:7px 8px;font-size:0.72rem;font-weight:700;color:white;text-align:center;letter-spacing:0.03em">
+        <td colspan="5" style="padding:7px 8px;font-size:var(--fs-xs);font-weight:700;color:white;text-align:center;letter-spacing:0.03em">
           NOW · Liquid: ${fmt(netLiquid,0)}
         </td>
       </tr>`;
@@ -2986,19 +3005,19 @@ async function loadRunway() {
             <th style="${TH};text-align:right">vs Target${target > 0 ? ` (${fmt(target,0)})` : ''}</th>
           </tr></thead>
           <tbody>
-            ${pastTableRows || '<tr><td colspan="5" style="padding:20px;text-align:center;color:var(--muted);font-size:0.82rem">No historical data yet</td></tr>'}
+            ${pastTableRows || '<tr><td colspan="5" style="padding:20px;text-align:center;color:var(--muted);font-size:var(--fs-sm)">No historical data yet</td></tr>'}
             ${todaySepRow}
             ${futProjRows.join('')}
           </tbody>
         </table>
-        <div style="padding:6px 10px;font-size:0.64rem;color:var(--muted);border-top:1px solid var(--border);background:var(--bg)">
+        <div style="padding:6px 10px;font-size:var(--fs-2xs);color:var(--muted);border-top:1px solid var(--border);background:var(--bg)">
           Liquid: reconstructed from today's balance · Income: actual received (excl. valuation) · Expense: all cash outflows · Future: projected at @target
         </div>
       </div>`;
 
     const paceBtns = [1,3,6].map(n => {
       const a = paceWindow === n;
-      return `<button onclick="setPaceWindow(${n})" style="padding:3px 10px;border-radius:12px;border:1.5px solid ${a?'var(--accent)':'var(--border)'};background:${a?'var(--accent-light)':'var(--card)'};color:${a?'var(--accent)':'var(--muted)'};font-size:0.73rem;font-weight:600;cursor:pointer;font-family:var(--font)">${n} mo</button>`;
+      return `<button onclick="setPaceWindow(${n})" style="padding:3px 10px;border-radius:12px;border:1.5px solid ${a?'var(--accent)':'var(--border)'};background:${a?'var(--accent-light)':'var(--card)'};color:${a?'var(--accent)':'var(--muted)'};font-size:var(--fs-xs);font-weight:600;cursor:pointer;font-family:var(--font)">${n} mo</button>`;
     }).join('');
 
     el.innerHTML = `
@@ -3026,31 +3045,31 @@ async function loadRunway() {
       <div class="card" style="padding:14px 16px;margin-bottom:14px">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <div style="display:flex;align-items:center;gap:5px;flex:1;min-width:110px">
-            <span style="font-size:0.78rem;color:var(--muted);white-space:nowrap">Target €/mo</span>
+            <span style="font-size:var(--fs-xs);color:var(--muted);white-space:nowrap">Target €/mo</span>
             <input id="rw_target" type="number" value="${target || ''}" placeholder="5000"
-              style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:0.85rem;font-family:var(--font);background:var(--card);color:var(--text);min-width:0">
+              style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);font-family:var(--font);background:var(--card);color:var(--text);min-width:0">
           </div>
           <div style="display:flex;align-items:center;gap:5px;flex:1;min-width:90px">
-            <span style="font-size:0.78rem;color:var(--muted);white-space:nowrap">Income €/mo</span>
+            <span style="font-size:var(--fs-xs);color:var(--muted);white-space:nowrap">Income €/mo</span>
             <input id="rw_income" type="number" value="${incomeAmt || ''}" placeholder="0"
-              style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:0.85rem;font-family:var(--font);background:var(--card);color:var(--text);min-width:0">
+              style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);font-family:var(--font);background:var(--card);color:var(--text);min-width:0">
           </div>
           <div style="display:flex;align-items:center;gap:5px;flex:1;min-width:140px">
-            <span style="font-size:0.78rem;color:var(--muted);white-space:nowrap">until</span>
+            <span style="font-size:var(--fs-xs);color:var(--muted);white-space:nowrap">until</span>
             <input id="rw_incomeUntil" type="month" value="${incomeUntil}" min="${minMonth}"
-              style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:0.82rem;font-family:var(--font);background:var(--card);color:var(--text);min-width:0">
+              style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);font-family:var(--font);background:var(--card);color:var(--text);min-width:0">
           </div>
           <button onclick="saveRunwaySettings()"
-            style="padding:7px 14px;background:var(--accent);color:#fff;border:none;border-radius:6px;font-size:0.8rem;font-weight:600;cursor:pointer;font-family:var(--font);white-space:nowrap">Apply</button>
+            style="padding:7px 14px;background:var(--accent);color:#fff;border:none;border-radius:6px;font-size:var(--fs-sm);font-weight:600;cursor:pointer;font-family:var(--font);white-space:nowrap">Apply</button>
         </div>
         <div style="display:flex;gap:6px;align-items:center;margin-top:10px">
-          <span style="font-size:0.74rem;color:var(--muted);flex-shrink:0">Pace window</span>
+          <span style="font-size:var(--fs-xs);color:var(--muted);flex-shrink:0">Pace window</span>
           ${paceBtns}
         </div>
         ${incomeAmt > 0 && incomeMos > 0
-          ? `<div style="font-size:0.72rem;color:var(--green);margin-top:8px">→ ${incomeMos} months of income · net burn ${fmt(effectiveBurn,0)}/mo during income period</div>`
-          : incomeAmt > 0 ? `<div style="font-size:0.72rem;color:var(--red);margin-top:8px">⚠ Income end date is in the past</div>` : ''}
-        ${recentNetBurn !== null ? `<div style="font-size:0.72rem;color:var(--muted);margin-top:4px">Recent pace: avg ${fmt(recentNetBurn,0)}/mo net (${completeMks.join(', ')})</div>` : ''}
+          ? `<div style="font-size:var(--fs-xs);color:var(--green);margin-top:8px">→ ${incomeMos} months of income · net burn ${fmt(effectiveBurn,0)}/mo during income period</div>`
+          : incomeAmt > 0 ? `<div style="font-size:var(--fs-xs);color:var(--red);margin-top:8px">⚠ Income end date is in the past</div>` : ''}
+        ${recentNetBurn !== null ? `<div style="font-size:var(--fs-xs);color:var(--muted);margin-top:4px">Recent pace: avg ${fmt(recentNetBurn,0)}/mo net (${completeMks.join(', ')})</div>` : ''}
       </div>
 
       <div class="section-label">Liquid Balance Journey · April → Zero</div>
@@ -3480,9 +3499,9 @@ async function loadMortgage() {
     }
 
     // Table rows helper
-    const TH = 'padding:5px 8px;font-size:0.61rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);border-bottom:2px solid var(--border);text-align:right';
+    const TH = 'padding:5px 8px;font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);border-bottom:2px solid var(--border);text-align:right';
     const THL = TH + ';text-align:left';
-    const TD = 'padding:7px 8px;border-bottom:1px solid var(--border);font-size:0.8rem;font-variant-numeric:tabular-nums;text-align:right';
+    const TD = 'padding:7px 8px;border-bottom:1px solid var(--border);font-size:var(--fs-sm);font-variant-numeric:tabular-nums;text-align:right';
     const TDL = TD + ';text-align:left';
 
     // ── Tracker tables ──
@@ -3500,7 +3519,7 @@ async function loadMortgage() {
       return MONTHS_ES[prev.getMonth()] + '-' + String(prev.getFullYear()).slice(2);
     }
 
-    const btnStyle = 'background:none;border:1px solid var(--border);border-radius:6px;padding:3px 9px;font-size:0.72rem;cursor:pointer;color:var(--muted)';
+    const btnStyle = 'background:none;border:1px solid var(--border);border-radius:6px;padding:3px 9px;font-size:var(--fs-xs);cursor:pointer;color:var(--muted)';
 
     const rateRows = rateEvents.map((ev, i) => `
       <tr>
@@ -3508,7 +3527,7 @@ async function loadMortgage() {
         <td style="${TD}">${untilLabel(rateEvents, i)}</td>
         <td style="${TD};font-weight:600">${(ev.value * 100).toFixed(2)}%</td>
         <td style="${TD}">${ev.payment != null ? fmt(ev.payment, 2) : '—'}</td>
-        <td style="${TDL};color:var(--muted);font-size:0.73rem">${ev.notes || ''}</td>
+        <td style="${TDL};color:var(--muted);font-size:var(--fs-xs)">${ev.notes || ''}</td>
       </tr>`).join('');
 
     const hvRows = hvEvents.map((ev, i) => {
@@ -3521,7 +3540,7 @@ async function loadMortgage() {
         <td style="${TD}">${untilLabel(hvEvents, i)}</td>
         <td style="${TD};font-weight:600">${fmt(ev.value, 0)}</td>
         <td style="${TD};color:${dColor}">${dStr}</td>
-        <td style="${TDL};color:var(--muted);font-size:0.73rem">${ev.notes || ''}</td>
+        <td style="${TDL};color:var(--muted);font-size:var(--fs-xs)">${ev.notes || ''}</td>
       </tr>`;
     }).join('');
 
@@ -3568,7 +3587,7 @@ async function loadMortgage() {
       const bal = balAfter[mk];
       const isCur = mk === todayMk;
       return `<tr${isCur ? ' style="background:var(--accent)10"' : ''}>
-        <td style="${TDL};font-weight:${isCur?'700':'400'}">${mk}${isCur ? ' <span style="font-size:0.6rem;color:var(--accent)">now</span>' : ''}</td>
+        <td style="${TDL};font-weight:${isCur?'700':'400'}">${mk}${isCur ? ' <span style="font-size:var(--fs-2xs);color:var(--accent-text)">now</span>' : ''}</td>
         <td style="${TD};color:var(--red)">${i > 0 ? fmt(i,2) : '—'}</td>
         <td style="${TD};color:var(--green)">${p > 0 ? fmt(p,2) : '—'}</td>
         <td style="${TD}">${fmt(i+p,2)}</td>
@@ -3579,7 +3598,7 @@ async function loadMortgage() {
     const projSeparator = futureRows.length ? `
       <tr>
         <td colspan="5" style="padding:6px 8px;background:var(--bg);border-top:2px dashed var(--border);border-bottom:1px solid var(--border)">
-          <span style="font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted)">▸ Projected</span>
+          <span style="font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted)">▸ Projected</span>
         </td>
       </tr>` : '';
 
@@ -3602,17 +3621,17 @@ async function loadMortgage() {
       <div class="card" style="margin-bottom:12px">
         <div class="card-title">Loan-to-Value</div>
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-          <span style="font-size:2rem;font-weight:800;font-variant-numeric:tabular-nums;color:${ltvColor}">${ltv !== null ? pct(ltv) : '—'}</span>
-          <div style="text-align:right;font-size:0.82rem;color:var(--muted)">Equity share<br>
-            <strong style="color:var(--text);font-size:1rem">${ltv !== null ? pct(1 - ltv) : '—'}</strong>
+          <span style="font-size:var(--fs-xl);font-weight:800;font-variant-numeric:tabular-nums;color:${ltvColor}">${ltv !== null ? pct(ltv) : '—'}</span>
+          <div style="text-align:right;font-size:var(--fs-sm);color:var(--muted)">Equity share<br>
+            <strong style="color:var(--text);font-size:var(--fs-md)">${ltv !== null ? pct(1 - ltv) : '—'}</strong>
           </div>
         </div>
         ${ltv !== null ? `
         <div style="position:relative;padding-top:18px;margin-bottom:4px">
           <!-- 65% target arrow -->
           <div style="position:absolute;left:65%;top:0;transform:translateX(-50%);text-align:center;line-height:1.1">
-            <span style="font-size:0.58rem;font-weight:700;color:var(--muted);white-space:nowrap">65%</span><br>
-            <span style="font-size:0.6rem;color:var(--muted)">▼</span>
+            <span style="font-size:var(--fs-2xs);font-weight:700;color:var(--muted);white-space:nowrap">65%</span><br>
+            <span style="font-size:var(--fs-2xs);color:var(--muted)">▼</span>
           </div>
           <!-- Bar -->
           <div style="background:var(--border);border-radius:6px;height:12px;position:relative">
@@ -3621,8 +3640,8 @@ async function loadMortgage() {
             <div style="position:absolute;left:65%;top:0;bottom:0;width:2px;background:var(--muted);opacity:0.45;border-radius:1px"></div>
           </div>
         </div>
-        <div style="display:flex;justify-content:space-between;font-size:0.68rem;color:var(--muted);margin-top:4px"><span>Debt</span><span>Equity</span></div>
-        ${ltv65Date ? `<div style="text-align:center;margin-top:8px;font-size:0.75rem;color:var(--muted)">🎯 65% LTV target: <strong style="color:${ltv65Date === 'Already achieved' ? 'var(--green)' : 'var(--text)'}">${ltv65Date}</strong></div>` : ''}` : ''}
+        <div style="display:flex;justify-content:space-between;font-size:var(--fs-2xs);color:var(--muted);margin-top:4px"><span>Debt</span><span>Equity</span></div>
+        ${ltv65Date ? `<div style="text-align:center;margin-top:8px;font-size:var(--fs-xs);color:var(--muted)">🎯 65% LTV target: <strong style="color:${ltv65Date === 'Already achieved' ? 'var(--green)' : 'var(--text)'}">${ltv65Date}</strong></div>` : ''}` : ''}
       </div>
       ${lastPay ? `
       <div class="section-label">Last Payment · ${lastMk}</div>
@@ -3690,7 +3709,7 @@ function mtgSplitCardHtml(cfg) {
       <p class="bk-help" style="margin:0 0 10px">When a bank line on the paying account looks like your mortgage payment, Inbox → Review suggests splitting it into interest (debt × rate ÷ 12) and principal. Nothing is saved until you accept.</p>
       <label class="bk-lbl" style="display:block;margin-bottom:8px">Paid from
         <select class="note-in" id="mtgCfgAcct"><option value="">— not set —</option>${opts}</select></label>
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:0.82rem">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:var(--fs-sm)">
         <span>Usually between day</span><input id="mtgCfgFrom" type="number" min="1" max="31" inputmode="numeric" value="${cfg ? cfg.day_from : 1}" style="${inp}">
         <span>and</span><input id="mtgCfgTo" type="number" min="1" max="31" inputmode="numeric" value="${cfg ? cfg.day_to : 10}" style="${inp}"></div>
       <div class="sheet-err" id="mtgCfgErr" role="alert"></div>
@@ -4028,7 +4047,7 @@ document.getElementById('csvInput').addEventListener('change', async (e) => {
 function renderImportPreview(filename, total, newCount, balances) {
   const skipped = total - newCount;
   const balRows = balances.map(b => `
-    <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:0.875rem">
+    <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:var(--fs-base)">
       <span>${b.name}</span>
       <span style="font-weight:600;${b.balance<0?'color:var(--red)':''}">${fmt(b.balance, 2, b.currency)}</span>
     </div>`).join('');
@@ -4036,7 +4055,7 @@ function renderImportPreview(filename, total, newCount, balances) {
   document.getElementById('importPreview').innerHTML = `
     <div class="card" style="border-left:4px solid var(--accent-2)">
       <div class="card-title">Ready to import</div>
-      <div style="font-size:0.875rem;line-height:2">
+      <div style="font-size:var(--fs-base);line-height:2">
         📄 <strong>${filename}</strong><br>
         ✅ <strong>${newCount}</strong> new transactions<br>
         ${skipped ? `⏭️ <strong>${skipped}</strong> already imported (skipped)` : ''}
@@ -4140,34 +4159,34 @@ async function loadImportLog() {
       return `
       <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--border)">
         <div>
-          <div style="font-size:0.85rem;font-weight:500;color:var(--text)">${label}</div>
-          <div style="font-size:0.68rem;color:var(--muted)">${a.last_updated || 'never updated'} · ${sub}</div>
+          <div style="font-size:var(--fs-sm);font-weight:500;color:var(--text)">${label}</div>
+          <div style="font-size:var(--fs-2xs);color:var(--muted)">${a.last_updated || 'never updated'} · ${sub}</div>
         </div>
         <div style="display:flex;align-items:center;gap:10px">
-          <div style="font-size:0.9rem;font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'}">${fmt(Math.abs(bal),0)}</div>
+          <div style="font-size:var(--fs-base);font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'}">${fmt(Math.abs(bal),0)}</div>
           <button onclick="switchTab('mortgage')"
-            style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--accent);cursor:pointer;font-size:0.72rem;padding:4px 8px;font-family:var(--font)">→ Mortgage</button>
+            style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--accent);cursor:pointer;font-size:var(--fs-xs);padding:4px 8px;font-family:var(--font)">→ Mortgage</button>
         </div>
       </div>`;
     }).join('');
 
     const manualSection = `
       <div class="section-label">Property</div>
-      <div style="font-size:0.7rem;color:var(--muted);margin-bottom:8px;padding:0 2px">House value and mortgage balance are managed in the Mortgage tab to keep full history.</div>
+      <div style="font-size:var(--fs-2xs);color:var(--muted);margin-bottom:8px;padding:0 2px">House value and mortgage balance are managed in the Mortgage tab to keep full history.</div>
       <div class="card" style="padding:0;margin-bottom:16px;overflow:hidden">
         ${propRows}
       </div>`;
 
     const logSection = `<div class="section-label">Import History</div>` + (
       !logs.length
-        ? '<div style="text-align:center;color:var(--muted);padding:20px;font-size:0.875rem">No imports yet</div>'
+        ? '<div style="text-align:center;color:var(--muted);padding:20px;font-size:var(--fs-base)">No imports yet</div>'
         : '<div class="card">' + logs.map(l => `
             <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)">
               <div>
-                <div style="font-size:0.875rem;font-weight:500">${l.filename}</div>
-                <div style="font-size:0.75rem;color:var(--muted)">${new Date(l.imported_at).toLocaleDateString('es-ES')}</div>
+                <div style="font-size:var(--fs-base);font-weight:500">${l.filename}</div>
+                <div style="font-size:var(--fs-xs);color:var(--muted)">${new Date(l.imported_at).toLocaleDateString('es-ES')}</div>
               </div>
-              <div style="font-size:0.85rem;color:var(--muted)">${l.row_count} rows</div>
+              <div style="font-size:var(--fs-sm);color:var(--muted)">${l.row_count} rows</div>
             </div>`).join('') + '</div>'
     );
 
@@ -4223,10 +4242,10 @@ async function renderSecurity() {
   document.getElementById('secWho').textContent = user ? `Signed in as ${user.email}` : '—';
   const box = document.getElementById('secPasskeys');
   const { data, error } = await sb.auth.passkey.list();
-  if (error) { box.innerHTML = `<div style="font-size:0.78rem;color:var(--muted)">Passkeys unavailable: ${escHtml(error.message)}</div>`; return; }
+  if (error) { box.innerHTML = `<div style="font-size:var(--fs-xs);color:var(--muted)">Passkeys unavailable: ${escHtml(error.message)}</div>`; return; }
   box.innerHTML = data.length
-    ? data.map(k => `<div class="pk-row"><span>🔑 ${escHtml(k.friendly_name || 'Passkey')}<br><span style="color:var(--muted);font-size:0.7rem">added ${escHtml((k.created_at||'').slice(0,10))}${k.last_used_at ? ' · last used ' + escHtml(k.last_used_at.slice(0,10)) : ''}</span></span><button onclick="removePasskey('${escHtml(k.id)}')">Remove</button></div>`).join('')
-    : '<div style="font-size:0.78rem;color:var(--muted)">No passkeys yet. Add one on each device you use (or let iCloud / Google sync it).</div>';
+    ? data.map(k => `<div class="pk-row"><span>🔑 ${escHtml(k.friendly_name || 'Passkey')}<br><span style="color:var(--muted);font-size:var(--fs-2xs)">added ${escHtml((k.created_at||'').slice(0,10))}${k.last_used_at ? ' · last used ' + escHtml(k.last_used_at.slice(0,10)) : ''}</span></span><button onclick="removePasskey('${escHtml(k.id)}')">Remove</button></div>`).join('')
+    : '<div style="font-size:var(--fs-xs);color:var(--muted)">No passkeys yet. Add one on each device you use (or let iCloud / Google sync it).</div>';
 }
 async function addPasskey() {
   const { error } = await sb.auth.registerPasskey();
@@ -4253,8 +4272,8 @@ const LAST_ACCT_KEY = 'fin.lastAccountId';
 const addState = { type: 'Expense', y: new Date().getFullYear(), m: new Date().getMonth() };
 let CAT_ROWS  = null;   // rows of public.categories (category, sub_category)
 let CATS_SEEN = null;   // { Expense:Set, Income:Set } categories used per type
-const CAT_TONE = ['#c2410c', '#0e7490', '#6d28d9'];   // CAT_GROUPS order
-const TONE_OTHER = '#475569', TONE_INCOME = '#047857';
+const CAT_TONE = ['light-dark(#c2410c,#fb8c5a)', 'light-dark(#0e7490,#4cc3df)', 'light-dark(#6d28d9,#b197fc)'];   // CAT_GROUPS order
+const TONE_OTHER = 'light-dark(#475569,#9fb0c8)', TONE_INCOME = 'light-dark(#047857,#3dd6a3)';
 
 function lsGet(k)    { try { return localStorage.getItem(k); } catch(e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch(e) {} }
@@ -4678,6 +4697,12 @@ async function undoLast() {
 
 // ── Sheet presentation: springs, drag-to-dismiss, reduced motion ───────────
 const SH = { y: 0, h: 0, raf: 0, open: false, lastFocus: null };
+const isDark = () => !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+function chartGrid() { return isDark() ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)'; }
+function chartTheme() {   // charts follow the page's palette (called before every chart is built)
+  if (!window.Chart || !Chart.defaults) return;
+  Chart.defaults.color = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() || '#64748b';
+}
 const reducedMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 function setSheetY(y) {
   SH.y = y;
