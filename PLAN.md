@@ -198,6 +198,15 @@ status:'confirmed'}`. Do **not** send `from_account`, `month_year` or `currency`
      - **Display:** expected entries appear in Activity as muted rows with Confirm (edit date/amount, then `status:'confirmed'`) and Skip (delete). They never count in totals until confirmed. Bank matching comes in P2.
 7. Out of scope for this session: offline queue, Inbox, reconciliation, mortgage split.
 8. Testing: synthetic fixtures only (stub Supabase REST in Playwright). Every existing tab must keep working.
+   Done: `OUT=<dir> node tests/ui-smoke.js [step1 step2 step3 tabs reduced]` serves a test copy of
+   `index.html` (SRI attribute removed, supabase-js / Chart.js / MSAL replaced by `tests/stubs/`) and answers
+   REST calls from `tests/fake-rest.js` (synthetic data, mirrors the `tx_sync` trigger, flags any write that
+   sends `from_account` / `month_year` / `currency`). Extend it for item 6.
+
+Status of the items above (2026-11-30): 1–5 built and tested; 6 not started (Sonnet high, fresh session).
+UI notes for item 6: the Add tab's sheet (`openEntrySheet` / `openTransferSheet`, `saveSheet`, `presentSheet`)
+and `dbDelete` / `afterMoneyWrite` / `showUndo` are reusable; the account editor only edits existing accounts
+(creating one needs a currency, which the UI does not set).
 
 ### P2 — Inbox and reconciliation (Opus high to design the matcher, Sonnet to build UI)
 - **Inbox:** drop/upload files on phone or desktop → private bucket.
@@ -254,7 +263,7 @@ One phase (or one sub-task) per session; start fresh sessions instead of one lon
 |---|---|---|
 | Design skills installed | done | `.claude/skills/` (apple-design, hallmark, impeccable text-only); see `.claude/skills/SOURCES.md` |
 | P0 | done (2026-11-30) | Exit criteria met: anonymous access refused on every table/verb (incl. wipe path) and on the inbox bucket; owner signed in on desktop and phone (persistent sessions). Auth = native passkey + email code; owner-only RLS on all 16 tables; account names in `app_settings.account_config`; Windows import retired; hosting = option a (public repo, history squashed to one commit). |
-| P1 | in progress (2026-11-30) | Data/schema part: migration applied and verified (404/404 rows mapped, 50/50 transfers, legacy columns unchanged by checksum, anon refused on new table); index.html data layer moved to ids/types/currencies (smoke-tested with synthetic data). Owner set kinds + banks (DB only); `type` NOT NULL; 5 accounts added (2 EUR savings/investment, 3 MXN); `account_config` reduced to roles + liquid pool (backup in `account_config_pre_p1`; 2 new EUR savings accounts added to the pool). **Data/schema part done.** Next: UI session (spec above). |
+| P1 | in progress (2026-11-30) | Data/schema part done (see P1 data layer). **UI items 1–5 done** (branch `claude/zealous-goodall-iiax64`): Add tab (category grid + bottom-sheet input, keypad, last-used account, sub-category, date, note, Undo), transfers (amount2 across currencies), accounts overview by type with pesos separate, account editor in Settings. Synthetic Playwright smoke test `tests/ui-smoke.js` (61 checks, all tabs). Owner to check on the phone, then merge. **Next: item 6 (recurring rules) on Sonnet high in a fresh session.** |
 | P2 | not started | |
 | P3 | not started | |
 | P4 | not started | |
