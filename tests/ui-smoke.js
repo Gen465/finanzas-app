@@ -30,7 +30,12 @@ async function newPage(browser, { now, seed, ...opts } = {}) {
     const req = route.request(), url = req.url();
     if (url.includes('/rest/v1/')) {
       const r = rest.handle(req.method(), url, req.postData(), req.headers()['prefer'] || '');
-      return route.fulfill({ status: r.status, contentType: 'application/json', body: r.body == null ? '' : JSON.stringify(r.body) });
+      const headers = r.count != null && (req.headers()['prefer'] || '').includes('count=exact') ? { 'content-range': `*/${r.count}`, 'access-control-allow-origin': '*', 'access-control-expose-headers': 'Content-Range' } : {};   // PostgREST exposes Content-Range to browsers
+      return route.fulfill({ status: r.status, contentType: 'application/json', headers, body: r.body == null ? '' : JSON.stringify(r.body) });
+    }
+    if (url.includes('/storage/v1/')) {
+      const r = rest.handleStorage(req.method(), url, req.postDataBuffer(), req.headers());
+      return r.raw ? route.fulfill({ status: r.status, contentType: r.ct, body: r.raw }) : route.fulfill({ status: r.status, contentType: 'application/json', body: JSON.stringify(r.body) });
     }
     if (url.startsWith('https://cdn.jsdelivr.net/')) {
       const key = Object.keys(STUBS).find(k => url.includes(k));
@@ -756,11 +761,150 @@ async function bankAccounts(browser) {
   await ctx.close();
 }
 
+async function inbox(browser) {
+  console.log('\n— Inbox: upload, parse, store');
+  const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const mk = (head, rows) => [head, ...rows].map(r => r.map(q).join(';')).join('\r\n') + '\r\n';
+  const CH = ['Date', 'Name / Description', 'Account', 'Counterparty', 'Code', 'Debit/credit', 'Amount (EUR)', 'Transaction type', 'Notifications', 'Resulting balance', 'Tag'];
+  const SH = ['Date', 'Description', 'Account', 'Account name', 'Counterparty', 'Debit/credit', 'Amount', 'Currency', 'Transaction type', 'Notifications', 'Resulting balance'];
+  const OWN = 'XX00TESTBANK0000TEST01';
+  const cr = (d, n, dc, a, b) => [d, n, OWN, '', 'BA', dc, a, 'Payment terminal', '', b, ''];
+  const sr = (d, acct, dc, a, b, ccy = 'EUR') => [d, 'Transfer', acct, 'savings account', 'XX00TESTBANK0000TEST09', dc, a, ccy, 'Deposit', '', b];
+  const CUR_ROWS = [cr('20260105', 'SHOP B', 'Debit', '30,00', '1.050,00'), cr('20260104', 'SALARY CO', 'Credit', '1.000,00', '1.080,00'),
+    cr('20260103', 'SHOP A', 'Debit', '20,00', '80,00'), cr('20260102', 'SHOP C', 'Debit', '5,50', '100,00')];
+  const fileOld = mk(CH, CUR_ROWS.slice(1)), fileNew = mk(CH, CUR_ROWS.slice(0, 3));      // overlap: SALARY CO and SHOP A
+  const sav = mk(SH, [sr('2026-01-05', 'T 111-11111', 'Credit', '40,00', '40,00'), sr('2026-01-04', 'U 222-22222', 'Credit', '25,00', '25,00'),
+    sr('2026-01-03', 'M 333-33333', 'Credit', '100,00', '100,00', 'MXN')]);
+  const { page, ctx, rest, errors } = await newPage(browser, { seed: db => {
+    db.account_identifiers.push({ id: 'i1', account_id: 'a-deb1', kind: 'iban_suffix', value: 'TEST01', created_at: '2026-01-01T00:00:00Z' },
+      { id: 'i2', account_id: 'a-pot', kind: 'file_label', value: 'T 111-11111', created_at: '2026-01-01T00:00:00Z' },
+      { id: 'i3', account_id: 'a-mxn', kind: 'file_label', value: 'M 333-33333', created_at: '2026-01-01T00:00:00Z' });
+  } });
+  const logs = []; page.on('console', m => logs.push(m.text()));
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.nav-btn[data-tab="inbox"]');
+  await page.waitForSelector('#ibDrop');
+  ok(/No files yet/.test(await page.textContent('#ibList')) && await page.isVisible('#ibDrop [data-act="pick"]'), 'Inbox shows the upload area and an empty list');
+  const upload = async (name, body, mimeType) => {
+    await page.setInputFiles('#ibInput', { name, mimeType, buffer: Buffer.isBuffer(body) ? body : Buffer.from(body) });
+    await page.waitForFunction(() => { const b = document.querySelector('#ibDrop [data-act="pick"]'); return b && !b.disabled && document.querySelectorAll('.ib-note').length > 0; });
+    return page.$$eval('.ib-note', e => e.map(x => x.textContent.replace(/\s+/g, ' ')));
+  };
+  const db = rest.db;
+
+  // current account CSV: stored under an id-based path, parsed, statement + lines
+  let notes = await upload('export-main.csv', fileOld, 'text/csv');
+  ok(/Read 3 lines: 3 new, 0 already known/.test(notes[0]), 'current-account CSV read: 3 new');
+  const f1 = db.inbox_files[0];
+  ok(db.inbox_files.length === 1 && f1.kind === 'bank_csv_current' && f1.status === 'parsed' && f1.line_count === 3 && f1.parser_version === 'c1', 'inbox_files row: kind detected, status parsed, line count');
+  ok(/^\d{4}\/[0-9a-f-]{36}\.csv$/.test(f1.storage_path) && !f1.storage_path.includes('export'), 'object path is <yyyy>/<id>.csv, not the file name');
+  ok(rest.storage.objects[f1.storage_path] && rest.storage.objects[f1.storage_path].body.equals(Buffer.from(fileOld)), 'the object is in the private inbox bucket, byte for byte');
+  ok(/^[0-9a-f]{64}$/.test(f1.sha256), 'sha256 recorded');
+  ok(db.bank_statements.length === 1 && db.bank_statements[0].account_id === 'a-deb1' && db.bank_statements[0].chain_ok === true && db.bank_statements[0].opening_balance === 105.5, 'statement: account resolved by identifier, balances add up');
+  ok(db.bank_lines.length === 3 && db.bank_lines.every(l => l.account_id === 'a-deb1' && /^b1:[0-9a-f]{64}$/.test(l.bank_ref) && l.statement_id === db.bank_statements[0].id), 'bank_lines inserted with refs and statement');
+  ok(db.bank_lines.map(l => l.amount).join() === '1000,-20,-5.5'.replace('1000,', '1000,'), 'amounts are signed (Debit negative)');
+  ok(!db.bank_lines.some(l => 'own_ident' in l || 'resolution' in l), 'own-account column never stored');
+  ok(/3 new, 0 already known/.test(await page.textContent('.bk-panel')) && /Balances add up/.test(await page.textContent('.bk-panel')), 'new file opens with per-account counts and chain status');
+  await shot(page, 'inbox-1-parsed');
+
+  // the same file again: refused before anything is written
+  const n0 = rest.log.filter(l => l.method === 'POST').length;
+  notes = await upload('renamed-copy.csv', fileOld, 'text/csv');
+  ok(/Already uploaded/.test(notes[0]) && db.inbox_files.length === 1 && Object.keys(rest.storage.objects).length === 1 && rest.log.filter(l => l.method === 'POST').length === n0, 'duplicate file refused (same bytes, other name); nothing written');
+
+  // overlapping export: only the new line is added
+  notes = await upload('export-newer.csv', fileNew, 'text/csv');
+  ok(/Read 3 lines: 1 new, 2 already known/.test(notes[0]) && db.bank_lines.length === 4, 'overlapping export adds only the new line (1 new, 2 already known)');
+  ok(/1 new, 2 already known/.test(await page.textContent('.bk-panel')), 'detail shows new / already known per account');
+  ok(new Set(db.bank_lines.map(l => l.bank_ref)).size === 4, 'no duplicate bank_ref');
+
+  // savings file: one account unknown, one MXN line on a MXN account
+  notes = await upload('export-savings.csv', sav, 'text/csv');
+  const f3 = db.inbox_files.find(f => f.kind === 'bank_csv_savings');
+  ok(/Read 3 lines/.test(notes[0]) && /identifier/.test(notes[0]), 'savings CSV read; the note points to the missing identifier');
+  ok(db.bank_statements.filter(s => s.file_id === f3.id).map(s => s.account_id).sort().join() === 'a-mxn,a-pot', 'one statement per resolved account');
+  ok(db.bank_lines.find(l => l.file_id === f3.id && l.currency === 'MXN').account_id === 'a-mxn', 'MXN line stays in MXN on the MXN account');
+  ok(db.bank_lines.filter(l => l.file_id === f3.id && l.account_id == null).length === 1, 'the unmatched line is kept with no account');
+  const panel = await page.textContent('.bk-panel');
+  ok(/1 line without an account/.test(panel) && /U 222-22222/.test(panel) && /no identifier yet/.test(panel) && /Settings → Bank accounts/.test(panel), 'panel lists the account text that needs an identifier');
+  ok(await page.isVisible('.bk-panel [data-act="reparse"]') && /Needs account/.test(await page.textContent(`.bk-acct[data-file="${f3.id}"] .ae-row`)), 'Needs-account tag and Re-parse button');
+  await shot(page, 'inbox-2-unknown');
+  // Re-parse after the owner adds the identifier in Settings → Bank accounts (simulated)
+  db.account_identifiers.push({ id: 'i4', account_id: 'a-deb2', kind: 'file_label', value: 'u 222-22222', created_at: '2026-01-02T00:00:00Z' });
+  await page.click('.bk-panel [data-act="reparse"]');
+  await page.waitForFunction(() => !document.querySelector('.bk-panel [data-act="reparse"]'));
+  ok(db.bank_lines.filter(l => l.file_id === f3.id).length === 3 && db.bank_lines.filter(l => l.file_id === f3.id && l.account_id == null).length === 0, 'Re-parse: all 3 lines now have an account, none duplicated');
+  ok(db.bank_statements.filter(s => s.file_id === f3.id).length === 3 && db.inbox_files.find(f => f.id === f3.id).status === 'parsed', 'Re-parse: a statement for each of the three accounts');
+  ok(!/Needs account/.test(await page.textContent(`.bk-acct[data-file="${f3.id}"] .ae-row`)), 'the tag is gone');
+
+  // files that are refused
+  const cnt = () => db.inbox_files.length + Object.keys(rest.storage.objects).length;
+  const c0 = cnt();
+  notes = await upload('other.csv', 'a;b;c\r\n1;2;3\r\n', 'text/csv');
+  ok(/not a recognised bank export/.test(notes[0]) && cnt() === c0, 'unrecognised CSV: refused, nothing stored');
+  notes = await upload('money.csv', '"DATE","TYPE","FROM","TO","AMOUNT"\r\n"01/01/2026","Expense","x","y","1"\r\n', 'text/csv');
+  ok(/Settings → Manual Import/.test(notes[0]) && cnt() === c0, '1Money export: sent to the existing importer, nothing stored');
+  notes = await upload('tool.exe', 'MZ', 'application/octet-stream');
+  ok(/supported file type/.test(notes[0]) && cnt() === c0, 'unsupported type refused');
+  notes = await upload('big.csv', Buffer.alloc(26214401, 65), 'text/csv');
+  ok(/larger than 25 MB/.test(notes[0]) && cnt() === c0, 'over 25 MB refused');
+  notes = await upload('empty.csv', '', 'text/csv');
+  ok(/empty/.test(notes[0]) && cnt() === c0, 'empty file refused');
+  notes = await upload('bad.csv', mk(CH, [cr('20260105', 'X', 'Debit', 'abc', '1,00')]), 'text/csv');
+  ok(/Stored, but not read/.test(notes[0]) && db.inbox_files.find(f => f.original_name === 'bad.csv').status === 'failed' && db.bank_lines.length === 7, 'a CSV with no readable rows: stored as failed with a reason, no lines');
+  ok(/Failed/.test(await page.textContent('.bk-acct[data-file="' + db.inbox_files.find(f => f.original_name === 'bad.csv').id + '"] .ae-row')), 'failed tag in the list');
+
+  // PDF and image: only stored
+  notes = await upload('statement.pdf', '%PDF-1.4 synthetic', 'application/pdf');
+  const pdf = db.inbox_files.find(f => f.mime === 'application/pdf');
+  ok(/Stored for later/.test(notes[0]) && pdf.status === 'uploaded' && pdf.kind === 'other' && rest.storage.objects[pdf.storage_path] && db.bank_lines.length === 7, 'PDF stored with status uploaded; nothing parsed');
+  notes = await upload('photo.jpg', Buffer.from([0xff, 0xd8, 0xff, 0xd9]), 'image/jpeg');
+  ok(db.inbox_files.some(f => f.mime === 'image/jpeg' && f.status === 'uploaded') && /^\d{4}\/[0-9a-f-]{36}\.jpg$/.test(db.inbox_files.find(f => f.mime === 'image/jpeg').storage_path), 'image stored with status uploaded');
+
+  // a failed upload to storage removes the record again
+  const before = db.inbox_files.length;
+  rest.storage.fail = true;
+  notes = await upload('lost.pdf', '%PDF-1.4 other synthetic', 'application/pdf');
+  ok(/upload failed/.test(notes[0]) && db.inbox_files.length === before, 'storage failure: the file record is rolled back');
+
+  // multiple files in one go
+  await page.setInputFiles('#ibInput', [{ name: 'a.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF a') }, { name: 'b.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF b') }]);
+  await page.waitForFunction(() => document.querySelectorAll('.ib-note').length === 2 && !document.querySelector('#ibDrop [data-act="pick"]').disabled);
+  ok(db.inbox_files.length === before + 2, 'two files in one go are both stored');
+
+  // delete: two taps; refused when a line was linked through an accepted proposal
+  await page.click(`.bk-acct[data-file="${pdf.id}"] > .ae-row`);
+  await page.waitForSelector(`.bk-acct[data-file="${pdf.id}"] [data-act="delete"]`);
+  await page.click(`.bk-acct[data-file="${pdf.id}"] [data-act="delete"]`);
+  ok(/Tap again/.test(await page.textContent(`.bk-acct[data-file="${pdf.id}"] [data-act="delete"]`)) && db.inbox_files.some(f => f.id === pdf.id), 'first tap only asks for confirmation');
+  await page.click(`.bk-acct[data-file="${pdf.id}"] [data-act="delete"]`);
+  await page.waitForFunction(id => !document.querySelector(`.bk-acct[data-file="${id}"]`), pdf.id);
+  ok(!db.inbox_files.some(f => f.id === pdf.id) && !rest.storage.objects[pdf.storage_path], 'second tap deletes the record and the stored object');
+  db.bank_lines.find(l => l.file_id === f3.id).link_kind = 'accepted';
+  await page.click(`.bk-acct[data-file="${f3.id}"] > .ae-row`);
+  await page.waitForSelector(`.bk-acct[data-file="${f3.id}"] [data-act="delete"]`);
+  await page.click(`.bk-acct[data-file="${f3.id}"] [data-act="delete"]`);
+  await page.click(`.bk-acct[data-file="${f3.id}"] [data-act="delete"]`);
+  await page.waitForFunction(() => /accepted/.test(document.getElementById('toast').textContent));
+  ok(db.inbox_files.some(f => f.id === f3.id) && db.bank_lines.some(l => l.file_id === f3.id) && rest.storage.objects[f3.storage_path], 'delete refused while a line is linked through an accepted proposal');
+  db.bank_lines.find(l => l.file_id === f3.id).link_kind = null;
+  await page.click(`.bk-acct[data-file="${f3.id}"] [data-act="delete"]`);
+  await page.click(`.bk-acct[data-file="${f3.id}"] [data-act="delete"]`);
+  await page.waitForFunction(id => !document.querySelector(`.bk-acct[data-file="${id}"]`), f3.id);
+  ok(!db.bank_lines.some(l => l.file_id === f3.id) && !db.bank_statements.some(s => s.file_id === f3.id) && !rest.storage.objects[f3.storage_path], 'deleting a file removes its lines and statements with it');
+  await shot(page, 'inbox-3-list');
+
+  ok(!logs.some(t => /TEST0\d|export-|SHOP|SALARY|1050|statement\.pdf/.test(t)), 'nothing printed to the console');
+  const real = errors.filter(e => !/status of 500/.test(e));
+  ok(real.length === 0, 'no JS errors (the deliberate storage failure shows as one browser-level 500)' + (real.length ? ': ' + real.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function tabs(browser) {
   console.log('\n— Every tab still renders');
   const { page, ctx, errors } = await newPage(browser);
   await page.waitForSelector('#addContent .cat-grid');
-  for (const t of ['dashboard', 'transactions', 'budget', 'balances', 'runway', 'mortgage', 'settings', 'add']) {
+  for (const t of ['dashboard', 'transactions', 'inbox', 'budget', 'balances', 'runway', 'mortgage', 'settings', 'add']) {
     await page.click(`.nav-btn[data-tab="${t}"]`);
     await page.waitForTimeout(900);
     const bad = await page.evaluate(t => { const p = document.getElementById('tab-' + t); return p.querySelector('.placeholder h2')?.textContent === 'Error' || !!p.querySelector('.spinner:only-child'); }, t);
@@ -786,7 +930,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

@@ -60,7 +60,7 @@ function fixtures(now = new Date()) {
     ],
     mortgage_payments: [],
     recurring_rules: [],
-    account_identifiers: [], balance_anchors: [],
+    account_identifiers: [], balance_anchors: [], inbox_files: [], bank_statements: [], bank_lines: [],
     recon_rules: [
       { id: 'r-sup', key: 'NAME:SUPER DEMO', account_id: null, type: 'Expense', category: 'Super', sub_category: 'Mercado', to_account_id: null,
         hits: 5, pinned: false, last_seen: day(0, 3), created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
@@ -139,6 +139,44 @@ function checkAnchor(db, r, staged = []) {
   if ([...db.balance_anchors, ...staged].some(x => x !== r && x.account_id === r.account_id && x.as_of === r.as_of)) throw dupErr('balance_anchors_uniq');
 }
 
+// Inbox tables (migration 20261201120000): inbox_files, bank_statements, bank_lines
+const FILE_KINDS = ['bank_csv_current','bank_csv_savings','card_pdf','onemoney_csv','receipt','screenshot','other'];
+const FILE_STATUS = ['uploaded','parsed','failed','processed','archived'];
+const LINE_COLS = new Set(['id','file_id','statement_id','line_no','account_id','date','value_date','amount','currency','balance_after',
+  'counterparty_name','counterparty_ident','description','code','tx_kind','notifications','tag','bank_ref','tx_id','tx_leg','link_kind','ignored','created_at']);
+const ST_COLS = new Set(['id','file_id','account_id','period_from','period_to','opening_balance','closing_balance','line_count','chain_ok','chain_breaks','created_at']);
+const FILE_COLS = new Set(['id','storage_path','original_name','mime','size_bytes','sha256','kind','status','parser','parser_version','error','line_count','uploaded_at','processed_at']);
+const colCheck = (set, it) => Object.keys(it).forEach(k => { if (!set.has(k)) throw Object.assign(new Error(`PGRST204 column ${k} does not exist`), { status: 400 }); });
+function checkFile(db, r, staged = []) {
+  const bad = m => Object.assign(new Error(m), { status: 400 });
+  if (!FILE_KINDS.includes(r.kind)) throw bad('inbox_files_kind_check');
+  if (!FILE_STATUS.includes(r.status)) throw bad('inbox_files_status_check');
+  if (!/^[0-9a-f]{64}$/.test(r.sha256 || '')) throw bad('inbox_files_sha256_check');
+  if (!r.storage_path) throw bad('storage_path required');
+  if ([...db.inbox_files, ...staged].some(x => x !== r && (x.sha256 === r.sha256 || x.storage_path === r.storage_path))) throw dupErr('inbox_files_sha256_key');
+}
+function checkStatement(db, r, staged = []) {
+  if (!db.inbox_files.some(f => f.id === r.file_id)) throw Object.assign(new Error('bank_statements file FK'), { status: 409 });
+  if (!db.accounts.some(a => a.id === r.account_id)) throw Object.assign(new Error('bank_statements account FK'), { status: 409 });
+  if (r.period_to < r.period_from) throw Object.assign(new Error('bank_statements_period'), { status: 400 });
+  if ([...db.bank_statements, ...staged].some(x => x !== r && x.file_id === r.file_id && x.account_id === r.account_id)) throw dupErr('bank_statements_uniq');
+}
+function checkLine(db, r) {
+  const bad = m => Object.assign(new Error(m), { status: 400 });
+  if (!db.inbox_files.some(f => f.id === r.file_id)) throw Object.assign(new Error('bank_lines file FK'), { status: 409 });
+  if (r.statement_id != null && !db.bank_statements.some(x => x.id === r.statement_id)) throw Object.assign(new Error('bank_lines statement FK'), { status: 409 });
+  if (!(+r.amount !== 0)) throw bad('bank_lines amount <> 0');
+  if (!/^[A-Z]{3}$/.test(r.currency || '')) throw bad('bank_lines currency check');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date || '')) throw bad('bank_lines date');
+  if (!r.bank_ref) throw bad('bank_ref required');
+  if (r.account_id != null) {                                              // private.bank_line_check trigger
+    const a = db.accounts.find(x => x.id === r.account_id);
+    if (!a) throw Object.assign(new Error('bank_lines account FK'), { status: 409 });
+    if (a.currency !== r.currency) throw Object.assign(new Error(`Line currency ${r.currency} differs from the account currency ${a.currency}`), { status: 400 });
+  }
+}
+const sameRef = (x, r) => x.account_id === r.account_id && x.bank_ref === r.bank_ref;           // nulls not distinct
+
 function cmp(a, b) { const na = +a, nb = +b; return !isNaN(na) && !isNaN(nb) && a !== '' && b !== '' ? na - nb : String(a).localeCompare(String(b)); }
 function test(row, key, expr) {
   let neg = false;
@@ -172,16 +210,16 @@ function createFakeRest(db) {
     const body = bodyText ? JSON.parse(bodyText) : null;
     log.push({ method, table, query: u.search, body });
     try {
-      if (method === 'GET') {
+      if (method === 'GET' || method === 'HEAD') {
         let rows = pick(db[table]);
         const ord = u.searchParams.get('order');
         if (ord) {
           const keys = ord.split(',').map(s => s.split('.'));
           rows = [...rows].sort((a, b) => { for (const [k, dir] of keys) { const c = (a[k] == null) - (b[k] == null) || (a[k] == null ? 0 : cmp(a[k], b[k])); if (c) return dir === 'desc' ? -c : c; } return 0; });
         }
-        const lim = u.searchParams.get('limit');
+        const total = rows.length, lim = u.searchParams.get('limit');
         if (lim) rows = rows.slice(0, +lim);
-        return { status: 200, body: JSON.parse(JSON.stringify(rows)) };
+        return { status: 200, body: JSON.parse(JSON.stringify(rows)), count: total };
       }
       if (method === 'POST') {
         const items = Array.isArray(body) ? body : [body];
@@ -200,6 +238,26 @@ function createFakeRest(db) {
               freq: 'monthly', interval_n: 1, day_of_month: null, end_date: null, active: true, generated_until: null,
               created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...it };
             checkRule(db, row);
+            staged.push(row);
+          } else if (table === 'inbox_files') {
+            colCheck(FILE_COLS, it);
+            const row = { id: crypto.randomUUID(), original_name: null, mime: null, size_bytes: null, kind: 'other', status: 'uploaded', parser: null,
+              parser_version: null, error: null, line_count: null, uploaded_at: new Date().toISOString(), processed_at: null, ...it };
+            checkFile(db, row, staged); staged.push(row);
+          } else if (table === 'bank_statements') {
+            colCheck(ST_COLS, it);
+            const row = { id: crypto.randomUUID(), opening_balance: null, closing_balance: null, line_count: 0, chain_ok: null, chain_breaks: 0, created_at: new Date().toISOString(), ...it };
+            checkStatement(db, row, staged); staged.push(row);
+          } else if (table === 'bank_lines') {
+            colCheck(LINE_COLS, it);
+            const row = { id: crypto.randomUUID(), statement_id: null, value_date: null, balance_after: null, counterparty_name: null, counterparty_ident: null,
+              description: null, code: null, tx_kind: null, notifications: null, tag: null, tx_id: null, tx_leg: null, link_kind: null, ignored: false,
+              created_at: new Date().toISOString(), ...it };
+            checkLine(db, row);
+            if ([...db.bank_lines, ...staged].some(x => x.file_id === row.file_id && x.line_no === row.line_no)) throw dupErr('bank_lines_file_line_uniq');
+            const clash = [...db.bank_lines, ...staged].some(x => sameRef(x, row));
+            if (clash && prefer.includes('ignore-duplicates') && u.searchParams.get('on_conflict') === 'account_id,bank_ref') continue;   // skipped, not returned
+            if (clash) throw dupErr('bank_lines_ref_uniq');
             staged.push(row);
           } else if (table === 'account_identifiers') {
             const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...it };
@@ -230,6 +288,7 @@ function createFakeRest(db) {
             if (table === 'recurring_rules') checkRule(db, r);
             if (table === 'account_identifiers') checkIdent(db, r);
             if (table === 'balance_anchors') checkAnchor(db, r);
+            if (table === 'inbox_files') { colCheck(FILE_COLS, body); checkFile(db, r); }
             if (table === 'recon_rules' && !(r.hits >= 0)) throw Object.assign(new Error('recon_rules hits'), { status: 400 });
           } catch (e) { Object.assign(r, before); throw e; }
           if (table === 'accounts' && body.name && body.name !== oldName)   // mirrors the rename trigger
@@ -241,11 +300,35 @@ function createFakeRest(db) {
         if (!filters.length) return { status: 400, body: { code: '21000', message: 'DELETE requires a WHERE clause' } };
         const rows = pick(db[table]);
         db[table] = db[table].filter(r => !rows.includes(r));
+        if (table === 'inbox_files') { const ids = new Set(rows.map(r => r.id)); db.bank_statements = db.bank_statements.filter(x => !ids.has(x.file_id)); db.bank_lines = db.bank_lines.filter(x => !ids.has(x.file_id)); }
+        if (table === 'bank_statements') { const ids = new Set(rows.map(r => r.id)); db.bank_lines = db.bank_lines.filter(x => !ids.has(x.statement_id)); }
         return { status: 204, body: null };
       }
       return { status: 405, body: { message: 'method' } };
     } catch (e) { return { status: e.status || 500, body: { message: e.message } }; }
   }
-  return { handle, log, violations, db };
+  // Storage: only the private 'inbox' bucket, with its MIME allow-list and 25 MB limit. fail = next upload answers 500.
+  const storage = { objects: {}, log: [], fail: false };
+  const OK_MIME = ['application/pdf','text/csv','text/plain','application/vnd.ms-excel','image/jpeg','image/png','image/heic','image/heif','image/webp'];
+  function handleStorage(method, url, body, headers) {
+    const p = decodeURIComponent(new URL(url).pathname.replace('/storage/v1/', ''));
+    storage.log.push({ method, path: p });
+    let m;
+    if (method === 'POST' && (m = /^object\/inbox\/(.+)$/.exec(p))) {
+      if (storage.fail) { storage.fail = false; return { status: 500, body: { message: 'storage unavailable' } }; }
+      const ct = (headers['content-type'] || '').split(';')[0];
+      if (!OK_MIME.includes(ct)) return { status: 415, body: { message: 'mime type ' + ct + ' is not supported' } };
+      if (body && body.length > 26214400) return { status: 413, body: { message: 'too large' } };
+      if (storage.objects[m[1]]) return { status: 409, body: { message: 'The resource already exists' } };
+      storage.objects[m[1]] = { body, ct };
+      return { status: 200, body: { Key: 'inbox/' + m[1] } };
+    }
+    if (method === 'GET' && (m = /^object\/authenticated\/inbox\/(.+)$/.exec(p))) {
+      const o = storage.objects[m[1]]; return o ? { status: 200, raw: o.body, ct: o.ct } : { status: 404, body: { message: 'Object not found' } };
+    }
+    if (method === 'DELETE' && (m = /^object\/inbox\/(.+)$/.exec(p))) { delete storage.objects[m[1]]; return { status: 200, body: { message: 'Successfully deleted' } }; }
+    return { status: 404, body: { message: 'unknown storage route' } };
+  }
+  return { handle, handleStorage, storage, log, violations, db };
 }
 module.exports = { fixtures, createFakeRest };
