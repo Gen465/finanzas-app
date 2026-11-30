@@ -136,6 +136,9 @@
       padding-bottom: env(safe-area-inset-bottom, 0px);
     }
     nav::-webkit-scrollbar { display: none; }
+    nav.fade-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+    nav.fade-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); }
+    nav.fade-l.fade-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
     .nav-btn {
       flex: 1 0 auto;
       min-width: 68px;
@@ -188,7 +191,7 @@
     /* ── KPI grid ── */
     .kpi-row {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 10px;
       margin-bottom: 12px;
     }
@@ -196,14 +199,15 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 14px 10px;
+      padding: 14px 6px;
+      min-width: 0;
       text-align: center;
     }
     .kpi-label {
       font-size: var(--fs-2xs);
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.07em;
+      letter-spacing: 0.05em;
       color: var(--muted);
       margin-bottom: 5px;
     }
@@ -529,6 +533,11 @@
     .ov-foot { background:color-mix(in srgb, var(--c) 6%, var(--card)); }
     .ov-foot .ov-name, .ov-foot .ov-num { color:var(--c); }
     .ov-scroll { overflow-x:auto; }
+    /* wide tables scroll sideways inside their card; a soft shadow on the edge says there is more */
+    .hscroll { overflow-x:auto; -webkit-overflow-scrolling:touch;
+      background: linear-gradient(to right, var(--card) 30%, transparent), linear-gradient(to left, var(--card) 30%, transparent) 100% 0,
+        radial-gradient(farthest-side at 0 50%, rgba(0,0,0,.22), transparent), radial-gradient(farthest-side at 100% 50%, rgba(0,0,0,.22), transparent) 100% 0;
+      background-repeat:no-repeat; background-size:36px 100%, 36px 100%, 12px 100%, 12px 100%; background-attachment:local, local, scroll, scroll; }
     .ov-table { width:100%; border-collapse:collapse; }
     .ov-th { text-align:right; font-size:var(--fs-2xs); font-weight:600; color:var(--muted); padding:6px 10px; white-space:nowrap; border-bottom:1px solid var(--border); }
     .ov-th-name { text-align:left; padding-left:16px; }
@@ -598,9 +607,7 @@
     .ex-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:10px 14px 8px; }
     .ex-head b { font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); }
     .ex-head span { font-size:var(--fs-2xs); color:var(--muted); }
-    .ex-row { display:grid; grid-template-columns:40px 1fr auto; align-items:center; gap:0 8px; padding:8px 14px 8px 11px; border-top:1px dashed var(--border);
-      border-left:3px dashed var(--border); }
-    .ex-row.overdue { border-left-color:var(--yellow); }
+    .ex-row { display:grid; grid-template-columns:40px 1fr auto; align-items:center; gap:0 8px; padding:8px 14px; border-top:1px dashed var(--border); }
     .ex-date { text-align:center; line-height:1.2; color:var(--muted); }
     .ex-date b { display:block; font-size:var(--fs-base); font-weight:700; }
     .ex-date span { font-size:var(--fs-2xs); text-transform:uppercase; letter-spacing:0.04em; }
@@ -913,6 +920,8 @@
 
       <div id="importPreview" style="display:none"></div>
 
+      <div id="importLog"><div class="spinner"></div></div>
+
       <div class="section-label">Danger Zone</div>
       <div class="card" style="border:1px solid var(--red-light)">
         <div class="card-title" style="color:var(--red)">Wipe All Transactions</div>
@@ -924,8 +933,6 @@
           🗑 Wipe All Transactions
         </button>
       </div>
-
-      <div id="importLog"><div class="spinner"></div></div>
     </div>
 
   </main>
@@ -1193,12 +1200,20 @@ const TAB_LABELS = {
   balances:'Balances', runway:'Runway', mortgage:'Mortgage', settings:'Settings'
 };
 
+function navFade() {   // more tabs off-screen? fade that edge so the bar reads as scrollable
+  const n = document.querySelector('nav'); if (!n) return;
+  n.classList.toggle('fade-r', n.scrollLeft + n.clientWidth < n.scrollWidth - 4);
+  n.classList.toggle('fade-l', n.scrollLeft > 4);
+}
+document.addEventListener('DOMContentLoaded', () => { const n = document.querySelector('nav'); if (n) { n.addEventListener('scroll', navFade, { passive: true }); window.addEventListener('resize', navFade); navFade(); } });
 function switchTab(tab) {
   chartTheme();
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById(`tab-${tab}`).classList.add('active');
   document.querySelector(`[data-tab="${tab}"]`).classList.add('active');
+  const navBtn = document.querySelector(`nav [data-tab="${tab}"]`);
+  if (navBtn && navBtn.scrollIntoView) { navBtn.scrollIntoView({ inline: 'center', block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' }); setTimeout(navFade, 350); }
   document.getElementById('tabLabel').textContent = TAB_LABELS[tab];
   activeTab = tab;
   if (tab === 'add')          loadAdd();
@@ -1283,7 +1298,7 @@ async function loadDashboard() {
       const eq    = isEq ? homeEquity(accounts) : null;
       const total = isEq ? eq.equity : g.accounts.reduce((s, n) => s + (acctMap[n] || 0), 0);
       return `<div class="nw-row">
-        <div class="nw-label"><div class="nw-dot" style="background:${g.color}"></div>${g.label}${own ? ' <span style="color:var(--muted);font-size:0.7em">(not in net worth)</span>' : ''}${isEq ? ' <span class="nw-eq-sub" style="color:var(--muted);font-size:0.7em">house − debt</span>' : ''}</div>
+        <div class="nw-label"><div class="nw-dot" style="background:${g.color}"></div>${g.label}${own ? ' <span style="color:var(--muted);font-size:0.7em;margin-left:6px">(not in net worth)</span>' : ''}${isEq ? ' <span class="nw-eq-sub" style="color:var(--muted);font-size:0.7em;margin-left:6px">house − debt</span>' : ''}</div>
         <div class="nw-value nw-blur-val" style="${total < 0 ? 'color:var(--red)' : ''}">${fmt(total, 0, g.currency)}</div>
       </div>`;
     }).join('');
@@ -1429,7 +1444,7 @@ async function loadDashboard() {
       const top10Card = top10.length ? `
         <div class="card" style="padding:16px 0">
           <div class="card-title" style="padding:0 16px 10px">Top 10 Biggest Expenses</div>
-          <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
+          <div class="hscroll" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
             <thead><tr>
               <th style="${TH2};width:24px">#</th>
               <th style="${TH2}">Date</th>
@@ -1495,7 +1510,7 @@ async function loadDashboard() {
       const catSummaryCard = `
         <div class="card" style="padding:16px 0">
           <div class="card-title" style="padding:0 16px 10px">Category Summary · ${mk}</div>
-          <div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
+          <div class="hscroll" style="overflow-x:auto;-webkit-overflow-scrolling:touch">
             <table style="width:100%;border-collapse:collapse">
               <thead><tr>
                 <th style="${TH2};text-align:left;min-width:130px;${STKY};background:var(--card)">Category</th>
@@ -1539,7 +1554,7 @@ async function loadDashboard() {
       const otrosCard = otrosTx.length ? `
         <div class="card" style="padding:16px 0">
           <div class="card-title" style="padding:0 16px 8px">"Otros" Deep Dive <span style="font-weight:400;font-size:var(--fs-2xs);color:var(--muted)">Total: ${fmt(otrosTotal,0)}</span></div>
-          <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
+          <div class="hscroll" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
             <thead><tr>
               <th style="${TH2}">Date</th>
               <th style="${TH2}">Description</th>
@@ -1813,7 +1828,7 @@ async function loadDashboard() {
           <div class="card-title" style="padding:0 16px 10px">Category Breakdown · ${activeYear}
             <span style="font-weight:400;font-size:var(--fs-2xs);color:var(--muted);margin-left:6px">% = share of non-mortgage spend</span>
           </div>
-          <div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
+          <div class="hscroll" style="overflow-x:auto;-webkit-overflow-scrolling:touch">
             <table style="width:100%;border-collapse:collapse">
               <thead><tr>
                 <th style="text-align:left;padding:5px 8px;font-size:var(--fs-2xs);font-weight:700;color:var(--muted);border-bottom:2px solid var(--border);min-width:130px;${STICKY};background:var(--card)">Category</th>
@@ -2571,7 +2586,7 @@ async function loadTransactions() {
           </div>
           <div style="font-size:var(--fs-2xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px">${acctShort}</div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">
-            <span style="font-size:var(--fs-2xs);font-weight:700;letter-spacing:0.07em;padding:2px 5px;border-radius:4px;background:${badgeBg};color:${amtC}">${badgeLbl}</span>
+            ${badgeLbl === 'EXP' ? '' : `<span style="font-size:var(--fs-2xs);font-weight:700;letter-spacing:0.07em;padding:2px 5px;border-radius:4px;background:${badgeBg};color:${amtC}">${badgeLbl}</span>`}
             <span style="font-size:var(--fs-base);font-weight:700;color:${amtC};font-variant-numeric:tabular-nums;white-space:nowrap">${sign}${fmt(+r.amount, 0, r.currency)}</span>
           </div>
         </div>`;
@@ -2584,7 +2599,7 @@ async function loadTransactions() {
         <button onclick="nextTxMonth()" style="width:36px;height:36px;border-radius:50%;border:1px solid var(--border);background:var(--card);font-size:var(--fs-md);cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent">→</button>
       </div>
       ${stripe}
-      <div class="kpi-row" style="margin-bottom:12px;grid-template-columns:repeat(4,1fr)">
+      <div class="kpi-row" style="margin-bottom:12px;grid-template-columns:repeat(4,minmax(0,1fr))">
         <div class="kpi"><div class="kpi-label" style="font-size:var(--fs-2xs)">Cash Income</div><div class="kpi-value green">${fmt(cashIncomeTx,0)}</div></div>
         <div class="kpi"><div class="kpi-label" style="font-size:var(--fs-2xs)">Val & Interest</div><div class="kpi-value" style="color:#06b6d4">${valIncomeTx ? fmt(valIncomeTx,0) : '—'}</div></div>
         <div class="kpi"><div class="kpi-label">Expenses</div><div class="kpi-value red">${fmt(expense,0)}</div></div>
@@ -2705,7 +2720,7 @@ async function loadBudget() {
       const envHeader = `
         <div style="display:flex;align-items:center;gap:10px;padding:12px 16px 8px">
           <div style="flex:1">
-            <div style="display:flex;align-items:baseline;gap:8px">
+            <div style="display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap">
               <span style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">${group.label} Envelope</span>
               ${envelope > 0
                 ? `<span style="font-size:var(--fs-sm);font-weight:700;color:var(--text);font-variant-numeric:tabular-nums">${fmt(envelope,0)}/mo</span>`
@@ -2723,7 +2738,7 @@ async function loadBudget() {
             </div>
           </div>
           <button onclick="editGroupBudget('${group.label.replace(/'/g, "\\'")}')"
-            style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:var(--fs-xs);padding:5px 10px;font-family:var(--font);white-space:nowrap">
+            style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:var(--fs-xs);padding:5px 10px;min-height:36px;font-family:var(--font);white-space:nowrap">
             ${envelope > 0 ? 'Edit' : 'Set envelope'}
           </button>
         </div>`;
@@ -3521,7 +3536,7 @@ async function loadMortgage() {
     const TH = 'padding:5px 8px;font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);border-bottom:2px solid var(--border);text-align:right';
     const THL = TH + ';text-align:left';
     const TD = 'padding:7px 8px;border-bottom:1px solid var(--border);font-size:var(--fs-sm);font-variant-numeric:tabular-nums;text-align:right';
-    const TDL = TD + ';text-align:left';
+    const TDL = TD + ';text-align:left;white-space:nowrap';
 
     // ── Tracker tables ──
     // Format effective_from date string → "Jun-26"
@@ -3571,7 +3586,7 @@ async function loadMortgage() {
         <button style="${btnStyle}" onclick="logMortgageEvent('rate')">+ Log change</button>
       </div>
       <div class="card" style="padding:0;overflow:hidden;margin-bottom:12px">
-        <div style="overflow-x:auto">
+        <div class="hscroll" style="overflow-x:auto">
           <table style="width:100%;border-collapse:collapse;min-width:300px">
             <thead><tr>
               <th style="${THL}">From</th><th style="${TH}">Until</th>
@@ -3589,7 +3604,7 @@ async function loadMortgage() {
         <button style="${btnStyle}" onclick="logMortgageEvent('house_value')">+ Log change</button>
       </div>
       <div class="card" style="padding:0;overflow:hidden;margin-bottom:12px">
-        <div style="overflow-x:auto">
+        <div class="hscroll" style="overflow-x:auto">
           <table style="width:100%;border-collapse:collapse;min-width:300px">
             <thead><tr>
               <th style="${THL}">From</th><th style="${TH}">Until</th>
@@ -3692,7 +3707,7 @@ async function loadMortgage() {
       ${sortedMks.length ? `
       <div class="section-label">Monthly Breakdown</div>
       <div class="card" style="padding:0;overflow:hidden">
-        <div style="overflow-x:auto">
+        <div class="hscroll" style="overflow-x:auto">
           <table style="width:100%;border-collapse:collapse;min-width:320px">
             <thead><tr>
               <th style="${THL}">Month</th>

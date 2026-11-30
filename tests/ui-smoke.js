@@ -518,7 +518,7 @@ async function expectedUI(browser) {
   ok(rows.length === 6 && rows.map(r => r.d).join() === '8Feb,12Feb,15Feb,20Feb,22Feb,28Feb', `Expected card lists February's 6 entries by date (${rows.map(r => r.d).join(' ')})`);
   ok(/Overdue/.test(await page.textContent('#exCard .ex-row >> nth=0')) && (await page.$$('#exCard .rec-tag')).length === 1, 'only the entry dated before today is tagged Overdue');
   ok((await page.$$('#exCard .ex-row')).length === (await page.$$('#exCard [data-confirm]')).length && (await page.$$('#exCard [data-skip]')).length === 6, 'every expected row has Confirm and Skip');
-  ok(await page.$eval('#exCard .ex-row', e => getComputedStyle(e).borderLeftStyle === 'dashed'), 'expected rows are visually muted (dashed)');
+  ok(await page.$eval('#exCard .ex-row', e => getComputedStyle(e).borderTopStyle === 'dashed'), 'expected rows are visually muted (dashed)');
   ok(/not counted until confirmed/.test(await page.textContent('#exCard .ex-head')), 'the card says they are not counted');
   ok(/1\.088/.test(await kpi('Expenses')) && /9 transactions/.test(await page.textContent('#txContent')), 'KPIs and the transaction count ignore expected entries (1.088 € spent, 9 transactions)');
   const banner = await page.textContent('.ex-else');
