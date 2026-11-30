@@ -32,9 +32,10 @@ accounts, budget, overview, mortgage and reconciliation.
 **Accounts overview**
 - One screen with every account, grouped: debit, savings ("apartados"),
   investments, credit cards, mortgage, pesos.
-- ~8 accounts + 1 pesos account + 1 mortgage.
-- The pesos account **stays in pesos** (no conversion; its total is shown separately).
-  Confirm the currency code (MXN?) in P0.
+- 16 accounts since P1: 13 in EUR (debit, credit cards, savings, investments,
+  house, mortgage) + 3 in MXN (savings ×2, credit card). Names live in the DB only.
+- Pesos accounts **stay in MXN** (no conversion; their total is shown separately).
+  Currency code confirmed: MXN.
 
 **Reconciliation — replaces the monthly balance chore**
 - A script compares bank data with app entries and flags: missing in app,
@@ -150,7 +151,8 @@ Migration `supabase/migrations/20261130130000_p1_accounts_transactions.sql`.
 - index.html: `loadAccounts()` → `ACCOUNTS`, `ACCT_BY_ID`, `ACCT_BY_NAME`,
   `NW_GROUPS` (by type, plus one group per non-EUR currency). `txGet()` = confirmed
   EUR rows (for totals); `txGetAllCcy()` = confirmed rows in every currency.
-  `account_config` keeps only roles (investment, savings + rate, liquid_pool).
+  `account_config` keeps only roles (investment, savings + rate, liquid_pool);
+  the pre-P1 version is kept in `app_settings.account_config_pre_p1`.
 
 #### P1 UI spec (for the Sonnet UI session)
 Data contract for writes: POST `transactions` with `{date, type, account_id,
@@ -231,10 +233,13 @@ One phase (or one sub-task) per session; start fresh sessions instead of one lon
 
 ## Open questions
 
-- P1 inputs needed from owner: pesos currency code (MXN?), and each account's group
-  (debit / savings / investments / credit card / mortgage / pesos) and institution.
-- Pesos currency code (MXN?). Note: all 11 rows in `accounts` are `EUR` today,
-  including the pesos one — fix in P1 when `currency` is used.
+- Mortgage lender (institution is empty on the house and mortgage accounts).
+- Opening balances for the 5 accounts added in P1 (they start at 0, "never synced").
+- Wealth view shows one investment role; the second investment account added in
+  P1 is not in it yet (P3 overview review).
+- ~~Pesos currency code / account kinds and banks~~ → done in P1 (2026-11-30): MXN;
+  no existing account was in pesos, so 3 MXN accounts were added instead of
+  converting one; 0 transactions changed currency.
 - ~~Hosting option a / b / c~~ → decided: a, history squashed (P0 step 6).
 - ~~Passkey implementation route~~ → decided (P0 step 2).
 
@@ -244,7 +249,7 @@ One phase (or one sub-task) per session; start fresh sessions instead of one lon
 |---|---|---|
 | Design skills installed | done | `.claude/skills/` (apple-design, hallmark, impeccable text-only); see `.claude/skills/SOURCES.md` |
 | P0 | done (2026-11-30) | Exit criteria met: anonymous access refused on every table/verb (incl. wipe path) and on the inbox bucket; owner signed in on desktop and phone (persistent sessions). Auth = native passkey + email code; owner-only RLS on all 16 tables; account names in `app_settings.account_config`; Windows import retired; hosting = option a (public repo, history squashed to one commit). |
-| P1 | in progress (2026-11-30) | Data/schema part: migration applied and verified (404/404 rows mapped, 50/50 transfers, legacy columns unchanged by checksum, anon refused on new table); index.html data layer moved to ids/types/currencies (smoke-tested with synthetic data). Waiting on owner: account kinds + banks, pesos currency code. Next: UI session (spec above). |
+| P1 | in progress (2026-11-30) | Data/schema part: migration applied and verified (404/404 rows mapped, 50/50 transfers, legacy columns unchanged by checksum, anon refused on new table); index.html data layer moved to ids/types/currencies (smoke-tested with synthetic data). Owner set kinds + banks (DB only); `type` NOT NULL; 5 accounts added (2 EUR savings/investment, 3 MXN); `account_config` reduced to roles + liquid pool (backup in `account_config_pre_p1`; 2 new EUR savings accounts added to the pool). **Data/schema part done.** Next: UI session (spec above). |
 | P2 | not started | |
 | P3 | not started | |
 | P4 | not started | |
