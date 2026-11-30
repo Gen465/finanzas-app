@@ -60,7 +60,7 @@ function fixtures(now = new Date()) {
     ],
     mortgage_payments: [],
     recurring_rules: [],
-    account_identifiers: [], balance_anchors: [], inbox_files: [], bank_statements: [], bank_lines: [], recon_proposals: [],
+    account_identifiers: [], balance_anchors: [], balance_checks: [], inbox_files: [], bank_statements: [], bank_lines: [], recon_proposals: [],
     recon_rules: [
       { id: 'r-sup', key: 'NAME:SUPER DEMO', account_id: null, type: 'Expense', category: 'Super', sub_category: 'Mercado', to_account_id: null,
         hits: 5, pinned: false, last_seen: day(0, 3), created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
@@ -293,6 +293,17 @@ function reconExec(db, ops, undo) {
   });
   return { made, inverse: inv };
 }
+const CHECK_COLS = new Set(['id','account_id','month','bank_balance','bank_source','app_balance','flags_sum','timing_sum','pending_sum','ignored_sum','unexplained','status','computed_at','closed_at','created_at']);
+// balance_checks: same CHECK / UNIQUE rules as the migration (unique account + month, month = first day, status and bank_source lists)
+function checkBalanceCheck(db, r, staged = []) {
+  const bad = m => Object.assign(new Error(m), { status: 400 });
+  if (!db.accounts.some(a => a.id === r.account_id)) throw Object.assign(new Error('balance_checks account FK'), { status: 409 });
+  if (!/^\d{4}-\d{2}-01$/.test(r.month || '')) throw bad('balance_checks_month_check');
+  if (r.bank_source != null && !['statement','owner'].includes(r.bank_source)) throw bad('balance_checks_bank_source_check');
+  if (!['ok','explained','unexplained','no_anchor','no_bank'].includes(r.status)) throw bad('balance_checks_status_check');
+  ['flags_sum','timing_sum','pending_sum','ignored_sum'].forEach(k => { if (r[k] == null) throw bad(`null value in column "${k}"`); });
+  if ([...db.balance_checks, ...staged].some(x => x !== r && x.account_id === r.account_id && x.month === r.month)) throw dupErr('balance_checks_uniq');
+}
 const RPC_TABLES = ['transactions', 'bank_lines', 'recon_rules', 'balance_anchors', 'recon_proposals'];
 function rpc(db, fn, args) {
   const snap = Object.fromEntries(RPC_TABLES.map(t => [t, db[t].map(o => [o, clone(o)])]));   // keep the row objects: tests hold references
@@ -419,6 +430,14 @@ function createFakeRest(db) {
           } else if (table === 'account_identifiers') {
             const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...it };
             checkIdent(db, row, staged); staged.push(row);
+          } else if (table === 'balance_checks') {
+            colCheck(CHECK_COLS, it);
+            const merge = prefer.includes('merge-duplicates') && u.searchParams.get('on_conflict') === 'account_id,month';   // without on_conflict the key would be the id
+            const ex = merge && [...db.balance_checks, ...staged].find(x => x.account_id === it.account_id && x.month === it.month);
+            if (ex) { const before = { ...ex }; Object.assign(ex, it); try { checkBalanceCheck(db, ex, staged); } catch (e) { Object.assign(ex, before); throw e; } staged.push(ex); continue; }
+            const row = { id: crypto.randomUUID(), bank_balance: null, bank_source: null, app_balance: null, flags_sum: 0, timing_sum: 0, pending_sum: 0, ignored_sum: 0,
+              unexplained: null, computed_at: new Date().toISOString(), closed_at: null, created_at: new Date().toISOString(), ...it };
+            checkBalanceCheck(db, row, staged); staged.push(row);
           } else if (table === 'balance_anchors') {
             const row = { id: crypto.randomUUID(), kind: 'owner', note: null, created_at: new Date().toISOString(), ...it };
             checkAnchor(db, row, staged); staged.push(row);
@@ -445,6 +464,7 @@ function createFakeRest(db) {
             if (table === 'recurring_rules') checkRule(db, r);
             if (table === 'account_identifiers') checkIdent(db, r);
             if (table === 'balance_anchors') checkAnchor(db, r);
+            if (table === 'balance_checks') { colCheck(CHECK_COLS, body); checkBalanceCheck(db, r); }
             if (table === 'inbox_files') { colCheck(FILE_COLS, body); checkFile(db, r); }
             if (table === 'bank_lines') { colCheck(LINE_COLS, body); checkLinkRow(db, r); }
             if (table === 'recon_proposals') { colCheck(PROP_COLS, body); checkProposal(db, r); }

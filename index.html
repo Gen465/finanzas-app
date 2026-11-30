@@ -650,6 +650,34 @@
     .rq-match { padding:10px 16px; border-top:1px solid var(--border); display:flex; align-items:center; gap:10px; }
     .rq-match .rq-sides { flex:1; margin:0; min-width:0; }
     @media (max-width:519px) { .rq-sides { grid-template-columns:1fr; } .rq-match { flex-direction:column; align-items:stretch; } }
+    /* ── Balance check (Inbox) ───────────────────────────── */
+    .bc-bar { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:14px 16px; }
+    .bc-bar label { display:block; font-size:0.72rem; font-weight:600; color:var(--muted); }
+    .bc-bar select { margin-top:4px; min-width:200px; appearance:auto; }
+    .bc-count { font-size:0.78rem; color:var(--muted); line-height:1.4; }
+    .bc-acct { padding:14px 16px 16px; border-top:1px solid var(--border); }
+    .bc-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+    .bc-name { font-size:0.92rem; font-weight:800; }
+    .bc-chip { display:inline-block; font-size:0.66rem; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; padding:3px 8px; border-radius:6px; }
+    .bc-chip.ok { background:var(--green-light); color:var(--green); }
+    .bc-chip.explained { background:var(--accent-light); color:var(--accent); }
+    .bc-chip.unexplained { background:var(--red-light); color:var(--red); }
+    .bc-chip.no_anchor, .bc-chip.no_bank { background:var(--yellow-light); color:var(--yellow); }
+    .bc-tbl { width:100%; border-collapse:collapse; font-size:0.84rem; font-variant-numeric:tabular-nums; margin:10px 0 6px; }
+    .bc-tbl th { text-align:left; font-weight:600; padding:5px 0; }
+    .bc-tbl td { padding:5px 0; text-align:right; white-space:nowrap; }
+    .bc-tbl .sub th { padding-left:14px; color:var(--muted); font-weight:500; }
+    .bc-tbl .tot th, .bc-tbl .tot td { border-top:1px solid var(--border); font-weight:800; padding-top:8px; }
+    .bc-tbl .bad td { color:var(--red); }
+    .bc-tbl td .ex-btn { min-height:32px; margin-left:8px; font-size:0.74rem; padding:0 10px; }
+    .bc-note { font-size:0.78rem; color:var(--muted); line-height:1.45; margin:6px 0 10px; }
+    .bc-note.warn { color:var(--yellow); font-weight:600; }
+    .bc-form { display:flex; align-items:flex-end; gap:8px; flex-wrap:wrap; margin:8px 0 6px; }
+    .bc-form label { font-size:0.72rem; font-weight:600; color:var(--muted); }
+    .bc-form select.note-in { appearance:auto; margin-top:4px; }
+    .bc-form .ex-btn { flex:none; }
+    .bc-form .sheet-err { flex-basis:100%; margin:0; }
+    .rq-filter { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:0.8rem; padding:10px 14px; margin-bottom:12px; background:var(--accent-light); border-radius:12px; }
     /* ── Bank accounts (Settings) ────────────────────────── */
     .bk-acct + .bk-acct { border-top:1px solid var(--border); }
     .bk-acct > .ae-row { border-top:none; min-height:56px; }
@@ -1010,8 +1038,8 @@ async function dbGet(table, qs = '') {
   if (!r.ok) throw new Error(await r.text());
   return r.json();
 }
-async function dbPost(table, data, upsert = false) {
-  const r = await fetch(`${SB_URL}/rest/v1/${table}`, {
+async function dbPost(table, data, upsert = false, onConflict = '') {
+  const r = await fetch(`${SB_URL}/rest/v1/${table}${onConflict ? '?on_conflict=' + encodeURIComponent(onConflict) : ''}`, {
     method: 'POST',
     headers: await authHeaders({ Prefer: upsert ? 'resolution=merge-duplicates,return=representation' : 'return=representation' }),
     body: JSON.stringify(data)
@@ -5009,6 +5037,7 @@ async function renderInbox() {
   ibDraw();
   if (!IB.wired) { IB.wired = true; ibWire(box); }
   if (!RQ.wired) { RQ.wired = true; rqWire(box); }
+  if (!BC.wired) { BC.wired = true; bcWire(box); }
 }
 
 function ibRow(f) {
@@ -5052,10 +5081,11 @@ function ibDraw() {
       <input type="file" id="ibInput" multiple accept=".csv,.txt,.pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,text/csv,application/pdf,image/*" hidden>
     </div>
     ${IB.notes.length ? `<div class="ib-notes" role="status">${IB.notes.map(n => `<div class="ib-note ${n.tone}"><b>${escHtml(n.name)}</b> ${escHtml(n.text)}</div>`).join('')}</div>` : ''}
+    <div id="bcBox"></div>
     <div id="rqBox"></div>
     <div class="section-label">Files</div>
     <div class="card ae-card" id="ibList">${IB.files.length ? IB.files.map(ibRow).join('') : '<div class="ae-msg">No files yet. Upload a bank CSV to start.</div>'}</div>`;
-  rqDraw();
+  rqDraw(); bcDraw();
 }
 
 function ibWire(box) {
@@ -5144,7 +5174,7 @@ const RQ_MISMATCH = { amount: 'Amount differs', date: 'Date differs', account: '
 const RQ_ALT = { keep: 'Keep entry', keep_both: 'Keep both', delete: 'Delete entry' };
 const RQ_STALE = ['40001', '23505', '23514', '55000', 'P0002'];     // stale expect, conflict, link target moved, already resolved, row gone
 let RQ = { open: [], lines: {}, txs: {}, matched: { n: 0, rows: [], show: false, loading: false }, unk: 0, running: false, busy: false,
-  status: '', tone: '', editId: null, err: {}, amtText: {}, monthOpen: {}, loadError: '', wired: false };
+  status: '', tone: '', editId: null, err: {}, amtText: {}, monthOpen: {}, loadError: '', wired: false, filter: null };
 
 async function dbRpc(fn, args) {
   const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify(args) });
@@ -5250,8 +5280,8 @@ async function rqRun() {
   RQ.running = true; RQ.status = 'Reconciling…'; RQ.tone = ''; RQ.err = {}; rqDraw();
   try { const r = await rqRunInner(); RQ.status = rqSummary(r); RQ.tone = r.linkSkipped ? 'err' : ''; }
   catch(e) { RQ.status = 'Reconcile failed: ' + bkErrText(e); RQ.tone = 'err'; }
+  try { await rqLoad(); await bcSettled(); } catch(e) {}
   RQ.running = false;
-  try { await rqLoad(); } catch(e) {}
   rqDraw();
 }
 // Proposals that point at lines which are about to disappear (file deleted or re-parsed) are no longer relevant.
@@ -5273,6 +5303,7 @@ async function rqLoad() {
     RQ.matched.n = n; RQ.unk = unk; RQ.loadError = '';
     if (RQ.matched.show) await rqLoadMatched();
   } catch(e) { RQ.loadError = bkErrText(e); }
+  bcRefresh();                                   // links, proposals and entries just changed: the balance check follows (not awaited)
 }
 async function rqLoadMatched() {
   const lines = await dbGet('bank_lines', `?link_kind=eq.matched&tx_id=not.is.null&select=${RQ_LINE_COLS}&order=date.desc,id.asc&limit=100`);
@@ -5458,10 +5489,13 @@ function rqCard(p) {
 function rqQueueHtml() {
   if (RQ.loadError) return `<div class="card"><div class="ae-msg">Could not load the review queue: ${escHtml(RQ.loadError)}</div></div>`;
   if (!RQ.open.length) return '<div class="card"><div class="ae-msg">Nothing to review. Upload a statement and tap Reconcile.</div></div>';
+  const F = RQ.filter, list = F ? RQ.open.filter(p => F.ids.has(p.id)) : RQ.open;
+  const bar = F ? `<div class="rq-filter" id="rqFilter"><span>Showing ${list.length} of ${RQ.open.length}: <b>${escHtml(F.label)}</b></span><button type="button" class="ex-btn bk-sm" data-rq="unfilter">Show all</button></div>` : '';
+  if (F && !list.length) return bar + '<div class="card"><div class="ae-msg">Nothing left to review for this filter.</div></div>';
   const key = p => { const a = rqPAcct(p), x = ACCT_BY_ID[a]; return [(x && x.sort) ?? 999, a || '']; };
   const byMonth = {};
-  RQ.open.forEach(p => { (byMonth[p.month] = byMonth[p.month] || []).push(p); });
-  return Object.keys(byMonth).sort().reverse().map((m, i) => {
+  list.forEach(p => { (byMonth[p.month] = byMonth[p.month] || []).push(p); });
+  return bar + Object.keys(byMonth).sort().reverse().map((m, i) => {
     const ps = byMonth[m].sort((a, b) => key(a)[0] - key(b)[0] || (key(a)[1] < key(b)[1] ? -1 : 1) || (a.id < b.id ? -1 : 1));
     const open = RQ.monthOpen[m] ?? i === 0, [y, mo] = m.split('-');
     let last = null;
@@ -5623,6 +5657,7 @@ function rqWire(box) {
       case 'dismiss': rqDismiss(id); break;
       case 'alt':     rqAlt(id, +t.dataset.i); break;
       case 'unlink':  rqUnlink(id); break;
+      case 'unfilter': RQ.filter = null; rqDraw(); break;
     }
   });
   box.addEventListener('submit', ev => { const f = ev.target.closest('form.rq-form'); if (f) { ev.preventDefault(); rqSubmitEdit(f); } });
@@ -5648,6 +5683,270 @@ function rqWire(box) {
       if (d.open) { RQ.matched.loading = true; rqLoadMatched().catch(() => {}).then(() => { RQ.matched.loading = false; rqDraw(); }); }
     }
   }, true);
+}
+
+// ── Balance check: bank vs app, per account and month (P2 build 5) ──────────
+// Spec: docs/p2-matcher.md §9. reconBalance() (pure, above) does the arithmetic; this block loads its inputs, shows the result and
+// stores it in balance_checks (unique account + month). Every amount is in the account's own currency and nothing is ever added across
+// accounts. Nothing here changes an entry, a link or a proposal: the only writes are to balance_checks.
+const BC_STATUS = { ok: 'OK', explained: 'Explained', unexplained: 'Unexplained', no_anchor: 'No anchor', no_bank: 'No bank' };
+const BC_COLS = ['bank_balance', 'bank_source', 'app_balance', 'flags_sum', 'timing_sum', 'pending_sum', 'ignored_sum', 'unexplained', 'status'];
+let BC = { rows: [], month: null, months: [], loaded: false, loadError: '', saveError: '', wired: false, err: {}, busy: false };
+let bcRunning = null, bcAgain = false;
+
+const bcMonthEnd = m => { const y = +m.slice(0, 4), mo = +m.slice(5, 7); return rcFmt(y, mo, rcDim(y, mo)); };
+function bcMonthsBetween(from, to) {          // first-of-month keys from the month of `from` to the month of `to`
+  const out = []; let y = +from.slice(0, 4), m = +from.slice(5, 7); const end = to.slice(0, 7);
+  while (rcFmt(y, m, 1).slice(0, 7) <= end && out.length < 600) { out.push(rcFmt(y, m, 1)); if (++m > 12) { m = 1; y++; } }
+  return out;
+}
+const bcMonthLabel = m => `${MONTHS_FULL[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
+const bcSig = r => BC_COLS.map(k => (r[k] == null ? '' : typeof r[k] === 'string' ? r[k] : Number(r[k]).toFixed(2))).join('|');
+
+// d = { statements, anchors, checks, txs, lines, proposals } → one row per account and month that has statements or a stored check.
+function bcCompute(d) {
+  const byAcct = {};
+  d.statements.forEach(s => { if (s.account_id) (byAcct[s.account_id] = byAcct[s.account_id] || []).push(s); });
+  const checkOf = new Map(d.checks.map(c => [c.account_id + '|' + c.month, c]));
+  const keys = new Set(d.checks.map(c => c.account_id + '|' + c.month));
+  Object.entries(byAcct).forEach(([a, sts]) => sts.forEach(s => bcMonthsBetween(s.period_from, s.period_to).forEach(m => keys.add(a + '|' + m))));
+  const rows = [];
+  for (const k of keys) {
+    const [aid, month] = k.split('|'), acct = ACCT_BY_ID[aid];
+    if (!acct || acct.archived) continue;
+    const M = bcMonthEnd(month), sts = (byAcct[aid] || []).filter(s => s.period_from <= M && s.period_to >= month);
+    const covTo = sts.reduce((m, s) => (s.period_to > m ? s.period_to : m), '');
+    const end = sts.length && covTo < M ? covTo : M;                                   // a statement that stops mid-month: check as of its last day
+    const anchor = d.anchors.filter(a => a.account_id === aid && a.as_of <= end).sort((x, y) => (x.as_of < y.as_of ? -1 : 1)).pop() || null;
+    const stored = checkOf.get(k) || null;
+    const base = { account_id: aid, monthEnd: end, anchor, accounts: ACCOUNTS, txs: d.txs, lines: d.lines, proposals: d.proposals };
+    let out = reconBalance(base), source = out.bank_balance != null ? 'statement' : null;
+    const typed = stored && stored.bank_source === 'owner' && stored.bank_balance != null ? Number(stored.bank_balance) : null;
+    if (out.bank_balance == null && typed != null) {                                  // a statement balance always wins over a typed one
+      out = anchor ? reconBalance({ ...base, bankBalance: typed }) : { ...out, bank_balance: typed };
+      source = 'owner';
+    }
+    const flagIds = anchor ? d.proposals.filter(p => (p.effects || []).some(e => e.account_id === aid && e.date > anchor.as_of && e.date <= end)).map(p => p.id) : [];
+    const row = { ...out, account_id: aid, month, end, partial: end < M, anchor, source: out.bank_balance != null ? source : null, bank_source: out.bank_balance != null ? source : null,
+      flagIds, hasStatements: sts.length > 0, stored };
+    row.drift = !!(stored && stored.closed_at && bcSig(stored) !== bcSig(row));
+    rows.push(row);
+  }
+  return rows;
+}
+
+async function bcLoadData() {
+  const [statements, anchors, checks, proposals] = await Promise.all([
+    dbGetAll('bank_statements', '?select=account_id,period_from,period_to&order=period_from.asc,id.asc'),
+    dbGetAll('balance_anchors', '?select=account_id,as_of,balance&order=as_of.asc,id.asc'),
+    dbGetAll('balance_checks', '?select=*&order=month.asc,id.asc'),
+    dbGetAll('recon_proposals', '?status=eq.open&select=id,tx_ids,effects&order=id.asc')]);
+  const lo = anchors.length ? anchors[0].as_of : null;                               // nothing before the oldest anchor can matter
+  const [lines, txs] = lo ? await Promise.all([
+    dbGetAll('bank_lines', `?account_id=not.is.null&date=gt.${lo}&select=id,account_id,date,amount,balance_after,line_no,tx_id,tx_leg,ignored&order=date.asc,id.asc`),
+    dbGetAll('transactions', `?status=eq.confirmed&date=gt.${lo}&select=id,date,type,status,account_id,to_account_id,amount,amount2,recurring_due&order=date.asc,id.asc`)]) : [[], []];
+  return { statements, anchors, checks, proposals, lines, txs };
+}
+
+async function bcRefreshOnce() {
+  if (!ACCOUNTS.length) await loadAccounts();
+  const d = await bcLoadData();
+  // derived rows nobody needs any more (their statements are gone; not typed by the owner, not closed) are removed
+  const covered = new Set(); d.statements.forEach(s => { if (s.account_id) bcMonthsBetween(s.period_from, s.period_to).forEach(m => covered.add(s.account_id + '|' + m)); });
+  const drop = d.checks.filter(c => !c.closed_at && c.bank_source !== 'owner' && !covered.has(c.account_id + '|' + c.month));
+  d.checks = d.checks.filter(c => !drop.includes(c));
+  const rows = bcCompute(d);
+  BC.saveError = '';
+  try {
+    for (let i = 0; i < drop.length; i += 50) await dbDelete('balance_checks', `?id=in.(${drop.slice(i, i + 50).map(c => c.id).join(',')})&closed_at=is.null`);
+    const todo = rows.filter(r => !(r.stored && r.stored.closed_at) && (!r.stored || bcSig(r.stored) !== bcSig(r)));   // closed months are never rewritten
+    const now = new Date().toISOString();
+    for (let i = 0; i < todo.length; i += 100) {
+      const part = todo.slice(i, i + 100);
+      const saved = await dbPost('balance_checks', part.map(r => ({ account_id: r.account_id, month: r.month, bank_balance: r.bank_balance, bank_source: r.bank_source,
+        app_balance: r.app_balance, flags_sum: r.flags_sum, timing_sum: r.timing_sum, pending_sum: r.pending_sum, ignored_sum: r.ignored_sum,
+        unexplained: r.unexplained, status: r.status, computed_at: now })), true, 'account_id,month');
+      part.forEach(r => { r.stored = saved.find(x => x.account_id === r.account_id && x.month === r.month) || r.stored; });
+    }
+  } catch(e) { BC.saveError = 'Could not save the results: ' + bkErrText(e); }
+  const cur = rcFmt(new Date().getFullYear(), new Date().getMonth() + 1, 1), set = new Set(rows.map(r => r.month));
+  for (let i = 0, y = +cur.slice(0, 4), m = +cur.slice(5, 7); i < 6; i++) { set.add(rcFmt(y, m, 1)); if (--m < 1) { m = 12; y--; } }
+  BC.rows = rows; BC.months = [...set].sort().reverse(); BC.loaded = true; BC.loadError = '';
+  if (!BC.month || !BC.months.includes(BC.month)) BC.month = (rows.map(r => r.month).sort().pop()) || BC.months[0];
+}
+// One run at a time; a request that arrives during a run makes it run once more afterwards, so the last state always wins.
+function bcRefresh() {
+  if (bcRunning) { bcAgain = true; return bcRunning; }
+  bcRunning = (async () => {
+    do {
+      bcAgain = false;
+      try { await bcRefreshOnce(); } catch(e) { BC.loadError = bkErrText(e); }
+      bcDraw();
+    } while (bcAgain);
+  })().finally(() => { bcRunning = null; });
+  return bcRunning;
+}
+const bcSettled = () => bcRunning || Promise.resolve();
+
+// ── Words and layout ────────────────────────────────────────────────────────
+const bcMoney = (n, ccy) => fmt(Number(n) || 0, 2, ccy);           // `|| 0`: never show "-0,00"
+const bcSigned = (n, ccy) => (n > 0 ? '+' : '') + bcMoney(n, ccy);
+const bcDay = iso => rqDate(iso);
+function bcSourceText(r) {
+  if (r.bank_balance == null) return '';
+  return r.source === 'owner' ? `Typed by you for ${bcDay(r.end)}.` : `From the last statement line on or before ${bcDay(r.end)}.`;
+}
+function bcRowHtml(r) {
+  const a = ACCT_BY_ID[r.account_id], ccy = a.currency, $ = n => bcMoney(n, ccy), closed = r.stored && r.stored.closed_at;
+  const full = r.status === 'ok' || r.status === 'explained' || r.status === 'unexplained';
+  const dis = BC.busy ? ' disabled' : '';
+  const split = full ? (() => {
+    const diff = Math.round((r.bank_balance - r.app_balance) * 100) / 100, n = r.flagIds.length;
+    return `<tr class="sub"><th scope="row">Difference (bank − app)</th><td>${bcSigned(diff, ccy)}</td></tr>
+      <tr class="sub"><th scope="row">Open flags</th><td>${bcSigned(r.flags_sum, ccy)}${n ? `<button type="button" class="ex-btn bk-sm" data-bc="flags" data-acct="${r.account_id}" data-month="${r.month}">${n} to review</button>` : ''}</td></tr>
+      <tr class="sub"><th scope="row">Timing (bank and app book it in different months)</th><td>${bcSigned(r.timing_sum, ccy)}</td></tr>
+      <tr class="sub"><th scope="row">Pending (in the app, not on the bank yet)</th><td>${bcSigned(r.pending_sum, ccy)}</td></tr>
+      <tr class="sub"><th scope="row">Ignored (marked as not tracked in the app)</th><td>${bcSigned(r.ignored_sum, ccy)}</td></tr>
+      <tr class="tot${r.unexplained !== 0 ? ' bad' : ''}"><th scope="row">Unexplained</th><td>${bcSigned(r.unexplained, ccy)}</td></tr>`;
+  })() : '';
+  const typedForm = !closed && (r.status === 'no_bank' || r.source === 'owner') ? `
+    <form class="bc-form" data-bc-form="typed" data-acct="${r.account_id}" data-month="${r.month}" novalidate>
+      <label>Bank balance${r.hasStatements ? '' : ' (this account has no statements)'}<span class="bk-amt"><span class="bk-sym" aria-hidden="true">${escHtml(ccySymbol(ccy))}</span>
+        <input class="note-in" name="bal" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${r.source === 'owner' ? escHtml(rqAmtText(r.bank_balance)) : ''}"></span></label>
+      <button type="submit" class="ex-btn"${dis}>${r.source === 'owner' ? 'Update' : 'Save'}</button>
+      ${r.source === 'owner' ? `<button type="button" class="ex-btn bk-danger" data-bc="clear" data-acct="${r.account_id}" data-month="${r.month}"${dis}>Remove</button>` : ''}
+      <div class="sheet-err" data-err role="alert"></div></form>` : '';
+  const can = full && r.unexplained === 0 && !r.partial && !r.drift && !!r.stored && !!r.stored.id && !BC.saveError;
+  const act = closed
+    ? `<button type="button" class="ex-btn" data-bc="reopen" data-id="${r.stored.id}"${dis}>Reopen month</button>`
+    : full ? `<button type="button" class="ex-btn primary" data-bc="close" data-id="${(r.stored || {}).id || ''}"${can ? '' : ' disabled'}${BC.busy ? ' disabled' : ''}>Close month</button>` : '';
+  const why = closed ? '' : r.status === 'unexplained' ? 'A month can be closed only when nothing is unexplained.'
+    : r.partial && full ? `The statements stop on ${bcDay(r.end)}, before the month ends, so it cannot be closed yet.` : '';
+  const note = r.status === 'no_anchor' ? `<p class="bc-note warn">No opening balance on or before this month. Type one in Settings → Bank accounts, or accept the opening-balance suggestion in the review queue.
+        <button type="button" class="ex-btn bk-sm" data-act="settings">Open Settings</button></p>`
+    : r.status === 'no_bank' ? '<p class="bc-note warn">No bank balance for this month. Upload a statement that has balances, or type the balance from your bank below.</p>' : '';
+  return `<div class="bc-acct" data-acct="${r.account_id}" data-status="${r.status}">
+    <div class="bc-head"><span class="bc-name">${escHtml(acctLabel(a))}<span class="ae-hint"> · ${escHtml(ccy)}</span></span><span class="bc-chip ${r.status}">${BC_STATUS[r.status]}</span></div>
+    ${r.partial ? `<p class="bc-note">Checked as of ${escHtml(bcDay(r.end))}: the statements stop there.</p>` : ''}
+    ${r.status === 'no_anchor' ? '' : `<table class="bc-tbl"><tbody>
+      <tr><th scope="row">Bank balance</th><td>${r.bank_balance == null ? '—' : $(r.bank_balance)}</td></tr>
+      <tr><th scope="row">App balance</th><td>${r.app_balance == null ? '—' : $(r.app_balance)}</td></tr>${split}</tbody></table>`}
+    ${r.status === 'no_anchor' && r.bank_balance != null ? `<p class="bc-note">Bank balance you typed: ${$(r.bank_balance)}</p>` : ''}
+    ${r.status !== 'no_anchor' && r.bank_balance != null ? `<p class="bc-note">${escHtml(bcSourceText(r))}</p>` : ''}
+    ${note}${typedForm}
+    ${closed ? `<p class="bc-note">Closed on ${escHtml(bcDay(String(r.stored.closed_at).slice(0, 10)))}.${r.drift ? ' <b>The numbers changed since you closed it.</b> Reopen the month to update it.' : ''}</p>` : ''}
+    ${why ? `<p class="bc-note">${escHtml(why)}</p>` : ''}
+    ${BC.err[r.account_id + '|' + r.month] ? `<p class="rq-err" role="alert">${escHtml(BC.err[r.account_id + '|' + r.month])}</p>` : ''}
+    ${act ? `<div class="rq-actions">${act}</div>` : ''}</div>`;
+}
+function bcHtml() {
+  if (BC.loadError) return `<div class="card"><div class="ae-msg">Could not load the balance check: ${escHtml(BC.loadError)}</div></div>`;
+  if (!BC.loaded) return '<div class="card"><div class="ae-msg">Checking balances…</div></div>';
+  const rows = BC.rows.filter(r => r.month === BC.month).sort((x, y) => (ACCT_BY_ID[x.account_id].sort ?? 999) - (ACCT_BY_ID[y.account_id].sort ?? 999) || (x.account_id < y.account_id ? -1 : 1));
+  const tally = {}; BC.rows.forEach(r => { if (!(r.stored && r.stored.closed_at)) tally[r.month] = (tally[r.month] || 0) + (r.status === 'unexplained' ? 1 : 0); });
+  const opts = BC.months.map(m => `<option value="${m}"${m === BC.month ? ' selected' : ''}>${escHtml(bcMonthLabel(m))}${tally[m] ? ` · ${tally[m]} unexplained` : ''}</option>`).join('');
+  const counts = {}; rows.forEach(r => { counts[r.status] = (counts[r.status] || 0) + 1; });
+  const summary = rows.length ? Object.keys(BC_STATUS).filter(k => counts[k]).map(k => `${counts[k]} ${BC_STATUS[k].toLowerCase()}`).join(' · ') : 'No accounts to check in this month.';
+  const have = new Set(rows.map(r => r.account_id));
+  const free = liveAccounts().filter(a => !have.has(a.id));
+  const add = free.length ? `<form class="bc-form" data-bc-form="add" data-month="${BC.month}" novalidate style="padding:12px 16px 16px;border-top:1px solid var(--border)">
+      <label>Type a bank balance for<select class="note-in" name="acct">${free.map(a => `<option value="${a.id}">${escHtml(acctLabel(a))} (${escHtml(a.currency)})</option>`).join('')}</select></label>
+      <label>Balance at the end of the month<span class="bk-amt"><span class="bk-sym" aria-hidden="true" data-sym>${escHtml(ccySymbol(free[0].currency))}</span><input class="note-in" name="bal" inputmode="decimal" autocomplete="off" placeholder="0,00"></span></label>
+      <button type="submit" class="ex-btn"${BC.busy ? ' disabled' : ''}>Save</button><div class="sheet-err" data-err role="alert"></div></form>` : '';
+  return `${BC.saveError ? `<p class="rq-warn" style="margin:0 0 10px">${escHtml(BC.saveError)}</p>` : ''}
+    <div class="card ae-card"><div class="bc-bar"><label>Month<select class="note-in" id="bcMonth">${opts}</select></label><div class="bc-count">${escHtml(summary)}</div></div>
+      ${rows.map(bcRowHtml).join('')}${add}
+      <p class="bk-help" style="padding:0 16px 14px;margin:0">Bank balance = the balance on the last statement line of the month (or the one you type for an account without statements). App balance = the opening balance plus your confirmed entries.
+      The difference should be explained by the open suggestions, timing, entries not on the bank yet and ignored lines. Each account is in its own currency; nothing is added across accounts.</p></div>`;
+}
+function bcDraw() {
+  const box = document.getElementById('bcBox');
+  if (!box) return;
+  const keepMonth = document.activeElement && document.activeElement.id === 'bcMonth';
+  const typed = [...box.querySelectorAll('input[name="bal"]')].map(i => [i.closest('form').dataset.acct || 'add', i.value]);
+  box.innerHTML = `<div class="section-label">Balance check</div>${bcHtml()}`;
+  typed.forEach(([k, v]) => { const f = box.querySelector(k === 'add' ? 'form[data-bc-form="add"]' : `form[data-acct="${k}"]`), i = f && f.querySelector('input[name="bal"]'); if (i && v && !i.value) i.value = v; });
+  if (keepMonth) document.getElementById('bcMonth').focus();
+}
+
+// ── Actions ─────────────────────────────────────────────────────────────────
+const bcRow = (acct, month) => BC.rows.find(r => r.account_id === acct && r.month === month);
+async function bcWrite(key, work) {
+  if (BC.busy) return;
+  BC.busy = true; delete BC.err[key]; bcDraw();
+  try { await work(); } catch(e) { BC.err[key] = 'Not saved: ' + bkErrText(e); }
+  BC.busy = false;
+  try { await bcRefresh(); } catch(e) {}
+  bcDraw();
+}
+function bcClose(id) {
+  const r = BC.rows.find(x => x.stored && x.stored.id === id);
+  if (!r || r.unexplained !== 0 || r.partial) return;
+  return bcWrite(r.account_id + '|' + r.month, async () => {
+    // the guard in the filter: only a stored, still-open row whose own numbers say "nothing unexplained"
+    const done = await dbPatch('balance_checks', `?id=eq.${encodeURIComponent(id)}&closed_at=is.null&unexplained=eq.0&status=in.(ok,explained)`, { closed_at: new Date().toISOString() });
+    if (!done.length) { BC.err[r.account_id + '|' + r.month] = 'Not closed: the numbers changed. Check them again.'; return; }
+    showUndo('Month closed', null, async () => { await dbPatch('balance_checks', `?id=eq.${encodeURIComponent(id)}`, { closed_at: null }); await bcRefresh(); });
+  });
+}
+function bcReopen(id) {
+  const r = BC.rows.find(x => x.stored && x.stored.id === id);
+  if (!r) return;
+  const was = r.stored.closed_at;
+  return bcWrite(r.account_id + '|' + r.month, async () => {
+    await dbPatch('balance_checks', `?id=eq.${encodeURIComponent(id)}`, { closed_at: null });
+    showUndo('Month reopened', null, async () => { await dbPatch('balance_checks', `?id=eq.${encodeURIComponent(id)}&closed_at=is.null`, { closed_at: was }); await bcRefresh(); });
+  });
+}
+function bcSaveTyped(acct, month, text, form) {
+  const a = bkParseAmount(text), err = form.querySelector('[data-err]');
+  if (a.err) { err.textContent = a.err; return; }
+  const r = bcRow(acct, month);
+  return bcWrite(acct + '|' + month, async () => {
+    await dbPost('balance_checks', { account_id: acct, month, bank_balance: a.n, bank_source: 'owner', status: (r && r.status) || 'no_bank' }, true, 'account_id,month');
+  });
+}
+function bcClear(acct, month) {
+  const r = bcRow(acct, month);
+  if (!r || !r.stored || r.stored.closed_at) return;
+  return bcWrite(acct + '|' + month, async () => {
+    if (r.hasStatements) await dbPatch('balance_checks', `?id=eq.${encodeURIComponent(r.stored.id)}&closed_at=is.null`, { bank_balance: null, bank_source: null });
+    else await dbDelete('balance_checks', `?id=eq.${encodeURIComponent(r.stored.id)}&closed_at=is.null`);
+  });
+}
+function bcShowFlags(acct, month) {
+  const r = bcRow(acct, month);
+  if (!r || !r.flagIds.length) return;
+  RQ.filter = { ids: new Set(r.flagIds), label: `${acctLabel(ACCT_BY_ID[acct])} · up to ${bcMonthLabel(month)}` };
+  RQ.open.filter(p => RQ.filter.ids.has(p.id)).forEach(p => { RQ.monthOpen[p.month] = true; });
+  rqDraw();
+  const el = document.getElementById('rqFilter') || document.getElementById('rqBox');
+  if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+function bcWire(box) {
+  box.addEventListener('click', ev => {
+    const t = ev.target.closest('[data-bc]');
+    if (!t || !t.closest('#bcBox')) return;
+    const d = t.dataset;
+    if (d.bc === 'close') bcClose(d.id);
+    else if (d.bc === 'reopen') bcReopen(d.id);
+    else if (d.bc === 'clear') bcClear(d.acct, d.month);
+    else if (d.bc === 'flags') bcShowFlags(d.acct, d.month);
+  });
+  box.addEventListener('change', ev => {
+    if (ev.target.id === 'bcMonth') { BC.month = ev.target.value; bcDraw(); }
+    else if (ev.target.name === 'acct' && ev.target.closest('form[data-bc-form="add"]')) {
+      const a = ACCT_BY_ID[ev.target.value], s = ev.target.closest('form').querySelector('[data-sym]'); if (a && s) s.textContent = ccySymbol(a.currency);
+    }
+  });
+  box.addEventListener('submit', ev => {
+    const f = ev.target.closest('form[data-bc-form]');
+    if (!f) return;
+    ev.preventDefault();
+    const acct = f.dataset.bcForm === 'add' ? f.elements.acct.value : f.dataset.acct, month = f.dataset.month;
+    bcSaveTyped(acct, month, f.elements.bal.value, f);
+  });
+  box.addEventListener('input', ev => { const e = ev.target.closest('.bc-form') && ev.target.closest('.bc-form').querySelector('[data-err]'); if (e) e.textContent = ''; });
 }
 
 // ── Recurring: date logic (pure: no DOM, no network) ────────────────────────

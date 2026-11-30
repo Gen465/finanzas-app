@@ -1131,6 +1131,176 @@ async function reconQueue(browser) {
   await ctx.close();
 }
 
+// Balance check (Inbox): bank vs app per account and month, the split of the difference, the status chip, balance_checks upsert,
+// close / reopen, typed balances (euros and pesos). Synthetic E1–E15 world plus anchors for CUR, SAV2 and MXS (SAV1 stays anchor-free).
+function seedBalanceWorld(db) {
+  seedReconWorld(db);
+  const an = (id, account_id, balance) => db.balance_anchors.push({ id, account_id, as_of: '2026-09-30', balance, kind: 'opening', note: null, created_at: '2026-01-01T00:00:00Z' });
+  an('an-cur', 'CUR', 1000); an('an-sav2', 'SAV2', 300); an('an-mxs', 'MXS', 2000);
+  db.bank_lines.find(l => l.id === 'l-e5b').balance_after = 750;            // SAV1's statement has a closing balance; CUR's has none yet
+}
+async function balanceCheck(browser) {
+  console.log('\n— Balance check: bank vs app, split of the difference, chips, balance_checks, close / reopen, typed balances');
+  const { page, ctx, rest, errors } = await newPage(browser, { now: NOW_RQ, seed: seedBalanceWorld, viewport: { width: 1000, height: 1300 } });
+  const logs = []; page.on('console', m => logs.push(m.text()));
+  const db = rest.db, M = '2026-10-01';
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.nav-btn[data-tab="inbox"]');
+  await page.waitForSelector('#bcBox .bc-acct');
+  const card = id => `#bcBox .bc-acct[data-acct="${id}"]`;
+  const txt = async id => (await page.textContent(card(id))).replace(/\s+/g, ' ');
+  const chip = id => page.textContent(card(id) + ' .bc-chip');
+  const check = (a, m = M) => db.balance_checks.find(c => c.account_id === a && c.month === m);
+  const bcIdle = () => page.evaluate(() => bcSettled());
+  const idle = () => page.waitForFunction(() => { const b = document.querySelector('.rq-run'); return b && !b.disabled && !/Reconciling/.test(b.textContent); });
+  const bcWrites = from => rest.log.slice(from).filter(l => l.method !== 'GET' && l.method !== 'HEAD');
+
+  // ── before any Reconcile: statements exist, no balances typed
+  ok(/October 2026/.test(await page.$eval('#bcMonth', s => s.selectedOptions[0].textContent)), 'the newest month with statements is selected (October 2026)');
+  ok((await page.$$eval('#bcBox .bc-acct', a => a.map(x => x.dataset.acct))).join() === 'CUR,SAV1', 'one block per account with statements, in account order (CUR, SAV1)');
+  ok(await chip('CUR') === 'No bank' && await chip('SAV1') === 'No anchor', 'status chips: CUR has an opening balance but no bank balance; SAV1 has no opening balance');
+  ok(/Settings → Bank accounts/.test(await txt('SAV1')) && /Open Settings/.test(await txt('SAV1')), 'no anchor: points to Settings → Bank accounts');
+  ok(check('CUR').status === 'no_bank' && check('SAV1').status === 'no_anchor' && db.balance_checks.length === 2, 'balance_checks has one row per account and month (2)');
+  ok(check('CUR').month === M && check('CUR').closed_at == null && check('CUR').bank_balance == null, 'rows store the first day of the month; not closed');
+  ok(!/Close month/.test(await txt('CUR')) || await page.$eval(card('CUR') + ' [data-bc="close"]', b => b.disabled), 'no Close month while there is no bank balance');
+  await shot(page, 'balance-1-initial');
+
+  // ── typed balance on an account WITH statements but no bank balance on them (bank_source owner)
+  await page.fill(card('CUR') + ' input[name="bal"]', '-72,76');
+  await page.click(card('CUR') + ' form[data-bc-form="typed"] button[type="submit"]');
+  await page.waitForFunction(() => document.querySelector('#bcBox .bc-acct[data-acct="CUR"] .bc-chip').textContent !== 'No bank');
+  await bcIdle();
+  let c = check('CUR');
+  ok(c.bank_source === 'owner' && c.bank_balance === -72.76 && c.app_balance === 267.66, 'typed -72,76: stored with bank_source owner; app balance = opening 1.000,00 + confirmed entries = 267,66');
+  ok(await chip('CUR') === 'Unexplained' && c.unexplained === -1072.76 && c.flags_sum === 0 && c.pending_sum === 732.34, 'before Reconcile nothing is linked, so the whole bank movement stays unexplained: −1.072,76 (difference −340,42, pending 732,34)');
+  ok(await page.$eval(card('CUR') + ' [data-bc="close"]', b => b.disabled) && /only when nothing is unexplained/.test(await txt('CUR')), 'Close month is off while something is unexplained');
+  ok(!(await page.$(card('CUR') + ' [data-bc="flags"]')), 'no flags link while there are no open suggestions');
+
+  // ── Reconcile: flags, links and pending explain the whole difference
+  await page.click('.rq-run');
+  await page.waitForFunction(() => /Done:/.test(document.getElementById('rqStatus').textContent));
+  await idle(); await bcIdle();
+  c = check('CUR');
+  ok(await chip('CUR') === 'Explained' && c.status === 'explained' && c.unexplained === 0, 'after Reconcile CUR is explained (unexplained 0,00)');
+  ok(c.bank_balance === -72.76 && c.app_balance === 267.66 && c.flags_sum === -347.42 && c.timing_sum === 0 && c.pending_sum === 7 && c.ignored_sum === 0, 'bank −72,76 · app 267,66 · flags −347,42 · timing 0 · pending +7,00 (the 30 Oct entry not on the bank yet) · ignored 0');
+  const t = await txt('CUR');
+  ok(/Bank balance-72,76/.test(t) && /App balance267,66/.test(t) && /Difference \(bank − app\)-340,42/.test(t) && /Open flags-347,42/.test(t) && /Pending.*\+7,00/.test(t) && /Unexplained0,00/.test(t), 'the screen shows bank, app, difference, flags, pending and the unexplained rest');
+  ok(/Typed by you/.test(t), 'the source of the bank balance is said (typed)');
+  ok(/Timing/.test(t) && /Ignored/.test(t), 'timing and ignored are listed too');
+  await (await page.$('#bcBox')).screenshot({ path: path.join(OUT, 'balance-2-explained.png') });
+
+  // ── the flags link opens the review queue filtered on the entries behind that number
+  const flagBtn = card('CUR') + ' [data-bc="flags"]';
+  const nFlags = +(/(\d+) to review/.exec(await page.textContent(flagBtn)) || [])[1];
+  const expectIds = db.recon_proposals.filter(p => p.status === 'open' && (p.effects || []).some(e => e.account_id === 'CUR' && e.date > '2026-09-30' && e.date <= '2026-10-31')).length;
+  ok(nFlags > 0 && nFlags === expectIds, `the flags link counts the open suggestions with an effect on CUR in October (${nFlags})`);
+  await page.click(flagBtn);
+  await page.waitForSelector('#rqFilter');
+  const shown = await page.$$eval('.rq-card', x => x.length);
+  ok(shown === nFlags && /Showing \d+ of \d+/.test(await page.textContent('#rqFilter')) && /October 2026/.test(await page.textContent('#rqFilter')), 'the queue shows only those suggestions, with a "Showing n of m" bar naming the account and month');
+  ok(shown < db.recon_proposals.filter(p => p.status === 'open').length, 'other accounts\' suggestions are hidden');
+  await shot(page, 'balance-3-filtered');
+  await page.click('[data-rq="unfilter"]');
+  ok(!(await page.$('#rqFilter')) && await page.$$eval('.rq-card', x => x.length) === db.recon_proposals.filter(p => p.status === 'open').length, 'Show all clears the filter');
+
+  // ── no anchor → accept the opening-balance suggestion → SAV1 is checked (its statement has a closing balance)
+  const oa = db.recon_proposals.find(p => p.kind === 'opening_anchor' && p.status === 'open' && p.account_ids[0] === 'SAV1');
+  ok(!!oa && !db.recon_proposals.some(p => p.kind === 'opening_anchor' && p.account_ids[0] === 'CUR'), 'the opening-balance suggestion exists for SAV1 only (CUR already has an anchor)');
+  await page.click(`.rq-card[data-prop="${oa.id}"] [data-rq="accept"]`);
+  await page.waitForFunction(() => document.querySelector('#bcBox .bc-acct[data-acct="SAV1"] .bc-chip').textContent !== 'No anchor');
+  await bcIdle();
+  c = check('SAV1');
+  ok(await chip('SAV1') === 'Explained' && c.bank_balance === 750 && c.bank_source === 'statement' && c.app_balance === 485 && c.flags_sum === 265 && c.unexplained === 0, 'SAV1: bank 750 (from the statement) · app 485 · flags +265 → explained; source statement');
+  ok(/last statement line/.test(await txt('SAV1')), 'the source is said (statement)');
+
+  // ── a statement balance replaces a typed one
+  db.bank_lines.find(l => l.id === 'l-e10').balance_after = -72.76;
+  await page.evaluate(() => bcRefresh()); await bcIdle();
+  ok(check('CUR').bank_source === 'statement' && check('CUR').bank_balance === -72.76 && !(await page.$(card('CUR') + ' form[data-bc-form="typed"]')), 'once the statement has the balance it is used (source statement) and the typed form goes away');
+
+  // ── refreshing again with nothing new writes nothing, and writes go to balance_checks only
+  let n0 = rest.log.length;
+  await page.evaluate(() => bcRefresh()); await bcIdle(); await page.evaluate(() => bcRefresh()); await bcIdle();
+  ok(bcWrites(n0).length === 0, 'refresh with nothing new: not a single write request');
+  n0 = rest.log.length; db.bank_lines.find(l => l.id === 'l-e10').balance_after = -72.76; db.balance_anchors.find(a => a.id === 'an-cur').balance = 1001;
+  await page.evaluate(() => bcRefresh()); await bcIdle();
+  ok(bcWrites(n0).length > 0 && bcWrites(n0).every(l => l.table === 'balance_checks') && check('CUR').app_balance === 268.66, 'a changed opening balance is written to balance_checks only (app 268,66), nothing else is touched');
+  db.balance_anchors.find(a => a.id === 'an-cur').balance = 1000; await page.evaluate(() => bcRefresh()); await bcIdle();
+  ok(check('CUR').app_balance === 267.66 && db.balance_checks.filter(x => x.account_id === 'CUR').length === 1, 'back to 267,66: the same row is updated (unique account + month), not duplicated');
+
+  // ── typed balance for accounts without statements: euros (unexplained, then ok) and pesos
+  const form = '#bcBox form[data-bc-form="add"]';
+  await page.selectOption(form + ' select[name="acct"]', 'SAV2');
+  await page.fill(form + ' input[name="bal"]', '310');
+  await page.click(form + ' button[type="submit"]');
+  await page.waitForSelector(card('SAV2'));
+  await bcIdle();
+  c = check('SAV2');
+  ok(await chip('SAV2') === 'Unexplained' && c.bank_source === 'owner' && c.bank_balance === 310 && c.app_balance === 300 && c.unexplained === 10, 'SAV2 (no statements): typed 310 against opening 300 → unexplained 10,00, bank_source owner');
+  ok(await page.$eval(card('SAV2') + ' [data-bc="close"]', b => b.disabled), 'an unexplained month cannot be closed');
+  await page.fill(card('SAV2') + ' input[name="bal"]', '300,00');
+  await page.click(card('SAV2') + ' form[data-bc-form="typed"] button[type="submit"]');
+  await page.waitForFunction(() => document.querySelector('#bcBox .bc-acct[data-acct="SAV2"] .bc-chip').textContent === 'OK');
+  await bcIdle();
+  ok(check('SAV2').status === 'ok' && check('SAV2').unexplained === 0 && db.balance_checks.filter(x => x.account_id === 'SAV2').length === 1, 'typing 300 → OK (difference 0), same row');
+  await page.selectOption(form + ' select[name="acct"]', 'MXS');
+  ok(/MX|MXN|\$/.test(await page.textContent(form + ' [data-sym]')) && !/€/.test(await page.textContent(form + ' [data-sym]')), 'the amount field shows the pesos symbol for a pesos account');
+  await page.fill(form + ' input[name="bal"]', '2.000,00');
+  await page.click(form + ' button[type="submit"]');
+  await page.waitForSelector(card('MXS')); await bcIdle();
+  const mt = await txt('MXS');
+  ok(!/€/.test(mt) && /MX/.test(mt) && /2\.000,00/.test(mt), 'the pesos account is shown in its own currency (no euro sign)');
+  ok(check('MXS').bank_source === 'owner' && check('MXS').bank_balance === 2000, 'pesos: typed 2.000,00 stored as 2000 for the pesos account');
+  const bad = '#bcBox form[data-bc-form="add"]';
+  await page.selectOption(bad + ' select[name="acct"]', await page.$eval(bad + ' select[name="acct"] option', o => o.value));
+  await page.fill(bad + ' input[name="bal"]', 'abc'); await page.click(bad + ' button[type="submit"]');
+  ok(/Use a number/.test(await page.textContent(bad + ' [data-err]')), 'a bad amount is refused with a message, nothing sent');
+  ok(!/Total|Net worth/i.test(await page.textContent('#bcBox')), 'no total across accounts or currencies anywhere in the balance check');
+  await shot(page, 'balance-4-typed');
+
+  // ── close month / reopen
+  ok(await page.$eval(card('SAV2') + ' [data-bc="close"]', b => !b.disabled), 'an OK month can be closed');
+  await page.click(card('SAV2') + ' [data-bc="close"]');
+  await page.waitForSelector(card('SAV2') + ' [data-bc="reopen"]'); await bcIdle();
+  ok(check('SAV2').closed_at != null && /Closed on/.test(await txt('SAV2')) && !(await page.$(card('SAV2') + ' form[data-bc-form="typed"]')), 'Close month sets closed_at and locks the typed field');
+  await page.click('#undoBar button'); await page.waitForSelector(card('SAV2') + ' [data-bc="close"]'); await bcIdle();
+  ok(check('SAV2').closed_at == null, 'Undo of the close clears closed_at');
+  await page.click(card('SAV2') + ' [data-bc="close"]'); await page.waitForSelector(card('SAV2') + ' [data-bc="reopen"]'); await bcIdle();
+  await page.click(card('SAV2') + ' [data-bc="reopen"]'); await page.waitForSelector(card('SAV2') + ' [data-bc="close"]'); await bcIdle();
+  ok(check('SAV2').closed_at == null && (await chip('SAV2')) === 'OK', 'Reopen clears closed_at');
+  // the guard in the request itself: a stale click on a month that is no longer clean is refused by the filter
+  const sav2 = check('SAV2'); sav2.unexplained = 5;
+  const refused = await page.evaluate(async id => { const r = await dbPatch('balance_checks', `?id=eq.${id}&closed_at=is.null&unexplained=eq.0&status=in.(ok,explained)`, { closed_at: 'x' }); return r.length; }, sav2.id);
+  sav2.unexplained = 0;
+  ok(refused === 0 && check('SAV2').closed_at == null, 'the close request carries unexplained = 0 as a filter: it changes nothing when the stored row is not clean');
+
+  // ── closing CUR, then a change in the books shows as "changed since you closed it" and the closed row is not rewritten
+  await page.click(card('CUR') + ' [data-bc="close"]'); await page.waitForSelector(card('CUR') + ' [data-bc="reopen"]'); await bcIdle();
+  const frozen = JSON.stringify(check('CUR'));
+  const e4 = db.recon_proposals.find(p => p.kind === 'mismatch' && p.status === 'open' && p.tx_ids[0] === 't-e4');
+  await page.click(flagBtn.replace('[data-bc="flags"]', '') + ' [data-bc="flags"]').catch(() => {});
+  await page.click('[data-rq="unfilter"]').catch(() => {});
+  await page.click(`.rq-card[data-prop="${e4.id}"] [data-rq="accept"]`);
+  await page.waitForFunction(() => /changed since you closed/.test(document.querySelector('#bcBox .bc-acct[data-acct="CUR"]').textContent)); await bcIdle();
+  ok(JSON.stringify(check('CUR')) === frozen, 'a closed month is never rewritten behind the owner\'s back');
+  ok(await chip('CUR') === 'Explained', 'the live status is still shown (explained)');
+  await page.click(card('CUR') + ' [data-bc="reopen"]'); await page.waitForSelector(card('CUR') + ' [data-bc="close"]'); await bcIdle();
+  ok(check('CUR').closed_at == null && check('CUR').app_balance === 267.3, 'Reopen recomputes with the new entry (app 267,30)');
+
+  // ── month switcher, other months, archived and stale rows
+  await page.selectOption('#bcMonth', '2026-09-01');
+  ok(/No accounts to check in this month/.test(await page.textContent('#bcBox .bc-count')) && !(await page.$('#bcBox .bc-acct')), 'a month with no statements and no typed balance has nothing to check');
+  await page.selectOption('#bcMonth', M);
+  ok(rest.violations.length === 0, 'no write sent a column the database computes');
+  ok(!logs.some(t => /TEST0\d|-72|267[.,]|347|World CUR|2\.000/.test(t)), 'nothing identifying or any balance printed to the console');
+  const real = errors.filter(e => !/status of 40\d/.test(e));
+  ok(real.length === 0, 'no JS errors' + (real.length ? ': ' + real.join(' | ') : ''));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot(page, 'balance-5-phone');
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal scroll on a phone');
+  await ctx.close();
+}
+
 // Open proposals and matched links never move a total: the same books with and without a Reconcile run read the same on every tab.
 async function proposalsNeverCount(browser) {
   console.log('\n— Open proposals never count on any tab (with vs without a Reconcile run)');
@@ -1192,7 +1362,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, reconQueue, proposalsNeverCount, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, reconQueue, balanceCheck, proposalsNeverCount, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

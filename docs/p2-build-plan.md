@@ -180,6 +180,34 @@ Prompt:
 > without statements (`bank_source:'owner'`). Each currency stays in its own currency; never add across currencies.
 > Synthetic tests in `tests/ui-smoke.js`.
 
+**As built (2026-12-01, branch `claude/vibrant-wozniak-v3a4qt`, on top of `claude/zen-bardeen-56g5gb`; no schema change, matcher untouched):**
+Inbox → *Balance check* section above Review (`bc*` helpers in `index.html`, test step `balanceCheck` in `ui-smoke`, `balance_checks` in
+`tests/fake-rest.js`). Decisions an incoming session should not re-derive:
+- **What is shown:** a month selector (months with statements or stored checks, plus the last six calendar months; the option names how
+  many accounts are unexplained) and one block per account that has statements in that month or a stored check: status chip, bank balance,
+  app balance, difference (bank − app), then open flags (+ a "n to review" link), timing, pending, ignored and the unexplained rest, all in
+  the account's own currency. Nothing is ever summed across accounts (counts of statuses only).
+- **Inputs of `reconBalance`:** the latest anchor on or before the month's end (any kind); confirmed entries and bank lines after the oldest
+  anchor; open proposals. A statement that stops mid-month makes the check "as of" its last day (`partial`), and such a month cannot be closed.
+- **Flags link:** open proposals with an effect on that account dated after the anchor and up to the month's end, i.e. exactly what feeds
+  `flags_sum`. It filters the Review queue (`RQ.filter`, bar "Showing n of m · Show all"), so earlier months' open flags that still move
+  this month's balance are included.
+- **Store:** after every load the computed rows are upserted into `balance_checks` with `?on_conflict=account_id,month` (`dbPost` got an
+  optional `onConflict`), only when something differs from the stored row, so a refresh with nothing new sends no write. `closed_at` is never
+  in the payload. Derived rows whose statements are gone (not typed, not closed) are deleted. The refresh runs after every `rqLoad` (Reconcile,
+  accept, undo, dismiss, unlink, file delete), one at a time; Reconcile waits for it.
+- **Typed bank balance:** whenever there is no statement balance for the month (no statements at all, or statements without balances); stored with
+  `bank_source:'owner'` and used as `bankBalance`. A statement balance always wins and replaces it. "Remove" deletes the row (no statements) or
+  clears the value. The form for an account without a row sits under the list and shows that account's currency symbol.
+- **Close / Reopen:** Close month is enabled only for ok / explained, a fully covered month and a stored current row; the PATCH itself carries
+  `closed_at=is.null&unexplained=eq.0&status=in.(ok,explained)`. Reopen clears `closed_at`. Both show Undo. A closed row is never rewritten: if
+  the numbers move afterwards the block says "The numbers changed since you closed it" (live numbers shown) until it is reopened.
+- **No anchor:** the chip says so and points to Settings → Bank accounts / the opening-balance suggestion; the bank balance of such a month is not
+  shown (the matcher spec returns `no_anchor` before it looks at the bank).
+- **Not built / known:** no "ignored" marking UI (the sum is 0 until a line is marked in the database); no list of all months as a grid; the
+  anchor used is the latest one only (no chaining through intermediate statements); the bank balance is the last line's balance on or before
+  the month's end, so a month with lines but no balance column reads "No bank".
+
 ---
 
 ## What is blocked on the owner
