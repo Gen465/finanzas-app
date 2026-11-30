@@ -127,7 +127,7 @@ function test(row, key, expr) {
     case 'lte': ok = v != null && cmp(v, val) <= 0; break;
     case 'in':  ok = v != null && val.replace(/^\(|\)$/g, '').split(',').map(x => x.replace(/^"|"$/g, '')).includes(String(v)); break;
     case 'is':  ok = val === 'null' ? v == null : String(v) === val; break;
-    case 'like': ok = v != null && new RegExp('^' + val.split('*').map(x => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(String(v)); break;
+    case 'like': ok = v != null && new RegExp('^' + val.split(/[*%]/).map(x => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(String(v)); break;   // PostgREST: * and SQL % are both wildcards
     default: throw Object.assign(new Error('unsupported operator ' + op), { status: 400 });
   }
   return neg ? !ok : ok;

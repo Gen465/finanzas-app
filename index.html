@@ -568,6 +568,34 @@
     .rec-new:first-child { border-top:none; }
     .rec-new:active { background:var(--bg); }
     .rec-form .seg { margin-bottom:12px; }
+    /* ── Expected entries (Activity) ─────────────────────── */
+    .ex-card { padding:0; overflow:hidden; border:1px dashed #cbd5e1; background:#f8fafc; }
+    .ex-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:10px 14px 8px; }
+    .ex-head b { font-size:0.7rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); }
+    .ex-head span { font-size:0.68rem; color:var(--muted); }
+    .ex-row { display:grid; grid-template-columns:40px 1fr auto; align-items:center; gap:0 8px; padding:8px 14px 8px 11px; border-top:1px dashed #cbd5e1;
+      border-left:3px dashed #cbd5e1; }
+    .ex-row.overdue { border-left-color:var(--yellow); }
+    .ex-date { text-align:center; line-height:1.2; color:var(--muted); }
+    .ex-date b { display:block; font-size:0.92rem; font-weight:700; }
+    .ex-date span { font-size:0.58rem; text-transform:uppercase; letter-spacing:0.04em; }
+    .ex-text { min-width:0; }
+    .ex-title { font-size:0.8rem; font-weight:600; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ex-sub { font-size:0.66rem; color:var(--muted); margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ex-amt { font-size:0.87rem; font-weight:700; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; font-style:italic; }
+    .ex-actions { grid-column:1 / -1; display:flex; gap:8px; justify-content:flex-end; margin-top:6px; }
+    .ex-btn { min-height:44px; min-width:92px; padding:0 16px; border-radius:12px; border:1px solid var(--border); background:var(--card); color:var(--text);
+      font:inherit; font-size:0.85rem; font-weight:700; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    .ex-btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+    .ex-btn:active { opacity:0.78; }
+    .ex-btn:disabled { opacity:0.5; cursor:default; }
+    .ex-btn:focus-visible { outline:3px solid var(--accent-2); outline-offset:2px; }
+    .ex-else { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:10px; font-size:0.74rem; color:var(--muted); }
+    .ex-else button { min-height:34px; padding:0 12px; border-radius:999px; border:1px dashed #94a3b8; background:var(--card); color:var(--text);
+      font:inherit; font-size:0.74rem; font-weight:600; cursor:pointer; }
+    .ro-line { font-size:0.95rem; font-weight:600; padding:2px 0 2px; }
+    .ro-hint { font-size:0.72rem; color:var(--muted); margin-top:2px; }
+    .amt .num.sel { background:var(--accent-light); border-radius:8px; }
     .rec-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
     .rec-2 > label, .rec-form input[type=date] { min-width:0; }
     .rec-form [hidden] { display:none !important; }
@@ -2171,6 +2199,15 @@ async function loadTransactions() {
       `?${qMk}&order=date.desc,amount.desc&select=id,date,type,category,sub_category,amount,currency,account_id,to_account_id,notes`))
       .map(r => ({ ...r, from_account: acctName(r.account_id), to_account: r.to_account_id ? acctName(r.to_account_id) : null }));
 
+    // expected (recurring) entries of the viewed month(s): shown in their own card, never summed
+    const [expRaw, expMonths] = await Promise.all([
+      dbGet('transactions', `?${qMk}&status=eq.expected&order=date.asc,amount.desc&select=id,date,type,category,sub_category,amount,amount2,currency,account_id,to_account_id,notes,recurring_id,recurring_due`),
+      dbGet('transactions', '?status=eq.expected&select=month_year')
+    ]);
+    EXPECTED = expRaw;
+    const expByMonth = {};
+    expMonths.forEach(r => { expByMonth[r.month_year] = (expByMonth[r.month_year] || 0) + 1; });
+
     // filter options (by account id; transfers count for both ends)
     const uniqueAccts = [...new Set(allTxs.flatMap(r => [r.account_id, r.to_account_id]))].filter(Boolean)
       .sort((a, b) => acctName(a).localeCompare(acctName(b)));
@@ -2185,6 +2222,10 @@ async function loadTransactions() {
     if (txTypes.length) txs = txs.filter(r => txTypes.includes(r.type));
     if (txAcctF)        txs = txs.filter(r => r.account_id === txAcctF || r.to_account_id === txAcctF);
     if (txCatF)         txs = txs.filter(r => r.category === txCatF && r.type !== 'Transfer');
+    let exp = expRaw;                                       // same filters apply to the expected card
+    if (txTypes.length) exp = exp.filter(r => txTypes.includes(r.type));
+    if (txAcctF)        exp = exp.filter(r => r.account_id === txAcctF || r.to_account_id === txAcctF);
+    if (txCatF)         exp = exp.filter(r => r.category === txCatF && r.type !== 'Transfer');
 
     // KPI totals (EUR rows only; pesos rows are listed but never summed into EUR)
     const baseTxs      = allTxs.filter(r => r.currency === BASE_CCY);
@@ -2199,10 +2240,11 @@ async function loadTransactions() {
       const mRows = await txGetAllCcy('?select=month_year&order=month_year.asc');
       txAvailableMonths = [...new Set(mRows.map(r => r.month_year))].sort(mkSort);
     }
-    const curIdx   = txAvailableMonths.indexOf(curMk);
-    const endIdx   = curIdx >= 0 ? curIdx : txAvailableMonths.length - 1;
+    const monthsAll = [...new Set([...txAvailableMonths, ...Object.keys(expByMonth)])].sort(mkSort);   // months with expected entries count too
+    const curIdx   = monthsAll.indexOf(curMk);
+    const endIdx   = curIdx >= 0 ? curIdx : monthsAll.length - 1;
     const startIdx = Math.max(0, endIdx - txStripeCount + 1);
-    const stripeMonths = txAvailableMonths.slice(startIdx, endIdx + 1); // oldest→newest
+    const stripeMonths = monthsAll.slice(startIdx, endIdx + 1); // oldest→newest
     const canExpand    = startIdx > 0;
 
     const CHIP = 'flex-shrink:0;padding:4px 9px;border-radius:14px;font-size:0.7rem;font-weight:600;cursor:pointer;border:1.5px solid;-webkit-tap-highlight-color:transparent;font-family:var(--font)';
@@ -2216,7 +2258,7 @@ async function loadTransactions() {
             const st  = sel ? `${CHIP};background:var(--accent);border-color:var(--accent);color:#fff`
                        : cur ? `${CHIP};background:transparent;border-color:var(--accent);color:var(--accent)`
                        :       `${CHIP};background:transparent;border-color:var(--border);color:var(--muted)`;
-            return `<button onclick="toggleTxMonth('${smk}')" style="${st}">${smk}</button>`;
+            return `<button onclick="toggleTxMonth('${smk}')" style="${st}"${expByMonth[smk] ? ` title="${expByMonth[smk]} expected"` : ''}>${smk}${expByMonth[smk] ? ' •' : ''}</button>`;
           }).join('')}
           ${multiActive ? `<button onclick="txMultiMonths.clear();loadTransactions()" style="${CHIP};background:transparent;border-color:var(--border);color:var(--muted);margin-left:2px">✕</button>` : ''}
         </div>
@@ -2245,6 +2287,9 @@ async function loadTransactions() {
           ? `<button onclick="txTypes=[];txCatF='';txAcctF='';loadTransactions()" style="${PILL};background:transparent;border-color:var(--border);color:var(--muted);margin-left:auto">✕ Clear</button>`
           : ''}
       </div>`;
+
+    const viewMks   = new Set(fetchMks);
+    const elsewhere = Object.entries(expByMonth).filter(([mk]) => !viewMks.has(mk)).sort(([a], [b]) => mkSort(a, b));
 
     const SEL = 'flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:0.8rem;font-family:var(--font);background:var(--card);color:var(--text);cursor:pointer;min-width:0';
     const acctSel = `<select onchange="txAcctF=this.value;loadTransactions()" style="${SEL}">
@@ -2309,6 +2354,11 @@ async function loadTransactions() {
       </div>
       ${typepills}
       <div style="display:flex;gap:8px;margin-bottom:12px">${acctSel}${catSel}</div>
+      ${elsewhere.length ? `<div class="ex-else">Expected in other months: ${elsewhere.map(([mk, n]) => `<button onclick="jumpTxMonth('${mk}')">${mk} · ${n}</button>`).join('')}</div>` : ''}
+      ${exp.length ? `<div class="card ex-card" id="exCard">
+          <div class="ex-head"><b>Expected · ${exp.length}</b><span>not counted until confirmed</span></div>
+          ${exp.map(r => expectedRowHtml(r, isoLocal(new Date()))).join('')}
+        </div>` : ''}
       ${txs.length ? (() => {
         // ── Summary card ──────────────────────────────────────────────────
         // one currency per summary: the filtered account's, else the rows' shared one, else EUR rows only
@@ -2343,7 +2393,7 @@ async function loadTransactions() {
       })()
         : `<div class="card" style="text-align:center;color:var(--muted);padding:32px">
              <div style="font-size:1.8rem;margin-bottom:8px">📭</div>
-             <div style="font-weight:600;color:var(--text)">No transactions match filters</div>
+             <div style="font-weight:600;color:var(--text)">${exp.length ? 'No confirmed transactions' : 'No transactions match filters'}</div>
              <div style="font-size:0.83rem;margin-top:4px">${multiActive ? [...txMultiMonths].join(' · ') : curMk}</div>
            </div>`}`;
   } catch(e) {
@@ -3555,7 +3605,7 @@ async function importFromOneDrive() {
     btn.textContent = 'Importing…';
     // Deduplicate
     const dates = transactions.map(t => t.date).sort();
-    const existing = await dbGet('transactions', `?date=gte.${dates[0]}&date=lte.${dates[dates.length-1]}&select=date,type,from_account,category,amount`);
+    const existing = await dbGet('transactions', `?status=eq.confirmed&date=gte.${dates[0]}&date=lte.${dates[dates.length-1]}&select=date,type,from_account,category,amount`);
     const existingKeys = new Set(existing.map(dedupKey));
     const newTx = transactions.filter(t => !existingKeys.has(dedupKey(t)));
     // Insert in batches
@@ -3685,7 +3735,7 @@ document.getElementById('csvInput').addEventListener('change', async (e) => {
     if (transactions.length === 0) { toast('No transactions found in file'); preview.style.display='none'; return; }
 
     const dates = transactions.map(t => t.date).sort();
-    const existing = await dbGet('transactions', `?date=gte.${dates[0]}&date=lte.${dates[dates.length-1]}&select=date,type,from_account,category,amount`);
+    const existing = await dbGet('transactions', `?status=eq.confirmed&date=gte.${dates[0]}&date=lte.${dates[dates.length-1]}&select=date,type,from_account,category,amount`);
     const existingKeys = new Set(existing.map(dedupKey));
     const newTx = transactions.filter(t => !existingKeys.has(dedupKey(t)));
 
@@ -3959,7 +4009,7 @@ async function loadCategoryMeta(force = false) {
   if (CAT_ROWS && CATS_SEEN && !force) return;
   const [cats, seen] = await Promise.all([
     dbGet('categories', '?select=category,sub_category&order=category.asc,sub_category.asc'),
-    dbGet('transactions', '?type=in.(Expense,Income)&select=type,category&order=date.desc&limit=5000')
+    dbGet('transactions', '?type=in.(Expense,Income)&status=eq.confirmed&select=type,category&order=date.desc&limit=5000')
   ]);
   CAT_ROWS = cats;
   CATS_SEEN = { Expense: new Set(), Income: new Set() };
@@ -4035,7 +4085,8 @@ async function loadAdd() {
 
 // ── Sheet state + rendering ─────────────────────────────────────────────────
 const sheet = { mode: 'entry', type: 'Expense', category: null, sub: null, acct: null, to: null,
-                amt: '', amt2: '', field: 'amt', date: '', note: '', saving: false };
+                amt: '', amt2: '', field: 'amt', date: '', note: '', saving: false,
+                id: null, due: '', label: '', fresh: {} };   // id / due / label / fresh: 'confirm' mode (expected entries)
 const parseAmt = s => s ? parseFloat(s.replace(',', '.')) : 0;
 function amtText(s, ccy) {
   if (!s) return { txt: `0 ${ccySymbol(ccy)}`, zero: true };
@@ -4045,7 +4096,8 @@ function amtText(s, ccy) {
 }
 const sheetCcy  = () => ACCT_BY_ID[sheet.acct]?.currency || BASE_CCY;
 const sheetCcy2 = () => ACCT_BY_ID[sheet.to]?.currency || BASE_CCY;
-const crossCcy  = () => sheet.mode === 'transfer' && sheet.acct && sheet.to && sheetCcy() !== sheetCcy2();
+const sheetXfer = () => sheet.type === 'Transfer';
+const crossCcy  = () => sheetXfer() && sheet.acct && sheet.to && sheetCcy() !== sheetCcy2();
 
 function acctChips(selId, attr, disableId) {
   return liveAccounts().map(a => `<button class="chip${a.id === selId ? ' on' : ''}" data-${attr}="${a.id}"
@@ -4053,17 +4105,19 @@ function acctChips(selId, attr, disableId) {
 }
 function dateChips() {
   const t = new Date(), today = isoLocal(t), yest = isoLocal(new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1));
-  const other = sheet.date !== today && sheet.date !== yest;
-  return `<button class="chip${sheet.date === today ? ' on' : ''}" data-date="${today}">Today</button>
+  const due = sheet.mode === 'confirm' && sheet.due && sheet.due !== today && sheet.due !== yest ? sheet.due : null;
+  const other = sheet.date !== today && sheet.date !== yest && sheet.date !== due;
+  return `${due ? `<button class="chip${sheet.date === due ? ' on' : ''}" data-date="${due}">Due ${isoLabel(due).slice(0, -5)}</button>` : ''}
+    <button class="chip${sheet.date === today ? ' on' : ''}" data-date="${today}">Today</button>
     <button class="chip${sheet.date === yest ? ' on' : ''}" data-date="${yest}">Yesterday</button>
     <label class="chip${other ? ' on' : ''}" aria-label="Pick a date"><input type="date" id="sheetDate" value="${other ? sheet.date : ''}" max="2100-12-31"></label>`;
 }
 
 function renderSheet() {
-  const s = sheet, isX = s.mode === 'transfer';
-  const tone = isX ? 'var(--accent)' : catTone(s.category, s.type);
-  const title = isX ? 'Transfer' : `${escHtml(s.category)}${s.type === 'Income' ? ' · income' : ''}`;
-  const subs = isX ? [] : subCats(s.category);
+  const s = sheet, isX = s.mode === 'transfer', isC = s.mode === 'confirm';
+  const tone = isX || (isC && sheetXfer()) ? 'var(--accent)' : catTone(s.category, s.type);
+  const title = isC ? `Confirm · ${escHtml(s.label)}` : isX ? 'Transfer' : `${escHtml(s.category)}${s.type === 'Income' ? ' · income' : ''}`;
+  const subs = isX || isC ? [] : subCats(s.category);
   document.getElementById('sheet').innerHTML = `
     <div class="sheet-grab" id="sheetGrab">
       <div class="sheet-title">
@@ -4073,7 +4127,10 @@ function renderSheet() {
     </div>
     <div class="sheet-scroll">
       <div class="amt-row" id="amtRow"></div>
-      ${isX ? `
+      ${isC ? `<div class="fld-lbl">${sheetXfer() ? 'Transfer' : 'Account'}</div>
+        <div class="ro-line">${escHtml(sheetXfer() ? s.label : acctLabel(ACCT_BY_ID[s.acct]))}</div>
+        <div class="ro-hint">Expected on ${escHtml(isoLabel(s.due))}. Change the amount or date to what really happened.</div>`
+      : isX ? `
         <div class="fld-lbl">From</div><div class="chips" id="chipsFrom"></div>
         <div class="fld-lbl">To</div><div class="chips" id="chipsTo"></div>`
       : `<div class="fld-lbl">Account</div><div class="chips" id="chipsFrom"></div>`}
@@ -4082,7 +4139,7 @@ function renderSheet() {
       <div class="fld-lbl">Date</div><div class="chips" id="chipsDate">${dateChips()}</div>
       <div class="fld-lbl">Note</div>
       <input class="note-in" id="sheetNote" type="text" maxlength="200" autocomplete="off" enterkeyhint="done"
-        placeholder="${!isX && s.category === 'Otros' ? 'What was it?' : 'Optional'}" value="${escHtml(s.note)}">
+        placeholder="${!isX && !isC && s.category === 'Otros' ? 'What was it?' : 'Optional'}" value="${escHtml(s.note)}">
       <div class="sheet-err" id="sheetErr" role="alert"></div>
     </div>
     <div class="sheet-foot">
@@ -4100,18 +4157,19 @@ function updSheet() {
   const s = sheet;
   const a1 = amtText(s.amt, sheetCcy());
   let html = `<button class="amt${s.field === 'amt' ? ' on' : ''}" data-f="amt" aria-label="Amount">
-      ${crossCcy() ? `<span class="cap">Sent (${sheetCcy()})</span>` : ''}<span class="num${a1.zero ? ' zero' : ''}">${a1.txt}</span></button>`;
+      ${crossCcy() ? `<span class="cap">Sent (${sheetCcy()})</span>` : ''}<span class="num${a1.zero ? ' zero' : ''}${s.fresh.amt && s.field === 'amt' ? ' sel' : ''}">${a1.txt}</span></button>`;
   if (crossCcy()) {
     const a2 = amtText(s.amt2, sheetCcy2());
     html += `<button class="amt${s.field === 'amt2' ? ' on' : ''}" data-f="amt2" aria-label="Amount received">
-      <span class="cap">Received (${sheetCcy2()}) · optional</span><span class="num${a2.zero ? ' zero' : ''}">${a2.txt}</span></button>`;
+      <span class="cap">Received (${sheetCcy2()}) · optional</span><span class="num${a2.zero ? ' zero' : ''}${s.fresh.amt2 && s.field === 'amt2' ? ' sel' : ''}">${a2.txt}</span></button>`;
   } else if (s.field === 'amt2') s.field = 'amt';
   const row = document.getElementById('amtRow');
   row.className = 'amt-row' + (crossCcy() ? ' two' : '');
   row.innerHTML = html;
   row.querySelectorAll('.amt').forEach(b => b.addEventListener('click', () => { s.field = b.dataset.f; updSheet(); }));
 
-  document.getElementById('chipsFrom').innerHTML = acctChips(s.acct, 'from', null);
+  const from = document.getElementById('chipsFrom');
+  if (from) from.innerHTML = acctChips(s.acct, 'from', null);
   const to = document.getElementById('chipsTo');
   if (to) to.innerHTML = acctChips(s.to, 'to', s.acct);
 
@@ -4119,13 +4177,13 @@ function updSheet() {
   const why = sheetProblem();
   save.disabled = !!why || s.saving;
   save.textContent = s.saving ? 'Saving…' : (why && parseAmt(s.amt) > 0 ? why
-    : `Save${parseAmt(s.amt) > 0 ? ' ' + fmt(parseAmt(s.amt), 2, sheetCcy()) : ''}`);
+    : `${s.mode === 'confirm' ? 'Confirm' : 'Save'}${parseAmt(s.amt) > 0 ? ' ' + fmt(parseAmt(s.amt), 2, sheetCcy()) : ''}`);
 }
 function sheetProblem() {
   const s = sheet;
   if (!(parseAmt(s.amt) > 0)) return 'Enter an amount';
   if (!s.acct || !ACCT_BY_ID[s.acct]) return s.mode === 'transfer' ? 'Pick the From account' : 'Pick an account';
-  if (s.mode === 'transfer') {
+  if (sheetXfer()) {
     if (!s.to) return 'Pick the To account';
     if (s.to === s.acct) return 'From and To must differ';
   }
@@ -4136,6 +4194,8 @@ function sheetProblem() {
 function keyIn(k) {
   const f = sheet.field;
   let v = sheet[f];
+  if (sheet.fresh[f] && k !== 'back') v = '';          // prefilled amount (confirm): the first key replaces it, backspace edits it
+  sheet.fresh[f] = false;
   if (k === 'back') v = v.slice(0, -1);
   else if (k === ',') { if (!v.includes(',')) v = (v || '0') + ','; }
   else {
@@ -4151,7 +4211,7 @@ function keyIn(k) {
 function wireSheet(subs) {
   const el = document.getElementById('sheet');
   el.querySelector('#keypad').addEventListener('click', e => { const b = e.target.closest('.key'); if (b) keyIn(b.dataset.k); });
-  el.querySelector('#chipsFrom').addEventListener('click', e => {
+  el.querySelector('#chipsFrom')?.addEventListener('click', e => {
     const b = e.target.closest('[data-from]'); if (!b) return;
     sheet.acct = b.dataset.from;
     if (sheet.to === sheet.acct) sheet.to = null;
@@ -4184,7 +4244,7 @@ function wireSheet(subs) {
 
 function openEntrySheet(category, type) {
   Object.assign(sheet, { mode:'entry', type, category, sub:null, acct: defaultAccountId(), to:null,
-    amt:'', amt2:'', field:'amt', date: isoLocal(new Date()), note:'', saving:false });
+    amt:'', amt2:'', field:'amt', date: isoLocal(new Date()), note:'', saving:false, fresh:{} });
   renderSheet();
   presentSheet(category === 'Otros' ? 'sheetNote' : null);
 }
@@ -4194,7 +4254,7 @@ function openEntrySheet(category, type) {
 // converted. The trigger sets category = destination name.
 function openTransferSheet() {
   Object.assign(sheet, { mode:'transfer', type:'Transfer', category:null, sub:null, acct: defaultAccountId(), to:null,
-    amt:'', amt2:'', field:'amt', date: isoLocal(new Date()), note:'', saving:false });
+    amt:'', amt2:'', field:'amt', date: isoLocal(new Date()), note:'', saving:false, fresh:{} });
   renderSheet();
   presentSheet(null);
 }
@@ -4202,6 +4262,7 @@ function openTransferSheet() {
 async function saveSheet() {
   const s = sheet, why = sheetProblem();
   if (why || s.saving) { document.getElementById('sheetErr').textContent = why; return; }
+  if (s.mode === 'confirm') return confirmExpected();
   const body = { date: s.date, type: s.mode === 'transfer' ? 'Transfer' : s.type, account_id: s.acct,
                  amount: Math.round(parseAmt(s.amt) * 100) / 100, source: 'manual', status: 'confirmed' };
   if (s.mode === 'transfer') {
@@ -4240,23 +4301,27 @@ async function afterMoneyWrite() {
 }
 
 // ── Undo bar (~5 s) ─────────────────────────────────────────────────────────
-let _undoT = null, _undoId = null;
-function showUndo(text, id) {
+let _undoT = null, _undoId = null, _undoRevert = null;
+// id: the new row to delete on Undo; or revert: an async function that undoes the action (confirm / skip)
+function showUndo(text, id, revert) {
   const bar = document.getElementById('undoBar');
-  _undoId = id || null;
+  _undoId = id || null; _undoRevert = revert || null;
   bar.querySelector('span').textContent = text;
-  bar.querySelector('button').style.display = _undoId ? '' : 'none';
+  bar.querySelector('button').style.display = _undoId || _undoRevert ? '' : 'none';
   bar.classList.add('show');
   clearTimeout(_undoT);
   _undoT = setTimeout(hideUndo, 5000);
 }
-function hideUndo() { document.getElementById('undoBar').classList.remove('show'); _undoId = null; }
+function hideUndo() { document.getElementById('undoBar').classList.remove('show'); _undoId = null; _undoRevert = null; }
 async function undoLast() {
-  const id = _undoId;
-  if (!id) return;
+  const id = _undoId, revert = _undoRevert;
+  if (!id && !revert) return;
   hideUndo();
-  try { await dbDelete('transactions', `?id=eq.${encodeURIComponent(id)}`); toast('Entry removed'); afterMoneyWrite(); }
-  catch(e) { toast('Undo failed: ' + e.message); }
+  try {
+    if (revert) { await revert(); toast('Undone'); }
+    else { await dbDelete('transactions', `?id=eq.${encodeURIComponent(id)}`); toast('Entry removed'); }
+    afterMoneyWrite();
+  } catch(e) { toast('Undo failed: ' + e.message); }
 }
 
 // ── Sheet presentation: springs, drag-to-dismiss, reduced motion ───────────
@@ -4810,6 +4875,93 @@ async function runGeneration() {
 // Runs are queued so app start and a rule save never overlap.
 let _genChain = Promise.resolve();
 const generateExpected = () => (_genChain = _genChain.then(runGeneration, runGeneration));
+
+// ── Expected entries in Activity: Confirm / Skip ────────────────────────────
+// Expected rows (status 'expected') are shown muted in their own card and never enter a total.
+// Confirm opens the input sheet in 'confirm' mode (amount keypad, date, note) and PATCHes
+// status 'confirmed' (recurring_id / recurring_due stay, so P2 can still match the scheduled date).
+// Skip deletes the row; Undo puts it back. A skipped occurrence is not regenerated because
+// generated_until already covers it.
+let EXPECTED = [];       // expected rows of the month(s) Activity is showing
+const round2  = n => Math.round(+n * 100) / 100;
+const numToAmt = n => String(round2(n)).replace('.', ',');
+const xferLabel = r => `${acctLabel(ACCT_BY_ID[r.account_id])} → ${acctLabel(ACCT_BY_ID[r.to_account_id])}`;
+const expLabel  = r => r.type === 'Transfer' ? xferLabel(r) : [r.category, r.sub_category].filter(Boolean).join(' · ') || '—';
+
+function expectedRowHtml(r, today) {
+  const { m, d } = isoParts(r.date), overdue = r.date < today;
+  const sign = r.type === 'Income' ? '+' : r.type === 'Expense' ? '-' : '';
+  const sub = r.type === 'Transfer' ? (r.notes || '') : [acctLabel(ACCT_BY_ID[r.account_id]), r.notes].filter(Boolean).join(' · ');
+  const id = escHtml(r.id);
+  return `<div class="ex-row${overdue ? ' overdue' : ''}" data-ex="${id}">
+    <div class="ex-date"><b>${d}</b><span>${MONTHS_ES[m - 1]}</span></div>
+    <div class="ex-text"><div class="ex-title">${escHtml(expLabel(r))}${overdue ? '<span class="rec-tag">Overdue</span>' : ''}</div><div class="ex-sub">${escHtml(sub)}</div></div>
+    <div class="ex-amt">${sign}${fmt(+r.amount, 2, r.currency)}</div>
+    <div class="ex-actions">
+      <button class="ex-btn" data-skip="${id}" onclick="skipExpected('${id}')" aria-label="Skip ${escHtml(expLabel(r))}">Skip</button>
+      <button class="ex-btn primary" data-confirm="${id}" onclick="openConfirmSheet('${id}')" aria-label="Confirm ${escHtml(expLabel(r))}">Confirm</button>
+    </div>
+  </div>`;
+}
+function jumpTxMonth(mk) {
+  const [mo, yr] = mk.split('-');
+  txMultiMonths.clear(); txStripeCount = 4;
+  txMonth = MONTHS_ES.indexOf(mo); txYear = 2000 + +yr;
+  loadTransactions();
+}
+
+function openConfirmSheet(id) {
+  const r = EXPECTED.find(x => x.id === id);
+  if (!r) return;
+  Object.assign(sheet, { mode: 'confirm', id, due: r.date, type: r.type, category: r.type === 'Transfer' ? null : r.category, sub: null,
+    label: expLabel(r), acct: r.account_id, to: r.to_account_id || null,
+    amt: numToAmt(r.amount), amt2: r.amount2 != null ? numToAmt(r.amount2) : '', field: 'amt', date: r.date, note: r.notes || '',
+    saving: false, fresh: { amt: true, amt2: r.amount2 != null } });
+  renderSheet();
+  presentSheet(null);
+}
+async function confirmExpected() {
+  const s = sheet, row = EXPECTED.find(x => x.id === s.id);
+  if (!row) { closeSheet(); return; }
+  // date, amount, note and status only: account / category stay as scheduled (the trigger fills names, currency, month)
+  const body = { date: s.date, amount: round2(parseAmt(s.amt)), notes: s.note.trim() || null, status: 'confirmed' };
+  if (crossCcy() && parseAmt(s.amt2) > 0) body.amount2 = round2(parseAmt(s.amt2));
+  s.saving = true; updSheet();
+  try {
+    const done = await dbPatch('transactions', `?id=eq.${encodeURIComponent(s.id)}&status=eq.expected`, body);
+    closeSheet();
+    if (!done.length) { toast('That entry was already handled'); }
+    else {
+      const back = { date: row.date, amount: row.amount, notes: row.notes ?? null, status: 'expected' };
+      if (row.type === 'Transfer') back.amount2 = row.amount2 ?? null;
+      showUndo(`Confirmed ${fmt(body.amount, 2, sheetCcy())} · ${s.label}`, null,
+        () => dbPatch('transactions', `?id=eq.${encodeURIComponent(row.id)}&status=eq.confirmed`, back));
+    }
+    afterMoneyWrite();
+  } catch(e) {
+    s.saving = false; updSheet();
+    document.getElementById('sheetErr').textContent = 'Not confirmed: ' + (e.message || 'network error') + '. Try again.';
+  }
+}
+function expectedToBody(r) {                  // re-creates a skipped entry for Undo (same write contract as generation)
+  const b = { date: r.date, type: r.type, account_id: r.account_id, amount: +r.amount, source: 'recurring', status: 'expected',
+              recurring_id: r.recurring_id, recurring_due: r.recurring_due };
+  if (r.type === 'Transfer') b.to_account_id = r.to_account_id;
+  else { b.category = r.category; if (r.sub_category) b.sub_category = r.sub_category; }
+  if (r.notes) b.notes = r.notes;
+  return b;
+}
+async function skipExpected(id) {
+  const row = EXPECTED.find(x => x.id === id);
+  if (!row) return;
+  document.querySelectorAll('.ex-btn').forEach(b => { b.disabled = true; });
+  try {
+    await dbDelete('transactions', `?id=eq.${encodeURIComponent(id)}&status=eq.expected`);
+    showUndo(`Skipped · ${expLabel(row)}`, null, () => dbPost('transactions', expectedToBody(row)));
+  } catch(e) { toast('Could not skip: ' + e.message); }
+  txAvailableMonths = null;
+  loadTransactions();
+}
 
 // ── App start ───────────────────────────────────────────────────────────────
 let appStarted = false;

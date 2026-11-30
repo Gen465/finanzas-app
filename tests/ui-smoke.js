@@ -353,6 +353,18 @@ function seedGen(db) {
   R('r-xccy',   { type: 'Transfer', to_account_id: 'a-mxn', category: null, amount: 100, day_of_month: 12, start_date: '2027-02-01', notes: 'to pesos' });
   R('r-gone',   { account_id: 'a-old', amount: 5, start_date: '2027-01-01' });                          // archived account
 }
+// seedGen plus rules that touch what the Mortgage tab and the Dashboard wealth view read (Mortgage% expenses, Valuacion income, transfers into the investment account)
+function seedAudit(db) {
+  seedGen(db);
+  const R = (id, o) => db.recurring_rules.push({ id, type: 'Expense', account_id: 'a-deb1', to_account_id: null, category: 'Mortgage Principal', sub_category: null,
+    amount: 600, notes: null, freq: 'monthly', interval_n: 1, day_of_month: 2, start_date: '2027-02-02', end_date: null, active: true,
+    generated_until: null, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', ...o });
+  R('r-mp', {});
+  R('r-mi', { category: 'Mortgage Interest', amount: 400 });
+  R('r-val', { type: 'Income', account_id: 'a-brk', category: 'Valuacion', amount: 50, day_of_month: 5, start_date: '2027-02-05' });
+  R('r-inv', { type: 'Transfer', to_account_id: 'a-brk', category: null, amount: 300, day_of_month: 6, start_date: '2027-02-06' });
+  R('r-zz', { category: 'Zz Only Expected', amount: 3 });     // a category that exists only on expected entries must not appear in the Add grid
+}
 const until = async (fn, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await new Promise(r => setTimeout(r, 50)); } return false; };
 
 async function generation(browser) {
@@ -443,6 +455,179 @@ async function generation(browser) {
   await ctx.close();
 }
 
+// ── Expected entries in Activity: Confirm / Skip ────────────────────────────
+async function expectedUI(browser) {
+  console.log('\n— Expected entries: Activity, Confirm, Skip (today = 10 Feb 2027)');
+  const { page, ctx, rest, errors } = await newPage(browser, { now: NOW_GEN, seed: seedGen });
+  await page.waitForSelector('#addContent .cat-grid');
+  const rec = () => rest.db.transactions.filter(t => t.source === 'recurring');
+  const row = (id, due) => rec().find(t => t.recurring_id === id && t.recurring_due === due);
+  const kpi = label => page.$eval(`.kpi:has(.kpi-label:text-is("${label}")) .kpi-value`, e => e.textContent.trim());
+  const exRows = () => page.$$eval('#exCard .ex-row', e => e.map(r => ({ id: r.dataset.ex, d: r.querySelector('.ex-date').textContent.trim(), t: r.querySelector('.ex-title').textContent.trim() })));
+  const patches = from => rest.log.slice(from).filter(l => l.method === 'PATCH' && l.table === 'transactions');
+  ok(await until(() => rec().length === 11), 'generation ran (11 expected entries)');
+  await page.click('.nav-btn[data-tab="transactions"]');
+  await page.waitForSelector('#exCard');
+
+  let rows = await exRows();
+  ok(rows.length === 6 && rows.map(r => r.d).join() === '8Feb,12Feb,15Feb,20Feb,22Feb,28Feb', `Expected card lists February's 6 entries by date (${rows.map(r => r.d).join(' ')})`);
+  ok(/Overdue/.test(await page.textContent('#exCard .ex-row >> nth=0')) && (await page.$$('#exCard .rec-tag')).length === 1, 'only the entry dated before today is tagged Overdue');
+  ok((await page.$$('#exCard .ex-row')).length === (await page.$$('#exCard [data-confirm]')).length && (await page.$$('#exCard [data-skip]')).length === 6, 'every expected row has Confirm and Skip');
+  ok(await page.$eval('#exCard .ex-row', e => getComputedStyle(e).borderLeftStyle === 'dashed'), 'expected rows are visually muted (dashed)');
+  ok(/not counted until confirmed/.test(await page.textContent('#exCard .ex-head')), 'the card says they are not counted');
+  ok(/1\.088/.test(await kpi('Expenses')) && /9 transactions/.test(await page.textContent('#txContent')), 'KPIs and the transaction count ignore expected entries (1.088 € spent, 9 transactions)');
+  const banner = await page.textContent('.ex-else');
+  ok(/Ene-27 · 1/.test(banner) && /Mar-27 · 4/.test(banner) && !/Feb-27/.test(banner), `other months with expected entries are linked (${banner.replace(/\s+/g, ' ').trim()})`);
+  ok((await page.$$eval('button[title$="expected"]', e => e.map(b => b.textContent.trim()))).some(t => t.startsWith('Ene-27')), 'the month stripe marks earlier months that have expected entries');
+  await shot(page, '12-activity-expected');
+  await page.click('.ex-else button:has-text("Mar-27")');
+  await page.waitForFunction(() => /March 2027/.test(document.querySelector('#txContent').textContent));
+  ok((await exRows()).length === 4, 'tapping a month jumps there (March: 3 weekly + 1 transfer)');
+  await page.click('button:text-is("←")'); await page.waitForFunction(() => /February 2027/.test(document.querySelector('#txContent').textContent));
+
+  // Skip + Undo
+  const xcId = row('r-xccy', '2027-02-12').id;
+  let mark = rest.log.length;
+  await page.click(`[data-skip="${xcId}"]`);
+  await page.waitForSelector('#undoBar.show');
+  ok(await until(async () => (await exRows()).length === 5), 'Skip removes the entry from the card');
+  const del = rest.log.slice(mark).find(l => l.method === 'DELETE' && l.table === 'transactions');
+  ok(del && del.query.includes('id=eq.' + xcId) && del.query.includes('status=eq.expected'), 'Skip = DELETE of that one expected row (status guard in the query)');
+  ok(/Skipped/.test(await page.textContent('#undoBar span')), 'undo bar says Skipped');
+  await page.click('#undoBar button');
+  ok(await until(async () => (await exRows()).length === 6), 'Undo puts the skipped entry back');
+  const back = row('r-xccy', '2027-02-12');
+  ok(back && back.status === 'expected' && back.source === 'recurring' && back.date === '2027-02-12' && back.amount === 100 && back.to_account_id === 'a-mxn' && back.notes === 'to pesos',
+     'the restored entry has the same pair, amount, accounts and note');
+  ok(rest.violations.length === 0, 'no from_account / month_year / currency sent');
+
+  // cancelling the Confirm sheet changes nothing
+  const wkId = row('r-week', '2027-02-15').id;
+  mark = rest.log.length;
+  await page.click(`[data-confirm="${wkId}"]`); await settle(page);
+  ok(await sheetOpen(page) && /Confirm · Transporte · Bus/.test(await page.textContent('#sheetTitle')), 'Confirm opens the sheet in confirm mode');
+  ok(!(await page.$('#chipsFrom')) && (await page.textContent('.ro-line')).trim() === 'Debit', 'account is shown, not editable');
+  ok((await page.textContent('#amtRow .num')).trim() === '12,5 €' && await page.$eval('#amtRow .num', e => e.classList.contains('sel')), 'amount is prefilled (12,5 €) and marked as replaceable');
+  ok((await page.textContent('#sheetSave')).replace(/\u00a0/g, ' ').trim() === 'Confirm 12,50 €', 'primary button reads Confirm 12,50 €');
+  ok(/Due 15 Feb/.test(await page.textContent('#chipsDate')) && await page.$eval('#chipsDate .chip.on', e => /Due/.test(e.textContent)), 'the scheduled date is preselected as a "Due" chip');
+  await shot(page, '13-confirm-sheet');
+  await page.keyboard.press('Escape'); await settle(page);
+  ok(!(await sheetOpen(page)) && patches(mark).length === 0 && row('r-week', '2027-02-15').status === 'expected', 'closing the sheet leaves the entry expected');
+
+  // Confirm with an edited amount and date
+  await page.click(`[data-confirm="${wkId}"]`); await settle(page);
+  for (const k of ['1', '5', ',', '7', '5']) await page.click(`.key[data-k="${k}"]`);
+  ok((await page.textContent('#amtRow .num')).trim() === '15,75 €', 'the first key replaces the prefilled amount');
+  await page.click('#chipsDate .chip:text-is("Yesterday")');
+  mark = rest.log.length;
+  await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
+  const pc = patches(mark).pop();
+  ok(pc && pc.query.includes('id=eq.' + wkId) && pc.query.includes('status=eq.expected')
+     && JSON.stringify(pc.body) === JSON.stringify({ date: '2027-02-09', amount: 15.75, notes: null, status: 'confirmed' }), `PATCH sends date, amount, notes, status only (${JSON.stringify(pc && pc.body)})`);
+  const c1 = rest.db.transactions.find(t => t.id === wkId);
+  ok(c1.status === 'confirmed' && c1.recurring_id === 'r-week' && c1.recurring_due === '2027-02-15' && c1.date === '2027-02-09' && c1.month_year === 'Feb-27' && c1.source === 'recurring',
+     'confirmed: date moved, scheduled date (recurring_due) and source kept');
+  ok(await until(async () => (await exRows()).length === 5), 'the entry leaves the Expected card');
+  await page.waitForFunction(() => /1\.103/.test(document.querySelector('.kpi-row').textContent));
+  ok(/10 transactions/.test(await page.textContent('#txContent')), 'now it counts: Expenses 1.103 €, 10 transactions');
+  ok(/Confirmed 15,75/.test(await page.textContent('#undoBar span')), 'undo bar says Confirmed 15,75 €');
+
+  // Undo the confirm → back to expected, original values
+  await page.click('#undoBar button');
+  ok(await until(async () => (await exRows()).length === 6), 'Undo returns it to the Expected card');
+  const u = rest.db.transactions.find(t => t.id === wkId);
+  ok(u.status === 'expected' && u.date === '2027-02-15' && u.amount === 12.5, 'original date and amount restored');
+  ok(/1\.088/.test(await kpi('Expenses')), 'and the totals drop back (1.088 €)');
+
+  // Confirm again for good, then check the Add tab counts it
+  await page.click(`[data-confirm="${wkId}"]`); await settle(page);
+  for (const k of ['1', '5', ',', '7', '5']) await page.click(`.key[data-k="${k}"]`);
+  await page.click('#chipsDate .chip:text-is("Yesterday")'); await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
+  await page.click('.nav-btn[data-tab="add"]');
+  await page.waitForFunction(() => /1\.103,45/.test(document.querySelector('.add-total .val').textContent));
+  ok(true, 'Add tab: month total 1.103,45 € = confirmed only, plus the one just confirmed');
+  await page.click('.nav-btn[data-tab="transactions"]'); await page.waitForSelector('#exCard');
+
+  // cross-currency transfer: optional received amount
+  await page.click(`[data-confirm="${xcId.length ? row('r-xccy', '2027-02-12').id : ''}"]`); await settle(page);
+  ok(!!(await page.$('.amt[data-f="amt2"]')) && /Debit → Pesos/.test(await page.textContent('.ro-line')), 'cross-currency transfer: Sent / Received fields appear');
+  await page.click('.amt[data-f="amt2"]');
+  for (const k of ['2', '0', '0', '0']) await page.click(`.key[data-k="${k}"]`);
+  mark = rest.log.length;
+  await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
+  const px = patches(mark).pop().body;
+  ok(px.amount === 100 && px.amount2 === 2000 && px.status === 'confirmed' && px.notes === 'to pesos' && !('currency' in px), 'confirm sends amount2 = 2000; each amount stays in its own currency');
+
+  // confirm unchanged
+  await page.waitForSelector('#exCard');
+  mark = rest.log.length;
+  await page.click(`[data-confirm="${row('r-xfer', '2027-02-20').id}"]`); await settle(page);
+  await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
+  ok(JSON.stringify(patches(mark).pop().body) === JSON.stringify({ date: '2027-02-20', amount: 200, notes: null, status: 'confirmed' }), 'confirming without edits keeps the scheduled date and amount');
+
+  // re-running generation never resurrects confirmed or skipped entries
+  await page.click('button:text-is("→")').catch(() => {});
+  const before = rec().length;
+  await page.evaluate(() => generateExpected());
+  ok(rec().length === before, 'generation does not duplicate confirmed entries');
+  ok(rest.violations.length === 0, 'no from_account / month_year / currency sent (whole suite)');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+// Every other tab must be unaffected by expected entries: same data with and without them → identical screens.
+async function neverCounted(browser) {
+  console.log('\n— Expected entries never count on any tab (with vs without them)');
+  const A = await newPage(browser, { now: NOW_GEN, seed: seedAudit });     // 21 expected entries get generated
+  const B = await newPage(browser, { now: NOW_GEN });                      // identical confirmed data, no rules
+  for (const x of [A, B]) { await x.page.waitForSelector('#addContent .cat-grid'); await x.page.evaluate(() => selectYear(2027)); }
+  ok(await until(() => A.rest.db.transactions.filter(t => t.status === 'expected').length === 21), 'screen A has 21 expected entries (EUR and MXN, income, transfers, mortgage; past and future)');
+  ok(B.rest.db.transactions.every(t => t.status === 'confirmed'), 'screen B has none');
+  const snap = async x => {
+    const out = {};
+    for (const t of ['add', 'dashboard', 'budget', 'balances', 'runway', 'mortgage']) {
+      await x.page.click(`.nav-btn[data-tab="${t}"]`);
+      await x.page.waitForTimeout(1100);
+      out[t] = (await x.page.evaluate(t => document.getElementById('tab-' + t).innerText, t)).replace(/\s+/g, ' ');
+      out[t + ':charts'] = await x.page.evaluate(() => JSON.stringify([monthChart, nwChart, cumChart, dailyChart, runwayChart, rwActualChart, wealthChart1, wealthChart2]
+        .map(c => c ? c.config.data : null)));
+    }
+    return out;
+  };
+  const a = await snap(A), b = await snap(B);
+  for (const t of ['add', 'dashboard', 'budget', 'balances', 'runway', 'mortgage'])      // budget reads budget_targets only
+    ok(a[t] === b[t] && a[t].length > 40, `${t}: identical text with and without expected entries (${a[t].length} chars)` + (a[t] === b[t] ? '' : `\n   A: ${a[t].slice(0, 300)}\n   B: ${b[t].slice(0, 300)}`));
+  for (const t of ['dashboard', 'runway', 'balances']) ok(a[t + ':charts'] === b[t + ':charts'], `${t}: identical chart data`);
+  // Activity: totals identical, only the Expected card differs
+  const act = async x => { await x.page.click('.nav-btn[data-tab="transactions"]'); await x.page.waitForTimeout(900);
+    return x.page.evaluate(() => ({ kpi: document.querySelector('.kpi-row').innerText.replace(/\s+/g, ' '), n: (document.querySelector('#txContent').innerText.match(/(\d+) transactions/i) || [])[1] })); };
+  const ta = await act(A), tb = await act(B);
+  ok(ta.kpi === tb.kpi && ta.n === tb.n && ta.n === '9', `Activity totals identical (${ta.kpi}; ${ta.n} transactions)`);
+  ok(A.errors.length === 0 && B.errors.length === 0, 'no JS errors');
+  await A.ctx.close(); await B.ctx.close();
+}
+
+// The 1Money import must not mistake an expected entry for an already-imported one.
+async function importDedup(browser) {
+  console.log('\n— Import dedup only looks at confirmed entries');
+  const { page, ctx, rest, errors } = await newPage(browser, { now: NOW_GEN, seed: seedGen });
+  await page.waitForSelector('#addContent .cat-grid');
+  ok(await until(() => rest.db.transactions.some(t => t.recurring_id === 'r-d31' && t.recurring_due === '2027-02-28')), 'an expected Super 31 € entry exists for 28 Feb');
+  await page.click('.nav-btn[data-tab="settings"]');
+  const csv = ['DATE,TYPE,FROM,TO,AMOUNT,CURRENCY,X,Y,TAGS,NOTES',
+    '28/02/2027,Expense,Everyday Debit,Super,31,EUR,,,,',                 // same key as the EXPECTED entry → still new
+    '03/02/2027,Expense,Everyday Debit,Super (Mercado),45.2,EUR,,,,'].join('\n');   // same key as a CONFIRMED row → skipped
+  await page.setInputFiles('#csvInput', { name: 'synthetic.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await page.waitForSelector('#importPreview .card-title:text-is("Ready to import")');
+  const txt = await page.textContent('#importPreview');
+  ok(/1\s*new transactions/.test(txt) && /1\s*already imported/.test(txt), `the row matching an expected entry is new; the one matching a confirmed row is skipped (${txt.replace(/\s+/g, ' ').trim().slice(0, 90)})`);
+  const q = rest.log.filter(l => l.method === 'GET' && l.table === 'transactions' && /date=gte\.2027-02-03/.test(l.query)).pop();
+  ok(q && q.query.includes('status=eq.confirmed'), 'the dedup read asks for confirmed entries only');
+  const other = errors.filter(e => !/status of 409/.test(e));
+  ok(other.length === 0, 'no JS errors');
+  await ctx.close();
+}
+
 async function tabs(browser) {
   console.log('\n— Every tab still renders');
   const { page, ctx, errors } = await newPage(browser);
@@ -473,7 +658,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
