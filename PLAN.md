@@ -155,6 +155,11 @@ Migration `supabase/migrations/20261130130000_p1_accounts_transactions.sql`.
   the pre-P1 version is kept in `app_settings.account_config_pre_p1`.
 
 #### P1 UI spec (for the Sonnet UI session)
+> **Model switch:** build steps 1–5 below with **Sonnet, medium**. Before step 6
+> (recurring rules + expected entries), **stop and tell the owner to switch to
+> Sonnet high in a fresh session**: idempotent generation and month-end
+> clamping are easy to get subtly wrong.
+
 Data contract for writes: POST `transactions` with `{date, type, account_id,
 to_account_id?, category, sub_category?, amount, amount2?, notes?, source:'manual',
 status:'confirmed'}`. Do **not** send `from_account`, `month_year` or `currency`
@@ -184,7 +189,7 @@ status:'confirmed'}`. Do **not** send `from_account`, `month_year` or `currency`
    - Each row shows `short_name || name`, institution, balance and `last_updated`. Archived accounts are hidden.
    - Net worth = EUR accounts only.
    - Add a simple account editor in Settings: name, type, institution, short name, sort, archived. Currency is not editable in the UI (changing it needs a reviewed data change).
-6. **Recurring rules screen** (Settings → Recurring):
+6. **Recurring rules screen** (Settings → Recurring). ⚠️ **Sonnet high, fresh session** (see the note above):
    - List of rules, active first, each with a pause toggle.
    - Create/edit form: type, account(s), category/sub-category, amount, note, frequency (weekly/monthly/yearly) + every N, day of month, start/end date.
    - Expected entries:
