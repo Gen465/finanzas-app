@@ -541,6 +541,40 @@
     .ae-check input { width:20px; height:20px; accent-color:var(--accent); }
     .ae-actions { display:flex; gap:8px; justify-content:flex-end; }
 
+    /* ── Recurring rules (Settings) ──────────────────────── */
+    .rec-row { display:flex; align-items:center; border-top:1px solid var(--border); }
+    .rec-row:first-child { border-top:none; }
+    .rec-main { flex:1; min-width:0; display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left;
+      padding:11px 0 11px 16px; border:none; background:none; font:inherit; color:var(--text); cursor:pointer; min-height:56px; }
+    .rec-main:active { background:var(--bg); }
+    .rec-main:focus-visible, .rec-sw:focus-visible, .rec-new:focus-visible { outline:3px solid var(--accent-2); outline-offset:-3px; }
+    .rec-main > span:first-child { min-width:0; }
+    .rec-main .ae-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .rec-amt { font-size:0.88rem; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .rec-amt.inc { color:var(--green); } .rec-amt.trf { color:#7c3aed; }
+    .rec-row.paused .ae-name, .rec-row.paused .rec-amt { color:var(--muted); }
+    .rec-tag { display:inline-block; font-size:0.62rem; font-weight:700; letter-spacing:0.05em; text-transform:uppercase;
+      padding:1px 6px; border-radius:4px; background:var(--yellow-light); color:var(--yellow); margin-left:6px; vertical-align:1px; }
+    .rec-sw { flex:none; width:64px; height:56px; border:none; background:none; cursor:pointer; display:grid; place-items:center;
+      -webkit-tap-highlight-color:transparent; }
+    .rec-sw i { display:block; width:42px; height:26px; border-radius:13px; background:var(--border); position:relative; transition:background .18s; }
+    .rec-sw i::after { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#fff;
+      box-shadow:0 1px 3px rgba(15,23,42,.25); transition:transform .18s; }
+    .rec-sw[aria-checked="true"] i { background:var(--green); }
+    .rec-sw[aria-checked="true"] i::after { transform:translateX(16px); }
+    .rec-sw:disabled { opacity:.5; cursor:default; }
+    .rec-new { display:block; width:100%; text-align:left; padding:14px 16px; border:none; border-top:1px solid var(--border); background:none;
+      font:inherit; font-size:0.88rem; font-weight:700; color:var(--accent); cursor:pointer; min-height:48px; }
+    .rec-new:first-child { border-top:none; }
+    .rec-new:active { background:var(--bg); }
+    .rec-form .seg { margin-bottom:12px; }
+    .rec-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .rec-2 > label, .rec-form input[type=date] { min-width:0; }
+    .rec-form [hidden] { display:none !important; }
+    .rec-hint { font-size:0.75rem; color:var(--muted); line-height:1.45; margin:-4px 0 10px; }
+    .rec-hint.warn { color:var(--yellow); font-weight:600; }
+    @media (prefers-reduced-motion: reduce) { .rec-sw i, .rec-sw i::after { transition:none; } }
+
     /* ── Auth gate ───────────────────────────────────────── */
     .auth-gate { position:fixed; inset:0; z-index:1000; background:var(--bg);
       display:none; align-items:center; justify-content:center;
@@ -651,6 +685,9 @@
 
       <div class="section-label">Accounts</div>
       <div class="card ae-card" id="acctEditor"><div class="spinner"></div></div>
+
+      <div class="section-label">Recurring</div>
+      <div class="card ae-card" id="recEditor"><div class="spinner"></div></div>
 
       <div class="section-label">OneDrive Import</div>
       <div class="card" id="odCard">
@@ -912,7 +949,7 @@ function switchTab(tab) {
   if (tab === 'balances')     loadBalances();
   if (tab === 'runway')       loadRunway();
   if (tab === 'mortgage')     loadMortgage();
-  if (tab === 'settings')     { loadImportLog(); initOneDrive(); renderAccountEditor(); }
+  if (tab === 'settings')     { loadImportLog(); initOneDrive(); renderAccountEditor(); renderRecurring(); }
 }
 
 document.querySelectorAll('.nav-btn').forEach(b =>
@@ -4394,6 +4431,221 @@ async function renameInAccountConfig(oldName, newName) {
   ['investment', 'savings'].forEach(r => { if (c[r]) { c[r].account = fix(c[r].account); c[r].label = fix(c[r].label); } });
   if (Array.isArray(c.liquid_pool)) c.liquid_pool = c.liquid_pool.map(fix);
   if (changed) await dbPatch('app_settings', '?key=eq.account_config', { value: JSON.stringify(c) });
+}
+
+// ── Recurring rules (Settings) ──────────────────────────────────────────────
+// public.recurring_rules is used as it is. A rule describes the schedule; the
+// expected entries it produces are generated on app start (see below).
+const REC_SELECT = 'id,type,account_id,to_account_id,category,sub_category,amount,notes,freq,interval_n,day_of_month,start_date,end_date,active,generated_until';
+const WEEKDAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+let RULES = [];
+let recEditId = null;    // rule id being edited, 'new', or null
+
+const isoParts   = s => { const [y, m, d] = s.split('-').map(Number); return { y, m, d }; };
+const isoLabel   = s => { const { y, m, d } = isoParts(s); return `${d} ${MONTHS_ES[m - 1]} ${y}`; };
+const weekdayOf  = s => { const { y, m, d } = isoParts(s); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+const ruleEnded  = (r, today = isoLocal(new Date())) => !!r.end_date && r.end_date < today;
+const ruleAcctGone = r => [r.account_id, r.to_account_id].some(id => id && ACCT_BY_ID[id]?.archived);
+const ruleRunning  = r => r.active && !ruleEnded(r) && !ruleAcctGone(r);
+
+async function loadRules() {
+  RULES = await dbGet('recurring_rules', `?select=${REC_SELECT}&order=created_at.asc`);
+  return RULES;
+}
+function ruleTitle(r) {
+  if (r.type === 'Transfer') return `${acctLabel(ACCT_BY_ID[r.account_id])} → ${acctLabel(ACCT_BY_ID[r.to_account_id])}`;
+  return [r.category, r.sub_category].filter(Boolean).join(' · ') || '—';
+}
+function ruleWhen(r) {
+  const n = r.interval_n || 1, st = isoParts(r.start_date), day = r.day_of_month || st.d;
+  if (r.freq === 'weekly')  return `${n === 1 ? 'Weekly' : `Every ${n} weeks`} · ${WEEKDAYS[weekdayOf(r.start_date)].slice(0, 3)}`;
+  if (r.freq === 'monthly') return `${n === 1 ? 'Monthly' : `Every ${n} months`} · day ${day}`;
+  return `${n === 1 ? 'Yearly' : `Every ${n} years`} · ${day} ${MONTHS_ES[st.m - 1]}`;
+}
+function ruleRow(r) {
+  const today = isoLocal(new Date()), acct = ACCT_BY_ID[r.account_id], ccy = acct ? acct.currency : BASE_CCY;
+  const tags = [!r.active && 'Paused', r.active && ruleEnded(r, today) && 'Ended', r.active && ruleAcctGone(r) && 'Account archived']
+    .filter(Boolean).map(t => `<span class="rec-tag">${t}</span>`).join('');
+  const span = r.start_date > today ? `Starts ${isoLabel(r.start_date)}` : r.end_date ? `${ruleEnded(r, today) ? 'Ended' : 'Until'} ${isoLabel(r.end_date)}` : '';
+  const sign = r.type === 'Income' ? '+' : '';
+  const cls = r.type === 'Income' ? 'inc' : r.type === 'Transfer' ? 'trf' : '';
+  const title = ruleTitle(r);
+  return `<div class="rec-row${ruleRunning(r) ? '' : ' paused'}">
+    <button class="rec-main" data-rec-edit="${r.id}">
+      <span><span class="ae-name">${escHtml(title)}${tags}</span>
+        <span class="ae-meta">${escHtml([ruleWhen(r), acctLabel(acct), span, r.notes].filter(Boolean).join(' · '))}</span></span>
+      <span class="rec-amt ${cls}">${sign}${fmt(+r.amount, 2, ccy)}</span>
+    </button>
+    <button class="rec-sw" role="switch" aria-checked="${r.active}" aria-label="${escHtml(title)}: ${r.active ? 'active, tap to pause' : 'paused, tap to resume'}" data-rec-toggle="${r.id}"><i></i></button>
+  </div>`;
+}
+
+async function renderRecurring() {
+  const box = document.getElementById('recEditor');
+  if (!box) return;
+  try {
+    if (!ACCOUNTS.length) await loadAccounts();
+    await loadRules();
+    if (recEditId) await loadCategoryMeta();
+  } catch(e) { box.innerHTML = `<div class="ae-msg">Could not load recurring rules: ${escHtml(e.message)}</div>`; return; }
+  const sorted = [...RULES].sort((a, b) => (ruleRunning(b) - ruleRunning(a)) || ruleTitle(a).localeCompare(ruleTitle(b), 'es'));
+  box.innerHTML =
+    (recEditId === 'new' ? recForm(null) : `<button class="rec-new" id="recNew">＋ New recurring rule</button>`) +
+    (sorted.length || recEditId === 'new' ? sorted.map(r => r.id === recEditId ? recForm(r) : ruleRow(r)).join('')
+      : `<div class="ae-msg">No recurring rules yet. Add rent, subscriptions, a salary… each one creates <em>expected</em> entries in Activity for you to confirm or skip.</div>`);
+  box.querySelector('#recNew')?.addEventListener('click', () => { recEditId = 'new'; renderRecurring(); });
+  box.querySelectorAll('[data-rec-edit]').forEach(b => b.addEventListener('click', () => { recEditId = b.dataset.recEdit; renderRecurring(); }));
+  box.querySelectorAll('[data-rec-toggle]').forEach(b => b.addEventListener('click', () => toggleRule(b.dataset.recToggle)));
+  const form = box.querySelector('.rec-form');
+  if (form) wireRecForm(form);
+}
+
+async function toggleRule(id) {
+  const r = RULES.find(x => x.id === id);
+  if (!r) return;
+  document.querySelectorAll('.rec-sw').forEach(b => { b.disabled = true; });
+  try {
+    await dbPatch('recurring_rules', `?id=eq.${encodeURIComponent(id)}`, { active: !r.active, updated_at: new Date().toISOString() });
+    toast(r.active ? 'Rule paused' : 'Rule resumed');
+  } catch(e) { toast('Could not update the rule: ' + e.message); }
+  renderRecurring();
+}
+
+function recAcctOptions(selId, exceptId) {
+  const opts = liveAccounts();
+  const cur = selId && ACCT_BY_ID[selId];
+  if (cur && cur.archived) opts.push(cur);      // keep a rule's current (since archived) account selectable
+  return `<option value="">Choose…</option>` + opts.filter(a => a.id !== exceptId).map(a =>
+    `<option value="${a.id}"${a.id === selId ? ' selected' : ''}>${escHtml(acctLabel(a))}${a.currency !== BASE_CCY ? ' · ' + a.currency : ''}${a.archived ? ' (archived)' : ''}</option>`).join('');
+}
+function recForm(r) {
+  const v = r || { type: 'Expense', account_id: defaultAccountId(), to_account_id: null, category: '', sub_category: null, amount: '', notes: '',
+                   freq: 'monthly', interval_n: 1, day_of_month: null, start_date: isoLocal(new Date()), end_date: null };
+  const seg = [['Expense', 'Expense'], ['Income', 'Income'], ['Transfer', 'Transfer']];
+  return `<form class="ae-form rec-form" novalidate data-type="${v.type}" data-cat="${escHtml(v.category || '')}" data-sub="${escHtml(v.sub_category || '')}">
+    <div class="seg" role="tablist" aria-label="Rule type">${seg.map(([t, l]) =>
+      `<button type="button" role="tab" data-type="${t}" aria-selected="${t === v.type}" class="${t === v.type ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <label><span id="rcAcctLbl">Account</span><select class="note-in" id="rcAcct">${recAcctOptions(v.account_id)}</select></label>
+    <label id="rcToWrap" hidden>To<select class="note-in" id="rcTo">${recAcctOptions(v.to_account_id, v.account_id)}</select></label>
+    <div id="rcCatWrap">
+      <label>Category<select class="note-in" id="rcCat"></select></label>
+      <label id="rcSubWrap" hidden>Sub-category <span class="ae-hint">optional</span><select class="note-in" id="rcSub"></select></label>
+    </div>
+    <label>Amount <span class="ae-hint" id="rcCcy"></span><input class="note-in" id="rcAmt" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${v.amount === '' ? '' : String(v.amount).replace('.', ',')}"></label>
+    <label>Note <span class="ae-hint">optional</span><input class="note-in" id="rcNote" maxlength="200" autocomplete="off" value="${escHtml(v.notes || '')}"></label>
+    <div class="rec-2">
+      <label>Every<input class="note-in" id="rcEvery" type="number" inputmode="numeric" min="1" max="24" step="1" value="${v.interval_n}"></label>
+      <label>Frequency<select class="note-in" id="rcFreq">${[['weekly', 'week(s)'], ['monthly', 'month(s)'], ['yearly', 'year(s)']].map(([k, l]) =>
+        `<option value="${k}"${k === v.freq ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    </div>
+    <label id="rcDayWrap">Day of month <span class="ae-hint">empty = the start date's day</span><input class="note-in" id="rcDay" type="number" inputmode="numeric" min="1" max="31" step="1" value="${v.day_of_month ?? ''}"></label>
+    <div class="rec-2">
+      <label>Start date<input class="note-in" id="rcStart" type="date" value="${v.start_date}"></label>
+      <label>End date <span class="ae-hint">optional</span><input class="note-in" id="rcEnd" type="date" value="${v.end_date || ''}"></label>
+    </div>
+    <div class="rec-hint" id="rcHint" aria-live="polite"></div>
+    <div class="sheet-err" id="rcErr" role="alert"></div>
+    <div class="ae-actions"><button type="button" class="btn btn-secondary" data-cancel>Cancel</button><button type="submit" class="btn btn-primary" id="rcSave">Save</button></div>
+  </form>`;
+}
+
+function recFillCats(form) {
+  const type = form.dataset.type, sel = form.querySelector('#rcCat');
+  const want = form.dataset.cat;
+  const list = type === 'Transfer' ? [] : gridCategories(type);
+  if (want && !list.includes(want)) list.push(want);          // a rule's category that is no longer in use stays selectable
+  sel.innerHTML = `<option value="">Choose…</option>` + list.map(c => `<option${c === want ? ' selected' : ''}>${escHtml(c)}</option>`).join('');
+  recFillSub(form);
+}
+function recFillSub(form) {
+  const cat = form.querySelector('#rcCat').value, wrap = form.querySelector('#rcSubWrap'), sel = form.querySelector('#rcSub');
+  const subs = cat ? subCats(cat) : [];
+  wrap.hidden = !subs.length || form.dataset.type === 'Transfer';
+  const want = form.dataset.sub;
+  sel.innerHTML = `<option value="">None</option>` + subs.map(s => `<option${s === want ? ' selected' : ''}>${escHtml(s)}</option>`).join('');
+}
+function recSync(form) {
+  const g = id => form.querySelector('#' + id), type = form.dataset.type, xfer = type === 'Transfer';
+  form.querySelectorAll('.seg button').forEach(b => { const on = b.dataset.type === type; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  g('rcAcctLbl').textContent = xfer ? 'From' : 'Account';
+  g('rcToWrap').hidden = !xfer; g('rcCatWrap').hidden = xfer;
+  const freq = g('rcFreq').value;
+  g('rcDayWrap').hidden = freq === 'weekly';
+  const a = ACCT_BY_ID[g('rcAcct').value], b = ACCT_BY_ID[g('rcTo').value];
+  g('rcCcy').textContent = a ? `· in ${a.currency}` : '';
+  const hints = [];
+  const start = g('rcStart').value, n = +g('rcEvery').value || 1;
+  if (freq === 'weekly' && start) hints.push(`Repeats every ${n === 1 ? 'week' : n + ' weeks'} on ${WEEKDAYS[weekdayOf(start)]} (the start date's weekday).`);
+  const day = +g('rcDay').value || (start ? isoParts(start).d : 0);
+  if (freq !== 'weekly' && day >= 29) hints.push(`Day ${day}: in shorter months it lands on the last day of the month.`);
+  if (xfer && a && b && a.currency !== b.currency) hints.push(`Different currencies: the amount is in ${a.currency}. The received amount stays empty and nothing is converted.`);
+  g('rcHint').innerHTML = hints.map(h => escHtml(h)).join('<br>');
+}
+function wireRecForm(form) {
+  const g = id => form.querySelector('#' + id);
+  recFillCats(form);
+  recSync(form);
+  form.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
+    if (form.dataset.type === b.dataset.type) return;
+    form.dataset.type = b.dataset.type; form.dataset.cat = ''; form.dataset.sub = '';
+    recFillCats(form); recSync(form);
+  }));
+  g('rcCat').addEventListener('change', () => { form.dataset.sub = ''; recFillSub(form); });
+  g('rcAcct').addEventListener('change', () => {
+    // the To list excludes the From account; keep To only while it still differs
+    const to = g('rcTo').value;
+    g('rcTo').innerHTML = recAcctOptions(to && to !== g('rcAcct').value ? to : null, g('rcAcct').value);
+    recSync(form);
+  });
+  form.addEventListener('input', () => { g('rcErr').textContent = ''; recSync(form); });
+  form.addEventListener('change', () => recSync(form));
+  form.addEventListener('submit', e => { e.preventDefault(); saveRule(); });
+  form.querySelector('[data-cancel]').addEventListener('click', () => { recEditId = null; renderRecurring(); });
+  form.scrollIntoView({ block: 'nearest' });
+  form.querySelector('.seg button.on').focus({ preventScroll: true });
+}
+
+// Reads and validates the form. Returns { body } or { err }.
+function recRead(form) {
+  const g = id => form.querySelector('#' + id).value.trim(), type = form.dataset.type, xfer = type === 'Transfer';
+  const freq = g('rcFreq'), account_id = g('rcAcct'), to = g('rcTo'), cat = g('rcCat');
+  if (!account_id || !ACCT_BY_ID[account_id]) return { err: xfer ? 'Pick the From account.' : 'Pick an account.' };
+  if (xfer) {
+    if (!to || !ACCT_BY_ID[to]) return { err: 'Pick the To account.' };
+    if (to === account_id) return { err: 'From and To must differ.' };
+  } else if (!cat) return { err: 'Pick a category.' };
+  const amtTxt = g('rcAmt').replace(',', '.');
+  if (!/^\d{1,9}(\.\d{1,2})?$/.test(amtTxt) || !(+amtTxt > 0)) return { err: 'Amount must be a number above 0, like 12,50.' };
+  const n = g('rcEvery'), dayTxt = g('rcDay');
+  if (!/^\d+$/.test(n) || +n < 1 || +n > 24) return { err: 'Every must be a whole number from 1 to 24.' };
+  if (freq !== 'weekly' && dayTxt && (!/^\d+$/.test(dayTxt) || +dayTxt < 1 || +dayTxt > 31)) return { err: 'Day of month must be from 1 to 31.' };
+  const start = g('rcStart'), end = g('rcEnd');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return { err: 'Pick a start date.' };
+  if (end && !/^\d{4}-\d{2}-\d{2}$/.test(end)) return { err: 'The end date is not valid.' };
+  if (end && end < start) return { err: 'The end date is before the start date.' };
+  return { body: {
+    type, account_id, to_account_id: xfer ? to : null,
+    category: xfer ? null : cat, sub_category: xfer ? null : (g('rcSub') || null),
+    amount: Math.round(+amtTxt * 100) / 100, notes: g('rcNote') || null,
+    freq, interval_n: +n, day_of_month: freq === 'weekly' || !dayTxt ? null : +dayTxt,
+    start_date: start, end_date: end || null
+  } };
+}
+async function saveRule() {
+  const form = document.querySelector('.rec-form'), errEl = form.querySelector('#rcErr'), btn = form.querySelector('#rcSave');
+  const { body, err } = recRead(form);
+  if (err) { errEl.textContent = err; return; }
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    if (recEditId === 'new') await dbPost('recurring_rules', { ...body, active: true });
+    else await dbPatch('recurring_rules', `?id=eq.${encodeURIComponent(recEditId)}`, { ...body, updated_at: new Date().toISOString() });
+    recEditId = null;
+    await renderRecurring();
+    toast('Rule saved');
+  } catch(e) {
+    btn.disabled = false; btn.textContent = 'Save';
+    errEl.textContent = 'Not saved: ' + e.message;
+  }
 }
 
 // ── App start ───────────────────────────────────────────────────────────────

@@ -15,10 +15,14 @@ const STUBS = { 'supabase-js': 'supabase-js.js', 'chart.js': 'chart.js', 'msal-b
 let failures = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if (!cond) failures++; };
 
-async function newPage(browser, opts = {}) {
-  const rest = createFakeRest(fixtures());
+// opts.now  = fixed "today" for the page AND the fixtures (deterministic recurring dates)
+// opts.seed = (db) => void, adds synthetic rows before the page loads
+async function newPage(browser, { now, seed, ...opts } = {}) {
+  const rest = createFakeRest(fixtures(now));
+  if (seed) seed(rest.db);
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, ...opts });
   const page = await ctx.newPage();
+  if (now) await page.clock.setFixedTime(now);
   const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 200)); });
@@ -227,6 +231,114 @@ async function step3(browser) {
   await ctx.close();
 }
 
+const todayISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const lastRulePost = rest => rest.log.filter(l => l.method === 'POST' && l.table === 'recurring_rules').pop();
+
+async function recurringUI(browser) {
+  console.log('\n— Recurring rules: Settings → Recurring');
+  const { page, ctx, rest, errors } = await newPage(browser);
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.nav-btn[data-tab="settings"]');
+  await page.waitForSelector('#recEditor #recNew');
+  ok(/No recurring rules yet/.test(await page.textContent('#recEditor')), 'empty state explains what rules do');
+
+  // 1. monthly expense, day 31
+  await page.click('#recNew'); await page.waitForSelector('.rec-form');
+  ok(await page.isVisible('.rec-form') && !(await page.isVisible('#rcToWrap')), 'new rule form opens (Expense: no To field)');
+  ok((await page.$eval('#rcAcct', e => e.selectedOptions[0].textContent)).trim() === 'Debit', 'account preselected like the Add sheet (last used / first debit)');
+  await page.click('#rcSave');
+  ok((await page.textContent('#rcErr')).includes('category'), 'category is required');
+  await page.selectOption('#rcCat', 'Super');
+  ok(await page.isVisible('#rcSubWrap'), 'sub-category select appears when the category has sub-categories');
+  await page.selectOption('#rcSub', 'Mercado');
+  await page.click('#rcSave');
+  ok((await page.textContent('#rcErr')).includes('Amount'), 'amount is required');
+  await page.fill('#rcAmt', '45,5');
+  await page.fill('#rcNote', 'synthetic rule');
+  await page.fill('#rcDay', '31');
+  ok(/last day of the month/.test(await page.textContent('#rcHint')), 'day 31 hint: lands on the last day of shorter months');
+  await shot(page, '9-recurring-form');
+  await page.click('#rcSave');
+  await page.waitForSelector('.rec-row');
+  let post = lastRulePost(rest).body;
+  ok(post.type === 'Expense' && post.account_id === 'a-deb1' && post.to_account_id === null && post.category === 'Super'
+     && post.sub_category === 'Mercado' && post.amount === 45.5 && post.notes === 'synthetic rule' && post.freq === 'monthly'
+     && post.interval_n === 1 && post.day_of_month === 31 && post.start_date === todayISO() && post.end_date === null && post.active === true,
+     'POST recurring_rules carries the form (monthly, day 31, start today)');
+  ok(/Super · Mercado/.test(await page.textContent('.rec-row')) && /Monthly · day 31/.test(await page.textContent('.rec-row')), 'list row shows title and schedule');
+  ok(/45,50/.test(await page.textContent('.rec-amt')), 'amount shown in the account currency (45,50 €)');
+
+  // 2. every-2-weeks transfer (To excludes From)
+  await page.click('#recNew'); await page.waitForSelector('.rec-form');
+  await page.click('.rec-form .seg button[data-type="Transfer"]');
+  ok(await page.isVisible('#rcToWrap') && !(await page.isVisible('#rcCatWrap')), 'Transfer: To field shown, category hidden');
+  ok(!(await page.$('#rcTo option[value="a-deb1"]')), 'the From account is not offered as To');
+  await page.selectOption('#rcTo', 'a-mxn');
+  ok(/Different currencies[\s\S]*nothing is converted/.test(await page.textContent('#rcHint')), 'cross-currency hint: nothing is converted');
+  await page.selectOption('#rcTo', 'a-pot');
+  await page.fill('#rcAmt', '200');
+  await page.selectOption('#rcFreq', 'weekly');
+  await page.fill('#rcEvery', '2');
+  ok(!(await page.isVisible('#rcDayWrap')) && /every 2 weeks on/.test(await page.textContent('#rcHint')), 'weekly: no day-of-month, hint names the weekday');
+  await page.click('#rcSave');
+  await page.waitForFunction(() => document.querySelectorAll('.rec-row').length === 2);
+  post = lastRulePost(rest).body;
+  ok(post.type === 'Transfer' && post.to_account_id === 'a-pot' && post.category === null && post.sub_category === null
+     && post.freq === 'weekly' && post.interval_n === 2 && post.day_of_month === null, 'transfer rule: ids, no category, weekly every 2');
+  ok(/Debit → Holiday/.test(await page.textContent('#recEditor')) && /Every 2 weeks/.test(await page.textContent('#recEditor')), 'transfer row reads From → To, every 2 weeks');
+
+  // 3. income rule in pesos keeps its own currency
+  await page.click('#recNew'); await page.waitForSelector('.rec-form');
+  await page.click('.rec-form .seg button[data-type="Income"]');
+  const incCats = await page.$$eval('#rcCat option', o => o.map(x => x.textContent));
+  ok(incCats.includes('Salario') && !incCats.includes('Super'), 'Income lists income categories');
+  await page.selectOption('#rcCat', 'Salario');
+  await page.selectOption('#rcAcct', 'a-mxn');
+  ok(/MXN/.test(await page.textContent('#rcCcy')), 'amount label follows the account currency');
+  await page.fill('#rcAmt', '1000');
+  await page.fill('#rcEnd', '2099-12-31');
+  await page.click('#rcSave');
+  await page.waitForFunction(() => document.querySelectorAll('.rec-row').length === 3);
+  const incRow = await page.$eval('.rec-row:has(.rec-amt.inc)', e => e.textContent);
+  ok(/\+1\.000,00\s*MX\$/.test(incRow) && /Until 31 Dic 2099/.test(incRow), `income row: +1.000,00 MX$ and end date (${incRow.replace(/\s+/g, ' ').trim().slice(0, 80)})`);
+
+  // 4. end before start is refused; cancel discards
+  await page.click('#recNew'); await page.waitForSelector('.rec-form');
+  await page.selectOption('#rcCat', 'Fiesta'); await page.fill('#rcAmt', '5');
+  await page.fill('#rcEnd', '2000-01-01');
+  await page.click('#rcSave');
+  ok((await page.textContent('#rcErr')).includes('before the start'), 'end date before start is refused');
+  const before = rest.db.recurring_rules.length;
+  await page.click('.rec-form [data-cancel]'); await page.waitForSelector('.rec-form', { state: 'detached' });
+  ok(!(await page.$('.rec-form')) && rest.db.recurring_rules.length === before, 'Cancel closes the form without saving');
+
+  // 5. pause / resume; paused rows sort after active ones
+  const ids = rest.db.recurring_rules.map(r => r.id);
+  await page.click(`[data-rec-toggle="${ids[0]}"]`);
+  await page.waitForFunction(() => document.querySelector('.rec-row.paused'));
+  let patch = rest.log.filter(l => l.method === 'PATCH' && l.table === 'recurring_rules').pop();
+  ok(patch.query.includes('id=eq.' + ids[0]) && patch.body.active === false, 'pause toggle PATCHes active=false');
+  const order = await page.$$eval('.rec-row', rows => rows.map(r => r.classList.contains('paused')));
+  ok(order.join() === 'false,false,true', `paused rule moves below the active ones (${order.join()})`);
+  ok(/Paused/.test(await page.textContent('.rec-row.paused')) && (await page.getAttribute('.rec-row.paused .rec-sw', 'aria-checked')) === 'false', 'paused row is tagged and the switch is off');
+  await shot(page, '10-recurring-list');
+  await page.click(`[data-rec-toggle="${ids[0]}"]`);
+  await page.waitForFunction(() => !document.querySelector('.rec-row.paused'));
+  ok(rest.db.recurring_rules.find(r => r.id === ids[0]).active === true, 'resume sets active=true again');
+
+  // 6. edit
+  await page.click(`[data-rec-edit="${ids[0]}"]`); await page.waitForSelector('.rec-form');
+  ok((await page.inputValue('#rcAmt')) === '45,5' && (await page.inputValue('#rcDay')) === '31' && (await page.inputValue('#rcCat')) === 'Super', 'edit form is prefilled');
+  await page.fill('#rcAmt', '50');
+  await page.click('#rcSave');
+  await page.waitForSelector('.rec-row:has-text("50,00")');
+  patch = rest.log.filter(l => l.method === 'PATCH' && l.table === 'recurring_rules').pop();
+  ok(patch.body.amount === 50 && !('id' in patch.body) && typeof patch.body.updated_at === 'string', 'PATCH sends the edited fields and updated_at');
+  ok(rest.violations.length === 0, 'no from_account / month_year / currency sent');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function tabs(browser) {
   console.log('\n— Every tab still renders');
   const { page, ctx, errors } = await newPage(browser);
@@ -257,7 +369,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

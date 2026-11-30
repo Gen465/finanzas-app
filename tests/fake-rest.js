@@ -30,7 +30,7 @@ function fixtures(now = new Date()) {
   const T = (mOff, d, type, account_id, amount, category, extra = {}) =>
     tx.push({ id: crypto.randomUUID(), date: day(mOff, d), type, account_id, amount, category, sub_category: null,
       notes: null, tags: null, to_account_id: null, amount2: null, source: '1money', status: 'confirmed', bank_ref: null,
-      recurring_id: null, created_at: '2026-01-01T00:00:00Z', ...extra });
+      recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z', ...extra });
   for (const m of [0, -1, -2]) {
     T(m, 3, 'Expense', 'a-deb1', 45.2, 'Super', { sub_category: 'Mercado' });
     T(m, 5, 'Expense', 'a-card', 30, 'Comida Fuera');
@@ -59,6 +59,7 @@ function fixtures(now = new Date()) {
       { id: 2, type: 'rate', value: 3.5, effective_from: `${yr - 2}-01-01`, payment: 1000, notes: null },
     ],
     mortgage_payments: [],
+    recurring_rules: [],
     import_log: [{ id: 'l1', filename: 'synthetic.csv', imported_at: `${yr}-01-02T10:00:00Z`, row_count: 10 }],
   };
   tx.forEach(r => db.transactions.push(syncTx(db, r)));
@@ -81,6 +82,34 @@ function syncTx(db, r, old) {
   }
   if (!(+r.amount > 0)) throw Object.assign(new Error('amount must be > 0'), { status: 400 });
   return r;
+}
+
+// recurring_rules: same CHECK constraints as the migration, plus a column whitelist
+// (PostgREST answers 400 PGRST204 for a column that does not exist).
+const RULE_COLS = new Set(['id','type','account_id','to_account_id','category','sub_category','amount','notes','freq','interval_n',
+  'day_of_month','start_date','end_date','active','generated_until','created_at','updated_at']);
+function checkRule(db, r) {
+  const bad = m => Object.assign(new Error(m), { status: 400 });
+  if (!['Expense','Income','Transfer'].includes(r.type)) throw bad('rule type');
+  if (!db.accounts.some(a => a.id === r.account_id)) throw Object.assign(new Error('rule account FK'), { status: 409 });
+  if (r.to_account_id && !db.accounts.some(a => a.id === r.to_account_id)) throw Object.assign(new Error('rule to_account FK'), { status: 409 });
+  if ((r.type === 'Transfer') !== (r.to_account_id != null)) throw bad('recurring_transfer_dest');
+  if (r.to_account_id != null && r.to_account_id === r.account_id) throw bad('recurring_transfer_distinct');
+  if (r.type !== 'Transfer' && r.category == null) throw bad('recurring_category_required');
+  if (!(+r.amount > 0)) throw bad('amount > 0');
+  if (!['weekly','monthly','yearly'].includes(r.freq)) throw bad('freq');
+  if (!(r.interval_n >= 1 && r.interval_n <= 24)) throw bad('interval_n between 1 and 24');
+  if (r.day_of_month != null && !(r.day_of_month >= 1 && r.day_of_month <= 31)) throw bad('day_of_month between 1 and 31');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(r.start_date || '')) throw bad('start_date required');
+  if (r.end_date != null && r.end_date < r.start_date) throw bad('recurring_dates');
+}
+// transactions: the unique (recurring_id, recurring_due) pair and the recurring_due check
+function checkRecurringPair(db, row, staged = []) {
+  if (row.recurring_id == null) return;
+  if (row.recurring_due == null) throw Object.assign(new Error('transactions_recurring_due'), { status: 400 });
+  if (!db.recurring_rules.some(x => x.id === row.recurring_id)) throw Object.assign(new Error('recurring_id FK'), { status: 409 });
+  const dup = [...db.transactions, ...staged].find(t => t !== row && t.recurring_id === row.recurring_id && t.recurring_due === row.recurring_due);
+  if (dup) throw Object.assign(new Error('duplicate key value violates unique constraint "transactions_recurring_uniq"'), { status: 409, code: '23505' });
 }
 
 function cmp(a, b) { const na = +a, nb = +b; return !isNaN(na) && !isNaN(nb) && a !== '' && b !== '' ? na - nb : String(a).localeCompare(String(b)); }
@@ -129,31 +158,44 @@ function createFakeRest(db) {
       }
       if (method === 'POST') {
         const items = Array.isArray(body) ? body : [body];
-        const out = [];
+        const staged = [];                       // a batch is atomic: one violation rejects every row
         for (const it of items) {
           if (table === 'transactions') {
             ['from_account', 'month_year', 'currency'].forEach(f => { if (f in it) violations.push(`POST transactions sent ${f}`); });
             const row = syncTx(db, { id: crypto.randomUUID(), notes: null, sub_category: null, tags: null, amount2: null,
-              to_account_id: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null,
+              to_account_id: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null,
               created_at: new Date().toISOString(), ...it });
-            db.transactions.push(row); out.push(row);
+            checkRecurringPair(db, row, staged);
+            staged.push(row);
+          } else if (table === 'recurring_rules') {
+            Object.keys(it).forEach(k => { if (!RULE_COLS.has(k)) throw Object.assign(new Error(`PGRST204 column ${k} does not exist`), { status: 400 }); });
+            const row = { id: crypto.randomUUID(), type: null, to_account_id: null, category: null, sub_category: null, notes: null,
+              freq: 'monthly', interval_n: 1, day_of_month: null, end_date: null, active: true, generated_until: null,
+              created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...it };
+            checkRule(db, row);
+            staged.push(row);
           } else {
             const pk = table === 'app_settings' ? 'key' : 'id';
             const ex = it[pk] != null && db[table].find(r => r[pk] === it[pk]);
-            if (ex && prefer.includes('merge-duplicates')) { Object.assign(ex, it); out.push(ex); }
-            else { const row = { id: it.id ?? crypto.randomUUID(), ...it }; db[table].push(row); out.push(row); }
+            if (ex && prefer.includes('merge-duplicates')) { Object.assign(ex, it); staged.push(ex); }
+            else { staged.push({ id: it.id ?? crypto.randomUUID(), ...it }); }
           }
         }
-        return { status: 201, body: out };
+        staged.forEach(r => { if (!db[table].includes(r)) db[table].push(r); });
+        return { status: 201, body: staged };
       }
       if (method === 'PATCH') {
         if (!filters.length) return { status: 400, body: { message: 'UPDATE requires a WHERE clause' } };
         const rows = pick(db[table]);
+        if (table === 'recurring_rules') Object.keys(body).forEach(k => { if (!RULE_COLS.has(k)) throw Object.assign(new Error(`PGRST204 column ${k} does not exist`), { status: 400 }); });
         for (const r of rows) {
           if (table === 'transactions') ['from_account', 'month_year', 'currency'].forEach(f => { if (f in body) violations.push(`PATCH transactions sent ${f}`); });
-          const oldName = r.name;
+          const oldName = r.name, before = { ...r };
           Object.assign(r, body);
-          if (table === 'transactions') syncTx(db, r);
+          try {
+            if (table === 'transactions') { syncTx(db, r); checkRecurringPair(db, r); }
+            if (table === 'recurring_rules') checkRule(db, r);
+          } catch (e) { Object.assign(r, before); throw e; }
           if (table === 'accounts' && body.name && body.name !== oldName)   // mirrors the rename trigger
             db.transactions.forEach(t => { if (t.account_id === r.id) t.from_account = r.name; if (t.to_account_id === r.id) t.category = r.name; });
         }
