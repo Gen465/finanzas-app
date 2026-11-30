@@ -297,6 +297,15 @@ Tests: `node tests/recon-matcher.test.js` (65 cases, matcher in `<recon-pure>` i
 - Budget and overview tabs reviewed (they replace 1Money's).
 - Better error states (e.g. "database asleep, tap to retry"), offline queue for input.
 
+### P3b — Look and feel (after P3, before P4)
+Added 2026-11-30 at the owner's request: the design skills were named in `CLAUDE.md` and used for P1, but no step covered a pass over the whole app.
+- Sonnet, medium, one session. Use `impeccable` (Operate mode, review first) and `apple-design`; `hallmark` only if the owner names it.
+- Start with a written review: per tab, what is inconsistent, cluttered or hard to scan (spacing, type scale, colours, dark mode, phone width). Stop for the owner's OK on the list before changing anything.
+- **Inbox first** (owner got lost on it on 2026-11-30: Upload, Balance check and Review are long and dense on the phone; the Review box says "176 to review" with no way to focus). Ideas to weigh, not decided: collapse sections, a clear "what to do next" line, show only the newest month by default.
+- Then Add, Activity, Balances, Budget, Mortgage, Runway, Settings.
+- Rules: no change to behaviour, data or schema; keep motion respectful of reduced-motion; synthetic data only; run the whole test suite; screenshots at phone width before / after.
+- Possible small step earlier than P3b if the Inbox keeps blocking the owner: bulk accept per month, or a start date for Reconcile (both only ideas, nothing built).
+
 ### P4 — Desktop automation (no paid API)
 - Scheduled Claude Code task on the desktop (owner's plan, no API bill):
   checks the Inbox, reads receipts / PDFs / screenshots, writes *proposed*
