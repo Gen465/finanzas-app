@@ -60,7 +60,7 @@ function fixtures(now = new Date()) {
     ],
     mortgage_payments: [],
     recurring_rules: [],
-    account_identifiers: [], balance_anchors: [], inbox_files: [], bank_statements: [], bank_lines: [],
+    account_identifiers: [], balance_anchors: [], inbox_files: [], bank_statements: [], bank_lines: [], recon_proposals: [],
     recon_rules: [
       { id: 'r-sup', key: 'NAME:SUPER DEMO', account_id: null, type: 'Expense', category: 'Super', sub_category: 'Mercado', to_account_id: null,
         hits: 5, pinned: false, last_seen: day(0, 3), created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
@@ -177,6 +177,147 @@ function checkLine(db, r) {
 }
 const sameRef = (x, r) => x.account_id === r.account_id && x.bank_ref === r.bank_ref;           // nulls not distinct
 
+
+// recon_proposals: CHECKs and the unique dedupe_key of the migration
+const PROP_KINDS = ['recurring_match','confirm_proposed','mismatch','transfer_pair','card_settlement','duplicate','missing_in_app','missing_in_bank','unknown_account','opening_anchor'];
+const PROP_STATUS = ['open','accepted','dismissed','superseded'];
+const PROP_COLS = new Set(['id','kind','status','dedupe_key','month','account_ids','line_ids','tx_ids','fix','alternatives','effects','reason','confidence','matcher_version','applied','created_at','resolved_at']);
+function checkProposal(db, r, staged = []) {
+  const bad = m => Object.assign(new Error(m), { status: 400 });
+  if (!PROP_KINDS.includes(r.kind)) throw bad('recon_proposals_kind_check');
+  if (!PROP_STATUS.includes(r.status)) throw bad('recon_proposals_status_check');
+  if (!/^\d{4}-\d{2}-01$/.test(r.month || '')) throw bad('recon_proposals_month_check');
+  if (!['high','medium','low'].includes(r.confidence)) throw bad('recon_proposals_confidence_check');
+  if (!r.dedupe_key || !r.matcher_version) throw bad('recon_proposals not null');
+  ['fix', 'alternatives', 'effects'].forEach(k => { if (!Array.isArray(r[k])) throw bad(`recon_proposals_${k}_check`); });
+  if (!r.reason || typeof r.reason !== 'object' || Array.isArray(r.reason)) throw bad('recon_proposals_reason_check');
+  ['account_ids', 'line_ids', 'tx_ids'].forEach(k => { if (!Array.isArray(r[k])) throw bad(`recon_proposals ${k} must be an array`); });
+}
+function checkLinkRow(db, r) {                                                      // bank_lines CHECK + the one-line-per-leg unique index
+  const bad = m => Object.assign(new Error(m), { status: 400 });
+  if (r.tx_id != null) {
+    if (!r.tx_leg || !r.link_kind) throw bad('bank_lines_link_complete');
+    if (!['from', 'to'].includes(r.tx_leg) || !['matched', 'accepted'].includes(r.link_kind)) throw bad('bank_lines link check');
+    if (!db.transactions.some(t => t.id === r.tx_id)) throw Object.assign(new Error('bank_lines tx FK'), { status: 409 });
+    if (db.bank_lines.some(x => x !== r && x.tx_id === r.tx_id && x.tx_leg === r.tx_leg)) throw dupErr('bank_lines_leg_uniq');
+  }
+}
+
+// rpc/recon_apply and rpc/recon_undo: the same whitelist, stale checks and error codes as private.recon_exec in the migration
+// (the SQL itself is verified by tests/db/run.sh). Atomic: any failure puts every touched table back.
+const INS_KEYS = ['date','type','account_id','to_account_id','category','sub_category','amount','amount2','notes','source','bank_ref','recurring_id','recurring_due'];
+const SET_KEYS = ['date','type','account_id','to_account_id','category','sub_category','amount','amount2','notes','status'];
+const pgErr = (code, message, status = 400) => Object.assign(new Error(message), { status, code });
+const same = (a, b) => (a == null && b == null) || (a != null && b != null && (typeof a === 'number' || typeof b === 'number' ? Number(a) === Number(b) : String(a) === String(b)));
+const clone = x => JSON.parse(JSON.stringify(x));
+function reconExec(db, ops, undo) {
+  if (!Array.isArray(ops)) throw pgErr('22023', 'fix must be an array');
+  const made = {}, inv = [], ref = v => (typeof v === 'string' && v.startsWith('$') ? made[v.slice(1)] : v);
+  ops.forEach((op, i) => {
+    switch (op.op) {
+      case 'insert_tx': {
+        const v = op.values || {}, badk = Object.keys(v).filter(k => !INS_KEYS.includes(k));
+        if (badk.length) throw pgErr('22023', `insert_tx: field(s) not allowed: ${badk.join(',')}`);
+        const row = syncTx(db, { id: crypto.randomUUID(), notes: null, sub_category: null, tags: null, amount2: null, to_account_id: null,
+          source: 'bank_csv', bank_ref: null, recurring_id: null, recurring_due: null, created_at: new Date().toISOString(), ...v, status: 'confirmed' });
+        if (row.bank_ref && db.transactions.some(t => t.account_id === row.account_id && t.bank_ref === row.bank_ref)) throw dupErr('transactions_bank_ref_uniq');
+        checkRecurringPair(db, row);
+        db.transactions.push(row); made[i] = row.id;
+        inv.unshift({ op: 'delete_tx', id: row.id, expect: { status: 'confirmed' } });
+        break;
+      }
+      case 'patch_tx': case 'delete_tx': {
+        const tid = ref(op.id), t = db.transactions.find(x => x.id === tid);
+        if (!t) throw pgErr('P0002', `${op.op}: entry ${tid} not found`, 404);
+        for (const k of Object.keys(op.expect || {})) if (!same(t[k], op.expect[k])) throw pgErr('40001', `Stale proposal: ${k} changed since the matcher ran`, 409);
+        if (op.op === 'delete_tx') {
+          db.bank_lines.filter(l => l.tx_id === tid).forEach(l => inv.unshift({ op: 'link', line_id: l.id, tx_id: tid, leg: l.tx_leg, link_kind: l.link_kind }));
+          inv.unshift({ op: 'restore_tx', row: clone(t) });
+          db.transactions.splice(db.transactions.indexOf(t), 1);
+          db.bank_lines.forEach(l => { if (l.tx_id === tid) l.tx_id = null; });           // ON DELETE SET NULL: leg and kind stay
+        } else {
+          const s = op.set || {}, badk = Object.keys(s).filter(k => !SET_KEYS.includes(k));
+          if (badk.length) throw pgErr('22023', `patch_tx: field(s) not allowed: ${badk.join(',')}`);
+          if ('status' in s && !undo && s.status !== 'confirmed') throw pgErr('22023', 'patch_tx: a fix can only confirm an entry');
+          const old = clone(t); Object.assign(t, s); syncTx(db, t); checkRecurringPair(db, t);
+          inv.unshift({ op: 'patch_tx', id: tid, expect: Object.fromEntries(Object.keys(s).map(k => [k, t[k] ?? null])),
+                        set: Object.fromEntries(Object.keys(s).map(k => [k, old[k] ?? null])) });
+        }
+        break;
+      }
+      case 'restore_tx':
+        if (!undo) throw pgErr('22023', 'restore_tx is only used by Undo');
+        db.transactions.push(clone(op.row)); break;
+      case 'link': {
+        const l = db.bank_lines.find(x => x.id === op.line_id), tid = ref(op.tx_id);
+        if (!l) throw pgErr('P0002', `link: line ${op.line_id} not found`, 404);
+        if (l.tx_id != null && l.tx_id !== tid) throw pgErr('40001', 'Stale proposal: the bank line is already linked', 409);
+        if (!db.transactions.some(t => t.id === tid && ((op.leg === 'from' && t.account_id === l.account_id) || (op.leg === 'to' && t.to_account_id === l.account_id))))
+          throw pgErr('23514', "link: the entry is not on the line's account");
+        Object.assign(l, { tx_id: tid, tx_leg: op.leg, link_kind: undo ? (op.link_kind || 'accepted') : 'accepted' });
+        inv.unshift({ op: 'unlink', line_id: l.id });
+        break;
+      }
+      case 'unlink':
+        if (!undo) throw pgErr('22023', 'unlink is only used by Undo');
+        Object.assign(db.bank_lines.find(x => x.id === op.line_id) || {}, { tx_id: null, tx_leg: null, link_kind: null }); break;
+      case 'ignore_line': case 'unignore_line': {
+        const l = db.bank_lines.find(x => x.id === op.line_id); if (l) l.ignored = op.op === 'ignore_line';
+        inv.unshift({ op: op.op === 'ignore_line' ? 'unignore_line' : 'ignore_line', line_id: op.line_id });
+        break;
+      }
+      case 'learn_rule': case 'unlearn_rule': {
+        const r = db.recon_rules.find(x => x.key === op.key && same(x.account_id, op.account_id) && x.type === op.type && same(x.category, op.category) &&
+          same(x.sub_category, op.sub_category) && same(x.to_account_id, op.to_account_id));
+        if (op.op === 'learn_rule') {
+          if (!r) db.recon_rules.push({ id: crypto.randomUUID(), key: op.key, account_id: op.account_id ?? null, type: op.type, category: op.category ?? null,
+            sub_category: op.sub_category ?? null, to_account_id: op.to_account_id ?? null, hits: 1, pinned: false, last_seen: iso(new Date()),
+            created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+          else { r.hits += 1; r.last_seen = iso(new Date()); }
+          inv.unshift({ ...op, op: 'unlearn_rule' });
+        } else if (r) { r.hits = Math.max(r.hits - 1, 0); if (r.hits === 0 && !r.pinned) db.recon_rules.splice(db.recon_rules.indexOf(r), 1); }
+        break;
+      }
+      case 'add_anchor': {
+        const row = { id: crypto.randomUUID(), account_id: op.account_id, as_of: op.as_of, balance: Number(op.balance), kind: op.kind || 'statement', note: op.note ?? null,
+          created_at: new Date().toISOString() };
+        checkAnchor(db, row); db.balance_anchors.push(row);
+        inv.unshift({ op: 'delete_anchor', id: row.id });
+        break;
+      }
+      case 'delete_anchor':
+        if (!undo) throw pgErr('22023', 'delete_anchor is only used by Undo');
+        db.balance_anchors = db.balance_anchors.filter(x => x.id !== op.id); break;
+      default: throw pgErr('22023', `Unknown fix operation: ${op.op || '(none)'}`);
+    }
+  });
+  return { made, inverse: inv };
+}
+const RPC_TABLES = ['transactions', 'bank_lines', 'recon_rules', 'balance_anchors', 'recon_proposals'];
+function rpc(db, fn, args) {
+  const snap = Object.fromEntries(RPC_TABLES.map(t => [t, db[t].map(o => [o, clone(o)])]));   // keep the row objects: tests hold references
+  try {
+    const p = db.recon_proposals.find(x => x.id === (args || {}).p_id);
+    if (!p) throw pgErr('P0002', 'Proposal not found', 404);
+    if (fn === 'recon_apply') {
+      if (p.status !== 'open') throw pgErr('55000', `Proposal is ${p.status}`);
+      const ops = args.p_fix ?? p.fix, res = reconExec(db, ops, false);
+      Object.assign(p, { status: 'accepted', resolved_at: new Date().toISOString(), applied: { fix: ops, edited: args.p_fix != null, ...res } });
+      return res;
+    }
+    if (fn === 'recon_undo') {
+      if (p.status !== 'accepted' || !p.applied) throw pgErr('55000', 'Only an accepted proposal can be undone');
+      const res = reconExec(db, p.applied.inverse, true);
+      Object.assign(p, { status: 'open', resolved_at: null, applied: null });
+      return res;
+    }
+    throw pgErr('42883', `function ${fn} does not exist`, 404);
+  } catch (e) {                                                  // roll back in place (same row objects, same order)
+    RPC_TABLES.forEach(t => { snap[t].forEach(([o, c]) => { Object.keys(o).forEach(k => delete o[k]); Object.assign(o, c); }); db[t].splice(0, db[t].length, ...snap[t].map(([o]) => o)); });
+    throw e;
+  }
+}
+
 function cmp(a, b) { const na = +a, nb = +b; return !isNaN(na) && !isNaN(nb) && a !== '' && b !== '' ? na - nb : String(a).localeCompare(String(b)); }
 function test(row, key, expr) {
   let neg = false;
@@ -204,6 +345,12 @@ function createFakeRest(db) {
   function handle(method, url, bodyText, prefer = '') {
     const u = new URL(url);
     const table = decodeURIComponent(u.pathname.split('/rest/v1/')[1]);
+    if (table.startsWith('rpc/')) {
+      const args = bodyText ? JSON.parse(bodyText) : {};
+      log.push({ method, table, query: u.search, body: args });
+      try { return { status: 200, body: rpc(db, table.slice(4), args) }; }
+      catch (e) { return { status: e.status || 500, body: { code: e.code || 'P0001', message: e.message } }; }
+    }
     if (!db[table]) return { status: 404, body: { message: 'unknown table ' + table } };
     const filters = [...u.searchParams.entries()].filter(([k]) => !RESERVED.has(k));
     const pick = rows => rows.filter(r => filters.every(([k, e]) => test(r, k, e)));
@@ -217,7 +364,8 @@ function createFakeRest(db) {
           const keys = ord.split(',').map(s => s.split('.'));
           rows = [...rows].sort((a, b) => { for (const [k, dir] of keys) { const c = (a[k] == null) - (b[k] == null) || (a[k] == null ? 0 : cmp(a[k], b[k])); if (c) return dir === 'desc' ? -c : c; } return 0; });
         }
-        const total = rows.length, lim = u.searchParams.get('limit');
+        const total = rows.length, lim = u.searchParams.get('limit'), off = +(u.searchParams.get('offset') || 0);
+        if (off) rows = rows.slice(off);
         if (lim) rows = rows.slice(0, +lim);
         return { status: 200, body: JSON.parse(JSON.stringify(rows)), count: total };
       }
@@ -259,6 +407,15 @@ function createFakeRest(db) {
             if (clash && prefer.includes('ignore-duplicates') && u.searchParams.get('on_conflict') === 'account_id,bank_ref') continue;   // skipped, not returned
             if (clash) throw dupErr('bank_lines_ref_uniq');
             staged.push(row);
+          } else if (table === 'recon_proposals') {
+            colCheck(PROP_COLS, it);
+            const row = { id: crypto.randomUUID(), status: 'open', account_ids: [], line_ids: [], tx_ids: [], fix: [], alternatives: [], effects: [], reason: {},
+              confidence: 'medium', applied: null, created_at: new Date().toISOString(), resolved_at: null, ...it };
+            checkProposal(db, row, staged);
+            const clash = [...db.recon_proposals, ...staged].some(x => x.dedupe_key === row.dedupe_key);
+            if (clash && prefer.includes('ignore-duplicates') && u.searchParams.get('on_conflict') === 'dedupe_key') continue;
+            if (clash) throw dupErr('recon_proposals_dedupe_key_key');
+            staged.push(row);
           } else if (table === 'account_identifiers') {
             const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...it };
             checkIdent(db, row, staged); staged.push(row);
@@ -289,6 +446,8 @@ function createFakeRest(db) {
             if (table === 'account_identifiers') checkIdent(db, r);
             if (table === 'balance_anchors') checkAnchor(db, r);
             if (table === 'inbox_files') { colCheck(FILE_COLS, body); checkFile(db, r); }
+            if (table === 'bank_lines') { colCheck(LINE_COLS, body); checkLinkRow(db, r); }
+            if (table === 'recon_proposals') { colCheck(PROP_COLS, body); checkProposal(db, r); }
             if (table === 'recon_rules' && !(r.hits >= 0)) throw Object.assign(new Error('recon_rules hits'), { status: 400 });
           } catch (e) { Object.assign(r, before); throw e; }
           if (table === 'accounts' && body.name && body.name !== oldName)   // mirrors the rename trigger
@@ -300,6 +459,7 @@ function createFakeRest(db) {
         if (!filters.length) return { status: 400, body: { code: '21000', message: 'DELETE requires a WHERE clause' } };
         const rows = pick(db[table]);
         db[table] = db[table].filter(r => !rows.includes(r));
+        if (table === 'transactions') { const ids = new Set(rows.map(r => r.id)); db.bank_lines.forEach(l => { if (ids.has(l.tx_id)) l.tx_id = null; }); }   // FK ON DELETE SET NULL
         if (table === 'inbox_files') { const ids = new Set(rows.map(r => r.id)); db.bank_statements = db.bank_statements.filter(x => !ids.has(x.file_id)); db.bank_lines = db.bank_lines.filter(x => !ids.has(x.file_id)); }
         if (table === 'bank_statements') { const ids = new Set(rows.map(r => r.id)); db.bank_lines = db.bank_lines.filter(x => !ids.has(x.statement_id)); }
         return { status: 204, body: null };
@@ -331,4 +491,4 @@ function createFakeRest(db) {
   }
   return { handle, handleStorage, storage, log, violations, db };
 }
-module.exports = { fixtures, createFakeRest };
+module.exports = { fixtures, createFakeRest, syncTx };

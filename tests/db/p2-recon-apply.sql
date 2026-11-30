@@ -105,6 +105,7 @@ select recon_apply('60000000-0000-0000-0000-000000000005') is not null as a5 \gs
 do $$ begin
   assert not exists (select 1 from transactions where id='50000000-0000-0000-0000-000000000005'), 'T5 deleted';
   assert (select tx_id from bank_lines where id='40000000-0000-0000-0000-000000000003') is null, 'T5 line unlinked by FK';
+  assert (select tx_leg || '/' || link_kind from bank_lines where id='40000000-0000-0000-0000-000000000003') = 'from/matched', 'T5 FK set null keeps leg and kind';
 end $$;
 select recon_undo('60000000-0000-0000-0000-000000000005') is not null as u5 \gset
 do $$ begin
@@ -130,6 +131,87 @@ select recon_undo('60000000-0000-0000-0000-000000000006') is not null as u6 \gse
 do $$ begin
   assert (select status from transactions where id='50000000-0000-0000-0000-000000000006') = 'expected', 'T6u back to expected';
   raise notice 'T6u ok: undo puts it back to expected';
+end $$;
+
+-- T11 transfer_pair: one inserted transfer, both bank lines linked (from / to); Undo removes it and frees both lines
+insert into bank_lines (id, file_id, line_no, account_id, date, amount, currency, bank_ref) values
+ ('40000000-0000-0000-0000-000000000011','20000000-0000-0000-0000-000000000001',20,'10000000-0000-0000-0000-000000000001','2026-10-20',-250,'EUR','r20'),
+ ('40000000-0000-0000-0000-000000000012','20000000-0000-0000-0000-000000000001',21,'10000000-0000-0000-0000-000000000002','2026-10-20',250,'EUR','r21');
+insert into recon_proposals (id, kind, dedupe_key, month, matcher_version, fix) values
+ ('60000000-0000-0000-0000-000000000011','transfer_pair','k11','2026-10-01','t',
+  '[{"op":"insert_tx","values":{"date":"2026-10-20","type":"Transfer","account_id":"10000000-0000-0000-0000-000000000001","to_account_id":"10000000-0000-0000-0000-000000000002","amount":250,"source":"bank_csv"}},
+    {"op":"link","line_id":"40000000-0000-0000-0000-000000000011","tx_id":"$0","leg":"from"},
+    {"op":"link","line_id":"40000000-0000-0000-0000-000000000012","tx_id":"$0","leg":"to"}]');
+select recon_apply('60000000-0000-0000-0000-000000000011') is not null as a11 \gset
+do $$ declare t record; begin
+  select * into t from transactions where type='Transfer' and amount=250 and account_id='10000000-0000-0000-0000-000000000001';
+  assert t.id is not null and t.to_account_id='10000000-0000-0000-0000-000000000002' and t.status='confirmed' and t.category='TEST SAV', 'T11 transfer';
+  assert (select tx_id||'/'||tx_leg||'/'||link_kind from bank_lines where id='40000000-0000-0000-0000-000000000011') = t.id||'/from/accepted', 'T11 from link';
+  assert (select tx_id||'/'||tx_leg||'/'||link_kind from bank_lines where id='40000000-0000-0000-0000-000000000012') = t.id||'/to/accepted', 'T11 to link';
+end $$;
+select recon_undo('60000000-0000-0000-0000-000000000011') is not null as u11 \gset
+do $$ begin
+  assert not exists (select 1 from transactions where type='Transfer' and amount=250), 'T11u transfer removed';
+  assert (select count(*) from bank_lines where id in ('40000000-0000-0000-0000-000000000011','40000000-0000-0000-0000-000000000012') and tx_id is null) = 2, 'T11u lines free';
+  raise notice 'T11 ok: transfer pair inserted with two links; undo frees both lines';
+end $$;
+
+-- T11b needs_amount: the stored fix has no amount and is refused; the owner's typed amount (p_fix) applies, amount2 comes from the pesos line
+insert into bank_lines (id, file_id, line_no, account_id, date, amount, currency, bank_ref) values
+ ('40000000-0000-0000-0000-000000000013','20000000-0000-0000-0000-000000000001',22,'10000000-0000-0000-0000-000000000003','2026-10-19',500,'MXN','r22');
+insert into recon_proposals (id, kind, dedupe_key, month, matcher_version, fix) values
+ ('60000000-0000-0000-0000-000000000012','transfer_pair','k12','2026-10-01','t',
+  '[{"op":"insert_tx","values":{"date":"2026-10-19","type":"Transfer","account_id":"10000000-0000-0000-0000-000000000001","to_account_id":"10000000-0000-0000-0000-000000000003","amount":null,"amount2":500,"source":"bank_csv"}},
+    {"op":"link","line_id":"40000000-0000-0000-0000-000000000013","tx_id":"$0","leg":"to"}]');
+do $$ begin
+  begin perform recon_apply('60000000-0000-0000-0000-000000000012'); raise exception 'T11b FAIL';
+  exception when not_null_violation or check_violation then null; end;
+  assert (select status from recon_proposals where id='60000000-0000-0000-0000-000000000012') = 'open', 'T11b stays open';
+end $$;
+select recon_apply('60000000-0000-0000-0000-000000000012',
+  '[{"op":"insert_tx","values":{"date":"2026-10-19","type":"Transfer","account_id":"10000000-0000-0000-0000-000000000001","to_account_id":"10000000-0000-0000-0000-000000000003","amount":24.50,"amount2":500,"source":"bank_csv"}},
+    {"op":"link","line_id":"40000000-0000-0000-0000-000000000013","tx_id":"$0","leg":"to"}]') is not null as a12 \gset
+do $$ declare t record; begin
+  select * into t from transactions where type='Transfer' and to_account_id='10000000-0000-0000-0000-000000000003';
+  assert t.amount=24.50 and t.amount2=500 and t.currency='EUR', 'T11b amounts (euros typed, pesos from the bank, nothing converted)';
+  assert (select tx_leg from bank_lines where id='40000000-0000-0000-0000-000000000013') = 'to', 'T11b to leg';
+  assert (select (applied->>'edited')::boolean from recon_proposals where id='60000000-0000-0000-0000-000000000012'), 'T11b edited flag';
+  raise notice 'T11b ok: amount typed by the owner applies; the stored fix without an amount is refused';
+end $$;
+
+-- T12 mismatch(account): patch the account, then link on the new account; the trigger refreshes the legacy name; undo restores
+insert into transactions (id, date, type, account_id, category, amount, source, status, notes) values
+ ('50000000-0000-0000-0000-000000000012','2026-10-05','Expense','10000000-0000-0000-0000-000000000002','Gym',15.00,'manual','confirmed','gym vida');
+insert into bank_lines (id, file_id, line_no, account_id, date, amount, currency, bank_ref) values
+ ('40000000-0000-0000-0000-000000000014','20000000-0000-0000-0000-000000000001',23,'10000000-0000-0000-0000-000000000001','2026-10-05',-15,'EUR','r23');
+insert into recon_proposals (id, kind, dedupe_key, month, matcher_version, fix) values
+ ('60000000-0000-0000-0000-000000000013','mismatch','k13','2026-10-01','t',
+  '[{"op":"patch_tx","id":"50000000-0000-0000-0000-000000000012","expect":{"status":"confirmed","account_id":"10000000-0000-0000-0000-000000000002"},"set":{"account_id":"10000000-0000-0000-0000-000000000001"}},
+    {"op":"link","line_id":"40000000-0000-0000-0000-000000000014","tx_id":"50000000-0000-0000-0000-000000000012","leg":"from"}]');
+select recon_apply('60000000-0000-0000-0000-000000000013') is not null as a13 \gset
+do $$ begin
+  assert (select account_id||'/'||from_account from transactions where id='50000000-0000-0000-0000-000000000012') = '10000000-0000-0000-0000-000000000001/TEST CUR', 'T12 moved';
+  assert (select tx_id from bank_lines where id='40000000-0000-0000-0000-000000000014') = '50000000-0000-0000-0000-000000000012', 'T12 linked';
+end $$;
+select recon_undo('60000000-0000-0000-0000-000000000013') is not null as u13 \gset
+do $$ begin
+  assert (select account_id from transactions where id='50000000-0000-0000-0000-000000000012') = '10000000-0000-0000-0000-000000000002', 'T12u back';
+  assert (select tx_id from bank_lines where id='40000000-0000-0000-0000-000000000014') is null, 'T12u unlinked';
+  raise notice 'T12 ok: account fixed and linked; undo restores both';
+end $$;
+
+-- T13 opening_anchor: add_anchor, and Undo deletes it
+insert into recon_proposals (id, kind, dedupe_key, month, matcher_version, fix) values
+ ('60000000-0000-0000-0000-000000000014','opening_anchor','k14','2026-10-01','t',
+  '[{"op":"add_anchor","account_id":"10000000-0000-0000-0000-000000000001","as_of":"2026-09-30","balance":1000,"kind":"opening"}]');
+select recon_apply('60000000-0000-0000-0000-000000000014') is not null as a14 \gset
+do $$ begin
+  assert (select balance from balance_anchors where account_id='10000000-0000-0000-0000-000000000001' and kind='opening') = 1000, 'T13 anchor';
+end $$;
+select recon_undo('60000000-0000-0000-0000-000000000014') is not null as u14 \gset
+do $$ begin
+  assert not exists (select 1 from balance_anchors where account_id='10000000-0000-0000-0000-000000000001'), 'T13u anchor removed';
+  raise notice 'T13 ok: opening balance anchor added; undo removes it';
 end $$;
 
 -- T7 forbidden operations

@@ -608,6 +608,48 @@
     .ib-note.ok { background:var(--green-light); border-color:var(--green); }
     .ib-note.warn { background:var(--yellow-light); border-color:var(--yellow); }
     .ib-note.err { background:var(--red-light); border-color:var(--red); }
+    /* ── Reconcile queue (Inbox) ─────────────────────────── */
+    .rq-bar-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    .rq-open-n { font-size:1.05rem; font-weight:800; }
+    .rq-status { font-size:0.78rem; color:var(--muted); margin-top:2px; line-height:1.4; }
+    .rq-status.err { color:var(--red); }
+    .rq-run { min-height:44px; padding:0 22px; border-radius:12px; border:none; font:inherit; font-size:0.9rem; font-weight:700; cursor:pointer; background:var(--accent); color:#fff; }
+    .rq-run:disabled { opacity:0.5; cursor:default; }
+    .rq-run:focus-visible { outline:3px solid var(--accent-2); outline-offset:2px; }
+    .rq-warn { font-size:0.78rem; color:var(--yellow); font-weight:600; margin-top:10px; line-height:1.4; }
+    .rq-month > summary, .rq-matched > summary { list-style:none; display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:52px; padding:0 16px; cursor:pointer; font-weight:700; font-size:0.9rem; }
+    .rq-month > summary::-webkit-details-marker, .rq-matched > summary::-webkit-details-marker { display:none; }
+    .rq-month > summary:focus-visible, .rq-matched > summary:focus-visible { outline:3px solid var(--accent-2); outline-offset:-3px; }
+    .rq-month[open] > summary .ae-chev, .rq-matched[open] > summary .ae-chev { transform:rotate(90deg); }
+    .rq-acct { font-size:0.68rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:var(--muted); padding:12px 16px 2px; border-top:1px solid var(--border); }
+    .rq-card { padding:12px 16px 14px; border-top:1px solid var(--border); }
+    .rq-acct + .rq-card { border-top:none; }
+    .rq-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+    .rq-kind { font-size:0.9rem; font-weight:800; }
+    .rq-date { font-size:0.74rem; color:var(--muted); white-space:nowrap; }
+    .rq-why { font-size:0.82rem; line-height:1.45; margin:4px 0 8px; }
+    .rq-sides { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px; }
+    .rq-side { border:1px solid var(--border); border-radius:10px; padding:8px 10px; background:var(--bg); min-width:0; }
+    .rq-side h4 { font-size:0.62rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:var(--muted); margin-bottom:4px; }
+    .rq-item + .rq-item { border-top:1px dashed var(--border); margin-top:6px; padding-top:6px; }
+    .rq-top { display:flex; justify-content:space-between; gap:8px; font-size:0.84rem; font-weight:600; font-variant-numeric:tabular-nums; }
+    .rq-top b { font-weight:700; white-space:nowrap; }
+    .rq-sub { font-size:0.72rem; color:var(--muted); overflow-wrap:anywhere; margin-top:1px; }
+    .rq-none { font-size:0.78rem; color:var(--muted); }
+    .rq-item.gone .rq-top { text-decoration:line-through; color:var(--muted); }
+    .rq-fix { font-size:0.82rem; line-height:1.45; background:var(--accent-light); border-radius:10px; padding:8px 10px; margin-bottom:10px; }
+    .rq-actions { display:flex; flex-wrap:wrap; gap:8px; }
+    .rq-actions .ex-btn { min-width:0; flex:1 1 auto; }
+    .rq-err { font-size:0.78rem; color:var(--red); margin:0 0 8px; line-height:1.4; }
+    .rq-amt-row { margin-bottom:10px; }
+    .rq-amt-row label { display:block; font-size:0.72rem; font-weight:600; color:var(--muted); }
+    .rq-form label { display:block; font-size:0.72rem; font-weight:600; color:var(--muted); margin-bottom:10px; }
+    .rq-form label .note-in { margin-top:4px; }
+    .rq-form select.note-in { appearance:auto; }
+    .rq-form .ro-line { margin-bottom:10px; }
+    .rq-match { padding:10px 16px; border-top:1px solid var(--border); display:flex; align-items:center; gap:10px; }
+    .rq-match .rq-sides { flex:1; margin:0; min-width:0; }
+    @media (max-width:519px) { .rq-sides { grid-template-columns:1fr; } .rq-match { flex-direction:column; align-items:stretch; } }
     /* ── Bank accounts (Settings) ────────────────────────── */
     .bk-acct + .bk-acct { border-top:1px solid var(--border); }
     .bk-acct > .ae-row { border-top:none; min-height:56px; }
@@ -4822,7 +4864,7 @@ const IB_STATUS = { uploaded: 'Stored', parsed: 'Read', failed: 'Failed', proces
 const IB_ROW_ERR = { bad_date: 'unreadable date', bad_direction: 'unknown Debit/credit value', bad_amount: 'unreadable amount',
   zero_amount: 'zero amount', bad_balance: 'unreadable balance', bad_currency: 'unreadable currency', short_row: 'row too short' };
 const IB_UNK = { unknown: 'no identifier yet', ambiguous: 'matches more than one account', currency_mismatch: "currency differs from the account's" };
-let IB = { files: [], unknownN: {}, detail: {}, open: null, busy: false, progress: '', notes: [], confirmDel: null, wired: false, loadError: '' };
+let IB = { files: [], unknownN: {}, detail: {}, open: null, busy: false, progress: '', notes: [], confirmDel: null, wired: false, loadError: '', parsed: false };
 
 const ibExt = name => { const m = /\.([A-Za-z0-9]+)$/.exec(String(name || '')); return m ? m[1].toLowerCase() : ''; };
 const ibWhen = iso => { try { return new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch(e) { return ''; } };
@@ -4927,13 +4969,14 @@ async function ibUpload(file) {
   if (!text) { IB.open = id; return note(`Stored for later reading (${IB_KIND[kind].toLowerCase()}).`, 'ok'); }
   const res = await ibParseStore(id, kind, text);
   IB.open = id; IB.detail[id] = { res };
+  if (!res.failed) IB.parsed = true;
   if (res.failed) return note('Stored, but not read. ' + res.failed, 'err');
   note(`Read ${res.total} lines: ${res.inserted} new, ${res.total - res.inserted} already known.` + (res.unknown.length ? ' Some lines need an account identifier (see below).' : ''), res.unknown.length || res.warn ? 'warn' : 'ok');
 }
 
 async function ibUploadAll(files) {
   if (IB.busy || !files.length) return;
-  IB.busy = true; IB.notes = [];
+  IB.busy = true; IB.notes = []; IB.parsed = false;
   try {
     for (let i = 0; i < files.length; i++) {
       IB.progress = files.length > 1 ? `Uploading ${i + 1} of ${files.length}…` : 'Uploading…'; ibDraw();
@@ -4942,6 +4985,7 @@ async function ibUploadAll(files) {
     }
   } finally { IB.busy = false; IB.progress = ''; }
   await ibLoad(); await ibLoadDetail(IB.open); ibDraw();
+  if (IB.parsed) { IB.parsed = false; await rqRun(); }                 // a run after each parse (once per batch)
 }
 
 async function ibLoad() {
@@ -4961,8 +5005,10 @@ async function renderInbox() {
   if (!box) return;
   try { if (!ACCOUNTS.length) await loadAccounts(); await ibLoad(); await ibLoadDetail(IB.open); IB.loadError = ''; }
   catch(e) { IB.loadError = bkErrText(e); }
+  await rqLoad();
   ibDraw();
   if (!IB.wired) { IB.wired = true; ibWire(box); }
+  if (!RQ.wired) { RQ.wired = true; rqWire(box); }
 }
 
 function ibRow(f) {
@@ -5006,8 +5052,10 @@ function ibDraw() {
       <input type="file" id="ibInput" multiple accept=".csv,.txt,.pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,text/csv,application/pdf,image/*" hidden>
     </div>
     ${IB.notes.length ? `<div class="ib-notes" role="status">${IB.notes.map(n => `<div class="ib-note ${n.tone}"><b>${escHtml(n.name)}</b> ${escHtml(n.text)}</div>`).join('')}</div>` : ''}
+    <div id="rqBox"></div>
     <div class="section-label">Files</div>
     <div class="card ae-card" id="ibList">${IB.files.length ? IB.files.map(ibRow).join('') : '<div class="ae-msg">No files yet. Upload a bank CSV to start.</div>'}</div>`;
+  rqDraw();
 }
 
 function ibWire(box) {
@@ -5039,20 +5087,24 @@ async function ibReparse(id) {
   const f = IB.files.find(x => x.id === id);
   if (!f || IB.busy) return;
   IB.busy = true; ibDraw();
+  let parsedOk = false;
   try {
     if (await dbCount('bank_lines', `?file_id=eq.${encodeURIComponent(id)}&link_kind=eq.accepted&select=id`)) {
       toast('Some lines of this file are linked to entries you accepted, so it cannot be re-parsed.'); return; }
     const text = await ibStorageGet(f.storage_path);
+    const oldIds = (await dbGetAll('bank_lines', `?file_id=eq.${encodeURIComponent(id)}&select=id&order=id.asc`)).map(x => x.id);
     await dbDelete('bank_lines', `?file_id=eq.${encodeURIComponent(id)}`);
     await dbDelete('bank_statements', `?file_id=eq.${encodeURIComponent(id)}`);
+    try { await rqSupersedeLines(oldIds); } catch(e) {}                   // open suggestions about the removed lines
     const res = await ibParseStore(id, f.kind, text);
-    IB.detail[id] = { res };
+    IB.detail[id] = { res }; parsedOk = !res.failed;
     toast(res.failed ? 'Not read: ' + res.failed : `Re-parsed: ${res.total} lines, ${res.inserted} new` + (res.unknown.length ? ', some still without an account' : ''));
   } catch(e) { toast('Re-parse failed: ' + bkErrText(e)); }
   finally {
     IB.busy = false;
     try { await ibLoad(); await ibLoadDetail(id); } catch(e) {}
     ibDraw();
+    if (parsedOk) await rqRun();
   }
 }
 
@@ -5064,7 +5116,9 @@ async function ibDelete(id) {
   try {
     if (await dbCount('bank_lines', `?file_id=eq.${encodeURIComponent(id)}&link_kind=eq.accepted&select=id`)) {
       toast('Some lines of this file are linked to entries you accepted, so it cannot be deleted.'); return; }
+    const oldIds = (await dbGetAll('bank_lines', `?file_id=eq.${encodeURIComponent(id)}&select=id&order=id.asc`)).map(x => x.id);
     await dbDelete('inbox_files', `?id=eq.${encodeURIComponent(id)}`);          // statements and lines go with it
+    try { await rqSupersedeLines(oldIds); } catch(e) {}                          // open suggestions about the removed lines
     let kept = false;
     try { await ibStorageDelete(f.storage_path); } catch(e) { kept = true; }
     if (IB.open === id) IB.open = null; delete IB.detail[id];
@@ -5072,9 +5126,528 @@ async function ibDelete(id) {
   } catch(e) { toast('Could not delete: ' + bkErrText(e)); }
   finally {
     IB.busy = false;
-    try { await ibLoad(); } catch(e) {}
+    try { await ibLoad(); await rqLoad(); } catch(e) {}
     ibDraw();
   }
+}
+
+// ── Reconcile: run the matcher, review what it finds (P2 build 4) ───────────
+// Spec: docs/p2-matcher.md. reconcile() (the pure matcher block above) is pure; this block loads its inputs, writes the links and the
+// proposals, and shows the queue. Nothing here changes the owner's entries: only rpc/recon_apply does, and only after an
+// explicit tap on Accept. Amounts, names and identifiers are shown on screen only, never written to the console.
+const RQ_LINE_COLS = 'id,account_id,date,amount,balance_after,line_no,counterparty_name,counterparty_ident,description,bank_ref,tx_id,tx_leg,ignored';
+const RQ_TX_COLS = 'id,date,type,status,account_id,to_account_id,amount,amount2,category,sub_category,notes,source,created_at,recurring_id,recurring_due';
+const RQ_KIND = { recurring_match: 'Recurring entry paid', confirm_proposed: 'Suggested entry confirmed', transfer_pair: 'Transfer between your accounts',
+  card_settlement: 'Credit card payment', duplicate: 'Possible duplicate', missing_in_app: 'In the bank, not in the app', missing_in_bank: 'In the app, not in the bank',
+  opening_anchor: 'Opening balance', unknown_account: 'Line without an account' };
+const RQ_MISMATCH = { amount: 'Amount differs', date: 'Date differs', account: 'Wrong account', amount2: 'Amount received differs' };
+const RQ_ALT = { keep: 'Keep entry', keep_both: 'Keep both', delete: 'Delete entry' };
+const RQ_STALE = ['40001', '23505', '23514', '55000', 'P0002'];     // stale expect, conflict, link target moved, already resolved, row gone
+let RQ = { open: [], lines: {}, txs: {}, matched: { n: 0, rows: [], show: false, loading: false }, unk: 0, running: false, busy: false,
+  status: '', tone: '', editId: null, err: {}, amtText: {}, monthOpen: {}, loadError: '', wired: false };
+
+async function dbRpc(fn, args) {
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify(args) });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+// All rows of a query, a page at a time (the API returns at most 1000 per request). qs needs a stable order.
+async function dbGetAll(table, qs) {
+  const out = [];
+  for (let off = 0; ; off += 1000) {
+    const rows = await dbGet(table, `${qs}&limit=1000&offset=${off}`);
+    out.push(...rows);
+    if (rows.length < 1000) return out;
+  }
+}
+async function rqByIds(table, select, ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 60) out.push(...await dbGet(table, `?id=in.(${ids.slice(i, i + 60).join(',')})&select=${select}`));
+  return out;
+}
+async function rqPool(items, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]); }));
+}
+const rqAddDays = (iso, n) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10) + n)).toISOString().slice(0, 10);
+function rqCanon(v) {
+  if (Array.isArray(v)) return v.map(rqCanon);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => [k, rqCanon(v[k])]));
+  return v;
+}
+const rqSame = (a, b) => JSON.stringify(rqCanon(a)) === JSON.stringify(rqCanon(b));
+const rqFields = p => ({ month: p.month, account_ids: [...p.account_ids].sort(), line_ids: p.line_ids, tx_ids: p.tx_ids, fix: p.fix, alternatives: p.alternatives,
+  effects: p.effects, reason: p.reason, confidence: p.confidence, matcher_version: p.matcher_version });
+
+// ── Run ─────────────────────────────────────────────────────────────────────
+// Loads accounts, identifiers, rules, statements, anchors, the bank lines and the entries of the covered period ±10 days
+// (every status), runs reconcile(), writes links and proposals. Idempotent: a second run with nothing new writes nothing.
+// Lines without an account are not given to the matcher: the Inbox lists them with the identifier to add.
+async function rqRunInner() {
+  if (!ACCOUNTS.length) await loadAccounts();
+  const [identifiers, rules, statements, anchors] = await Promise.all([
+    dbGetAll('account_identifiers', '?select=account_id,kind,value&order=id.asc'),
+    dbGetAll('recon_rules', '?select=key,account_id,type,category,sub_category,to_account_id,hits,pinned&order=id.asc'),
+    dbGetAll('bank_statements', '?select=account_id,period_from,period_to,opening_balance,chain_ok&order=period_from.asc,id.asc'),
+    dbGetAll('balance_anchors', '?select=account_id,as_of,kind,balance&order=as_of.asc,id.asc')]);
+  if (!statements.length) return { empty: true };
+  const lo = statements.reduce((m, s) => (s.period_from < m ? s.period_from : m), statements[0].period_from);
+  const hi = statements.reduce((m, s) => (s.period_to > m ? s.period_to : m), statements[0].period_to);
+  const [lines, txs] = await Promise.all([
+    dbGetAll('bank_lines', `?account_id=not.is.null&date=gte.${lo}&date=lte.${hi}&select=${RQ_LINE_COLS}&order=date.asc,id.asc`),
+    dbGetAll('transactions', `?date=gte.${rqAddDays(lo, -10)}&date=lte.${rqAddDays(hi, 10)}&select=${RQ_TX_COLS}&order=date.asc,id.asc`)]);
+  const out = reconcile({ accounts: ACCOUNTS, identifiers, rules, statements, anchors, lines, txs });
+  const r = { linked: 0, linkSkipped: 0, added: 0, refreshed: 0, reopened: 0, superseded: 0 };
+
+  // 1. links: no change to any entry (a plain write on the bank line; only while it is still free)
+  await rqPool(out.links, 6, async k => {
+    try {
+      const done = await dbPatch('bank_lines', `?id=eq.${encodeURIComponent(k.line_id)}&tx_id=is.null`, { tx_id: k.tx_id, tx_leg: k.leg, link_kind: 'matched' });
+      if (done.length) r.linked++; else r.linkSkipped++;
+    } catch(e) { r.linkSkipped++; }
+  });
+
+  // 2. proposals: only keys that do not exist yet are inserted, in any status (so a dismissed one never comes back, and a re-run
+  //    with nothing new sends no write at all; on_conflict + ignore-duplicates stays as the safety net for a second device)
+  const produced = new Map(out.proposals.map(p => [p.dedupe_key, p]));
+  const scopeLo = rnMonth(lo), scopeHi = rnMonth(hi);
+  const months = [scopeLo, scopeHi, ...out.proposals.map(p => p.month)].sort();
+  const existing = await dbGetAll('recon_proposals', `?month=gte.${months[0]}&month=lte.${months[months.length - 1]}` +
+    '&select=id,dedupe_key,status,month,account_ids,line_ids,tx_ids,fix,alternatives,effects,reason,confidence,matcher_version&order=id.asc');
+  const have = new Set(existing.map(x => x.dedupe_key)), fresh = [...produced.values()].filter(p => !have.has(p.dedupe_key));
+  for (let i = 0; i < fresh.length; i += 100) r.added += (await dbPostIgnore('recon_proposals', fresh.slice(i, i + 100), 'dedupe_key', 'id')).length;
+
+  // 3. open ones are refreshed when the matcher now says something else (their stale-check values), a superseded one whose data
+  //    came back is reopened, and an open one the run no longer produces (same accounts and months) is superseded
+  const examined = new Set([...statements.map(s => s.account_id), ...lines.map(l => l.account_id)]);
+  const stale = [];
+  await rqPool(existing.filter(x => x.status === 'open' || x.status === 'superseded'), 6, async ex => {
+    const p = produced.get(ex.dedupe_key), q = `?id=eq.${encodeURIComponent(ex.id)}&status=eq.${ex.status}`;
+    if (p && ex.status === 'superseded') { await dbPatch('recon_proposals', q, { ...rqFields(p), status: 'open', resolved_at: null }); r.reopened++; }
+    else if (p) { if (!rqSame(rqFields(ex), rqFields(p))) { await dbPatch('recon_proposals', q, rqFields(p)); r.refreshed++; } }
+    else if (ex.status === 'open' && ex.month >= scopeLo && ex.month <= scopeHi &&
+             (!(ex.account_ids || []).length || ex.account_ids.some(a => examined.has(a)))) stale.push(ex.id);
+  });
+  for (let i = 0; i < stale.length; i += 50) {
+    await dbPatch('recon_proposals', `?id=in.(${stale.slice(i, i + 50).join(',')})&status=eq.open`, { status: 'superseded', resolved_at: new Date().toISOString() });
+    r.superseded += Math.min(50, stale.length - i);
+  }
+  return r;
+}
+function rqSummary(r) {
+  if (r.empty) return 'No bank statements yet. Upload a bank CSV first.';
+  const bits = [];
+  if (r.linked) bits.push(`${r.linked} matched`);
+  if (r.added) bits.push(`${r.added} new to review`);
+  if (r.refreshed + r.reopened) bits.push(`${r.refreshed + r.reopened} updated`);
+  if (r.superseded) bits.push(`${r.superseded} no longer relevant`);
+  let t = bits.length ? 'Done: ' + bits.join(', ') + '.' : 'Up to date: nothing changed.';
+  if (r.linkSkipped) t += ` ${r.linkSkipped} match${r.linkSkipped > 1 ? 'es' : ''} could not be saved; reconcile again.`;
+  return t;
+}
+async function rqRun() {
+  if (RQ.running) return;
+  RQ.running = true; RQ.status = 'Reconciling…'; RQ.tone = ''; RQ.err = {}; rqDraw();
+  try { const r = await rqRunInner(); RQ.status = rqSummary(r); RQ.tone = r.linkSkipped ? 'err' : ''; }
+  catch(e) { RQ.status = 'Reconcile failed: ' + bkErrText(e); RQ.tone = 'err'; }
+  RQ.running = false;
+  try { await rqLoad(); } catch(e) {}
+  rqDraw();
+}
+// Proposals that point at lines which are about to disappear (file deleted or re-parsed) are no longer relevant.
+async function rqSupersedeLines(ids) {
+  if (!ids.length) return;
+  const gone = new Set(ids);
+  const hit = (await dbGetAll('recon_proposals', '?status=eq.open&select=id,line_ids&order=id.asc')).filter(p => (p.line_ids || []).some(x => gone.has(x))).map(p => p.id);
+  for (let i = 0; i < hit.length; i += 50) await dbPatch('recon_proposals', `?id=in.(${hit.slice(i, i + 50).join(',')})&status=eq.open`, { status: 'superseded', resolved_at: new Date().toISOString() });
+}
+
+// ── Load the queue ──────────────────────────────────────────────────────────
+async function rqLoad() {
+  try {
+    const props = await dbGetAll('recon_proposals', '?status=eq.open&select=*&order=month.desc,id.asc');
+    const lineIds = [...new Set(props.flatMap(p => p.line_ids || []))], txIds = [...new Set(props.flatMap(p => p.tx_ids || []))];
+    const [lines, txs, n, unk] = await Promise.all([rqByIds('bank_lines', RQ_LINE_COLS, lineIds), rqByIds('transactions', RQ_TX_COLS, txIds),
+      dbCount('bank_lines', '?link_kind=eq.matched&tx_id=not.is.null&select=id'), dbCount('bank_lines', '?account_id=is.null&select=id')]);
+    RQ.open = props; RQ.lines = Object.fromEntries(lines.map(l => [l.id, l])); RQ.txs = Object.fromEntries(txs.map(t => [t.id, t]));
+    RQ.matched.n = n; RQ.unk = unk; RQ.loadError = '';
+    if (RQ.matched.show) await rqLoadMatched();
+  } catch(e) { RQ.loadError = bkErrText(e); }
+}
+async function rqLoadMatched() {
+  const lines = await dbGet('bank_lines', `?link_kind=eq.matched&tx_id=not.is.null&select=${RQ_LINE_COLS}&order=date.desc,id.asc&limit=100`);
+  const txs = await rqByIds('transactions', RQ_TX_COLS, [...new Set(lines.map(l => l.tx_id))]);
+  RQ.matched.rows = lines;
+  txs.forEach(t => { RQ.txs[t.id] = t; });
+}
+
+// ── Words ───────────────────────────────────────────────────────────────────
+const rqCcy = id => (ACCT_BY_ID[id] || {}).currency || BASE_CCY;
+const rqAcct = id => acctLabel(ACCT_BY_ID[id]);
+const rqMoney = (n, acct) => (n == null ? 'unknown' : fmt(Number(n), 2, rqCcy(acct)));
+const rqDate = iso => { if (!iso) return '?'; const [y, m, d] = String(iso).split('-'); return `${+d} ${MONTHS_FULL[+m - 1].slice(0, 3)} ${y}`; };
+function rqPAcct(p) {
+  const l = (p.line_ids || []).map(id => RQ.lines[id]).find(Boolean), t = (p.tx_ids || []).map(id => RQ.txs[id]).find(Boolean);
+  return (l && l.account_id) || (t && t.account_id) || (p.account_ids || [])[0] || null;
+}
+const rqTitle = p => (p.kind === 'mismatch' ? RQ_MISMATCH[(p.reason || {}).code] || 'Entry differs from the bank' : RQ_KIND[p.kind] || p.kind);
+const rqNeedsAmount = p => !!(p.fix && p.fix[0] && p.fix[0].op === 'insert_tx' && p.fix[0].values.amount == null);
+function rqTxName(t) {
+  const what = t.type === 'Transfer' ? `transfer to ${rqAcct(t.to_account_id)}` : `${t.type.toLowerCase()}${t.category ? ' ' + t.category : ''}`;
+  return `the ${what} of ${rqMoney(t.amount, t.account_id)} on ${rqDate(t.date)}`;
+}
+function rqReason(p) {
+  const r = p.reason || {}, c = r.code, a = rqPAcct(p), m = n => rqMoney(n, a);
+  switch (p.kind) {
+    case 'recurring_match':
+      if (c === 'amount' || c === 'amount2') return `This looks like your recurring entry due ${rqDate(r.due)}, but the bank booked ${m(r.bank)} on ${rqDate(r.bank_date)}` + (r.app != null ? ` instead of ${m(r.app)}.` : '.');
+      return `This matches your recurring entry due ${rqDate(r.due)}. The bank booked it on ${rqDate(r.bank_date)}.`;
+    case 'confirm_proposed':
+      return c === 'amount' ? `A suggested entry looks like this bank line, but the amount differs (${m(r.app)} suggested, ${m(r.bank)} at the bank).`
+        : c === 'date' ? `A suggested entry looks like this bank line, but the date differs (${rqDate(r.app)} suggested, ${rqDate(r.bank)} at the bank).`
+        : 'A suggested entry matches this bank line. Confirming it makes it count.';
+    case 'mismatch':
+      return c === 'amount' ? `The bank says ${m(r.bank)}; your entry says ${m(r.app)}.`
+        : c === 'amount2' ? `The bank received ${m(r.bank)}; your entry ${r.app == null ? 'has no received amount yet' : 'says ' + m(r.app)}.`
+        : c === 'date' ? `Same amount, but the bank booked it on ${rqDate(r.bank)} and your entry is dated ${rqDate(r.app)}.`
+        : `The bank shows this on ${rqAcct(r.bank)}; your entry is on ${rqAcct(r.app)}.`;
+    case 'transfer_pair':
+      return c === 'needs_amount' ? 'Money arrived from another of your accounts in a different currency, and there is no matching line on the other side. Type the amount that left that account.'
+        : c === 'pair' ? 'Two bank lines on your own accounts cancel each other out, and there is no transfer in the app.'
+        : 'This bank line moves money to or from another of your accounts, and there is no transfer in the app.';
+    case 'card_settlement': return 'This payment settles your credit card. It is recorded as a transfer to the card, not as spending.';
+    case 'duplicate':
+      return c === 'linked_twin' ? 'Two entries for one bank line. One of them is already matched with the bank, so the other looks like a duplicate.'
+        : 'Two identical entries on the same day from different sources (for example typed by hand and imported).';
+    case 'missing_in_app':
+      return c === 'rule' ? 'In the bank but not in the app. The category was guessed from what you chose for this payee before.'
+        : 'In the bank but not in the app. Nothing is learned for this payee yet, so pick a category.';
+    case 'missing_in_bank':
+      return c === 'overdue_expected' ? `An expected recurring entry (due ${rqDate(r.due)}) never showed up in the bank.`
+        : c === 'transfer_half' ? `The ${r.leg === 'to' ? 'receiving' : 'sending'} side of this transfer is not in the bank file, but the other side is.`
+        : 'In the app but not in the bank file for this period. Keep it if the bank is slow to book it.';
+    case 'opening_anchor': return 'This account has no opening balance yet. The first statement lets us work it out.';
+    default: return '';
+  }
+}
+function rqInsertText(v) {
+  if (v.type === 'Transfer') return `Add a transfer ${v.amount == null ? '(type the amount below)' : 'of ' + rqMoney(v.amount, v.account_id)} from ${rqAcct(v.account_id)} to ${rqAcct(v.to_account_id)} on ${rqDate(v.date)}` +
+    (v.amount2 != null ? ` (${rqMoney(v.amount2, v.to_account_id)} received)` : '');
+  return `Add ${v.type === 'Income' ? 'an income' : 'an expense'} of ${rqMoney(v.amount, v.account_id)} on ${rqAcct(v.account_id)} (${v.category}${v.sub_category ? ' / ' + v.sub_category : ''}${v.notes ? `, “${v.notes}”` : ''}) dated ${rqDate(v.date)}`;
+}
+function rqPatchText(o) {
+  const t = RQ.txs[o.id] || {}, s = o.set || {}, e = o.expect || {}, parts = [];
+  if ('amount' in s) parts.push(`the amount ${rqMoney(e.amount, t.account_id)} → ${rqMoney(s.amount, t.account_id)}`);
+  if ('amount2' in s) parts.push(`the amount received ${e.amount2 == null ? 'none' : rqMoney(e.amount2, t.to_account_id)} → ${rqMoney(s.amount2, t.to_account_id)}`);
+  if ('date' in s) parts.push(`the date ${rqDate(e.date)} → ${rqDate(s.date)}`);
+  if ('account_id' in s) parts.push(`the account ${rqAcct(e.account_id ?? t.account_id)} → ${rqAcct(s.account_id)}`);
+  if ('to_account_id' in s) parts.push(`the destination ${rqAcct(e.to_account_id ?? t.to_account_id)} → ${rqAcct(s.to_account_id)}`);
+  ['category', 'sub_category', 'notes'].forEach(k => { if (k in s) parts.push(`the ${k.replace('_', '-')} to “${s[k] ?? ''}”`); });
+  const conf = s.status === 'confirmed' && e.status && e.status !== 'confirmed';
+  return (conf ? 'Confirm the entry' + (parts.length ? ' and change ' : '') : parts.length ? 'Change ' : 'Keep the entry') + parts.join(' and ');
+}
+function rqFixText(ops) {
+  if (!ops.length) return 'Nothing changes in your entries.';
+  const out = []; let links = 0, rule = null;
+  for (const o of ops) {
+    if (o.op === 'insert_tx') out.push(rqInsertText(o.values));
+    else if (o.op === 'patch_tx') out.push(rqPatchText(o));
+    else if (o.op === 'delete_tx') out.push('Delete ' + (RQ.txs[o.id] ? rqTxName(RQ.txs[o.id]) : 'the entry'));
+    else if (o.op === 'add_anchor') out.push(`Set the opening balance of ${rqAcct(o.account_id)} to ${rqMoney(o.balance, o.account_id)} (end of ${rqDate(o.as_of)})`);
+    else if (o.op === 'link') links++;
+    else if (o.op === 'learn_rule') rule = o;
+  }
+  let s = out.join('; ');
+  if (links) s += (s ? ' and link ' : 'Link ') + (links > 1 ? 'the bank lines' : 'the bank line');
+  if (rule && rule.category) s += `. Remember ${rule.category}${rule.sub_category ? ' / ' + rule.sub_category : ''} for this payee next time`;
+  return s + '.';
+}
+
+// ── Drawing ─────────────────────────────────────────────────────────────────
+function rqLineHtml(l) {
+  const name = String(l.counterparty_name || l.description || '').replace(/\s+/g, ' ').trim().slice(0, 70);
+  return `<div class="rq-item"><div class="rq-top"><span>${escHtml(rqDate(l.date))}</span><b>${escHtml(fmt(Number(l.amount), 2, rqCcy(l.account_id)))}</b></div>
+    <div class="rq-sub">${escHtml([rqAcct(l.account_id), name].filter(Boolean).join(' · '))}</div></div>`;
+}
+function rqTxHtml(t, id, gone) {
+  if (!t) return `<div class="rq-item"><div class="rq-sub">${escHtml(id ? 'This entry no longer exists.' : '')}</div></div>`;
+  const sign = t.type === 'Expense' ? -1 : t.type === 'Income' ? 1 : 0;
+  const what = t.type === 'Transfer' ? `Transfer → ${rqAcct(t.to_account_id)}` : `${t.category || ''}${t.sub_category ? ' / ' + t.sub_category : ''}`;
+  const date = t.status === 'expected' && t.recurring_due ? `due ${rqDate(t.recurring_due)}` : rqDate(t.date);
+  return `<div class="rq-item${gone ? ' gone' : ''}"><div class="rq-top"><span>${escHtml(date)}</span><b>${escHtml(fmt(sign * Number(t.amount), 2, rqCcy(t.account_id)))}</b></div>
+    <div class="rq-sub">${escHtml([rqAcct(t.account_id), what, t.status !== 'confirmed' ? t.status : '', t.notes].filter(Boolean).join(' · '))}${gone ? ' · will be deleted' : ''}</div></div>`;
+}
+function rqModel(p) {
+  const fix = p.fix || [], ins = fix.findIndex(o => o.op === 'insert_tx');
+  if (ins >= 0) {
+    const v = fix[ins].values, tr = v.type === 'Transfer', lk = leg => fix.some(x => x.op === 'link' && x.tx_id === '$' + ins && x.leg === leg);
+    return { mode: 'insert', idx: ins, v, tr, fromLocked: lk('from'), toLocked: tr && lk('to') };
+  }
+  const pi = fix.findIndex(o => o.op === 'patch_tx');
+  if (pi >= 0) {
+    const o = fix[pi], t = RQ.txs[o.id];
+    if (!t) return null;
+    return { mode: 'patch', idx: pi, o, t, v: { ...t, ...o.set }, tr: t.type === 'Transfer', amtKey: 'amount2' in o.set && !('amount' in o.set) ? 'amount2' : 'amount' };
+  }
+  return null;
+}
+const rqAmtText = n => (n == null ? '' : String(n).replace('.', ','));
+const rqAcctOpts = sel => liveAccounts().concat(ACCT_BY_ID[sel] && ACCT_BY_ID[sel].archived ? [ACCT_BY_ID[sel]] : [])
+  .map(a => `<option value="${a.id}"${a.id === sel ? ' selected' : ''}>${escHtml(acctLabel(a))} (${escHtml(a.currency)})</option>`).join('');
+function rqCatOpts(type, cur) {
+  const names = [...new Set([...(CATS_SEEN ? gridCategories(type === 'Income' ? 'Income' : 'Expense') : []), ...(CAT_ROWS || []).map(r => r.category)])].filter(Boolean);
+  if (cur && !names.includes(cur)) names.unshift(cur);
+  return names.map(n => `<option${n === cur ? ' selected' : ''}>${escHtml(n)}</option>`).join('');
+}
+const rqSubOpts = (cat, cur) => ['', ...new Set([...subCats(cat), ...(cur ? [cur] : [])])].map(n => `<option value="${escHtml(n)}"${n === (cur || '') ? ' selected' : ''}>${n ? escHtml(n) : '— none —'}</option>`).join('');
+function rqEditHtml(p) {
+  const m = rqModel(p);
+  if (!m) return '';
+  const v = m.v, a1 = v.account_id, sym = ccySymbol(rqCcy(m.mode === 'patch' && m.amtKey === 'amount2' ? v.to_account_id : a1));
+  const cross = m.tr && rqCcy(v.account_id) !== rqCcy(v.to_account_id);
+  const amtVal = m.mode === 'patch' ? v[m.amtKey] : v.amount;
+  const acctKey = m.mode === 'patch' ? ('to_account_id' in m.o.set ? 'to_account_id' : 'account_id' in m.o.set ? 'account_id' : null) : null;
+  return `<form class="rq-form" data-id="${p.id}" novalidate>
+    <div class="bk-2">
+      <label>Date<input class="note-in" type="date" name="date" value="${escHtml(v.date || '')}"></label>
+      <label>${m.mode === 'patch' && m.amtKey === 'amount2' ? 'Amount received' : 'Amount'}<span class="bk-amt"><span class="bk-sym" aria-hidden="true">${escHtml(sym)}</span>
+        <input class="note-in" name="amount" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${escHtml(rqAmtText(amtVal))}"></span></label>
+    </div>
+    ${m.mode === 'insert' && cross ? `<label>Amount received, optional<span class="bk-amt"><span class="bk-sym" aria-hidden="true">${escHtml(ccySymbol(rqCcy(v.to_account_id)))}</span>
+      <input class="note-in" name="amount2" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${escHtml(rqAmtText(v.amount2))}"></span></label>` : ''}
+    ${m.tr ? '' : `<div class="bk-2"><label>Category<select class="note-in" name="category">${rqCatOpts(v.type, v.category)}</select></label>
+      <label>Sub-category<select class="note-in" name="sub">${rqSubOpts(v.category, v.sub_category)}</select></label></div>`}
+    <label>Note<input class="note-in" name="notes" autocomplete="off" maxlength="200" value="${escHtml(v.notes || '')}"></label>
+    ${m.mode === 'insert' ? (m.fromLocked ? `<p class="ro-line">${m.tr ? 'From' : 'Account'}: ${escHtml(rqAcct(v.account_id))} <span class="ro-hint">(the bank line's account)</span></p>`
+        : `<label>${m.tr ? 'From account' : 'Account'}<select class="note-in" name="acct">${rqAcctOpts(v.account_id)}</select></label>`) +
+      (m.tr ? (m.toLocked ? `<p class="ro-line">To: ${escHtml(rqAcct(v.to_account_id))} <span class="ro-hint">(the bank line's account)</span></p>`
+        : `<label>To account<select class="note-in" name="to">${rqAcctOpts(v.to_account_id)}</select></label>`) : '')
+      : acctKey ? `<label>${acctKey === 'to_account_id' ? 'Destination account' : 'Account'}<select class="note-in" name="acct">${rqAcctOpts(v[acctKey])}</select></label>` : ''}
+    <div class="sheet-err" data-err role="alert">${escHtml(RQ.err[p.id] || '')}</div>
+    <div class="rq-actions"><button type="button" class="ex-btn" data-rq="cancel">Cancel</button>
+      <button type="submit" class="ex-btn primary"${RQ.busy ? ' disabled' : ''}>Accept with changes</button></div>
+  </form>`;
+}
+function rqCard(p) {
+  const fix = p.fix || [], gone = new Set(fix.filter(o => o.op === 'delete_tx').map(o => o.id));
+  const lines = (p.line_ids || []).map(id => RQ.lines[id]).filter(Boolean);
+  const txIds = p.tx_ids || [], bank = lines.map(rqLineHtml).join(''), app = txIds.map(id => rqTxHtml(RQ.txs[id], id, gone.has(id))).join('');
+  const sides = lines.length || txIds.length ? `<div class="rq-sides"><div class="rq-side"><h4>Bank</h4>${bank || '<div class="rq-none">No bank line</div>'}</div>
+    <div class="rq-side"><h4>Your entries</h4>${app || '<div class="rq-none">Nothing yet</div>'}</div></div>` : '';
+  const edit = RQ.editId === p.id, needs = rqNeedsAmount(p), empty = !fix.length, model = rqModel(p);
+  const keep = (p.alternatives || []).find(a => !(a.fix || []).length);
+  const alts = (p.alternatives || []).map((a, i) => ({ a, i })).filter(x => (x.a.fix || []).length);
+  const dis = RQ.busy || RQ.running ? ' disabled' : '';
+  const sym = needs ? ccySymbol(rqCcy(fix[0].values.account_id)) : '';
+  const actions = edit ? rqEditHtml(p) : `
+    ${RQ.err[p.id] ? `<p class="rq-err" role="alert">${escHtml(RQ.err[p.id])}</p>` : ''}
+    ${needs ? `<div class="rq-amt-row"><label>Amount that left ${escHtml(rqAcct(fix[0].values.account_id))}<span class="bk-amt"><span class="bk-sym" aria-hidden="true">${escHtml(sym)}</span>
+      <input class="note-in" inputmode="decimal" autocomplete="off" placeholder="0,00" data-rq-amt="${p.id}" value="${escHtml(RQ.amtText[p.id] || '')}"></span></label></div>` : ''}
+    <div class="rq-actions">
+      ${empty ? '' : `<button type="button" class="ex-btn primary" data-rq="accept" data-id="${p.id}"${dis}${needs && !(bkParseAmount(RQ.amtText[p.id]).n > 0) ? ' disabled' : ''}>Accept</button>`}
+      ${model && !empty ? `<button type="button" class="ex-btn" data-rq="edit" data-id="${p.id}"${dis}>Edit</button>` : ''}
+      ${alts.map(x => `<button type="button" class="ex-btn" data-rq="alt" data-id="${p.id}" data-i="${x.i}"${dis}>${escHtml(RQ_ALT[x.a.label] || x.a.label)}</button>`).join('')}
+      <button type="button" class="ex-btn" data-rq="dismiss" data-id="${p.id}"${dis}>${escHtml(keep ? RQ_ALT[keep.label] || keep.label : empty ? 'Keep as is' : 'Dismiss')}</button>
+    </div>`;
+  return `<div class="rq-card" data-prop="${p.id}" data-kind="${p.kind}">
+    <div class="rq-head"><span class="rq-kind">${escHtml(rqTitle(p))}${p.confidence === 'low' ? '<span class="rec-tag">Not sure</span>' : ''}</span><span class="rq-date">${escHtml(rqDate(p.reason && p.reason.bank_date || (lines[0] || {}).date || (RQ.txs[txIds[0]] || {}).date || p.month))}</span></div>
+    <p class="rq-why">${escHtml(rqReason(p))}</p>${sides}
+    ${edit ? '' : `<div class="rq-fix"><b>Suggested:</b> ${escHtml(rqFixText(fix))}</div>`}${actions}
+  </div>`;
+}
+function rqQueueHtml() {
+  if (RQ.loadError) return `<div class="card"><div class="ae-msg">Could not load the review queue: ${escHtml(RQ.loadError)}</div></div>`;
+  if (!RQ.open.length) return '<div class="card"><div class="ae-msg">Nothing to review. Upload a statement and tap Reconcile.</div></div>';
+  const key = p => { const a = rqPAcct(p), x = ACCT_BY_ID[a]; return [(x && x.sort) ?? 999, a || '']; };
+  const byMonth = {};
+  RQ.open.forEach(p => { (byMonth[p.month] = byMonth[p.month] || []).push(p); });
+  return Object.keys(byMonth).sort().reverse().map((m, i) => {
+    const ps = byMonth[m].sort((a, b) => key(a)[0] - key(b)[0] || (key(a)[1] < key(b)[1] ? -1 : 1) || (a.id < b.id ? -1 : 1));
+    const open = RQ.monthOpen[m] ?? i === 0, [y, mo] = m.split('-');
+    let last = null;
+    return `<details class="card ae-card rq-month" data-month="${m}"${open ? ' open' : ''}><summary><span>${MONTHS_FULL[+mo - 1]} ${y}<span class="ae-hint"> · ${ps.length} to review</span></span><span class="ae-chev" aria-hidden="true">›</span></summary>
+      ${ps.map(p => { const a = rqPAcct(p), head = a !== last ? `<div class="rq-acct">${escHtml(rqAcct(a))}</div>` : ''; last = a; return head + rqCard(p); }).join('')}</details>`;
+  }).join('');
+}
+function rqMatchedHtml() {
+  const M = RQ.matched;
+  if (!M.n && !M.show) return '';
+  const rows = M.rows.map(l => `<div class="rq-match"><div class="rq-sides"><div class="rq-side"><h4>Bank</h4>${rqLineHtml(l)}</div>
+      <div class="rq-side"><h4>Your entry</h4>${rqTxHtml(RQ.txs[l.tx_id], l.tx_id)}</div></div>
+      <button type="button" class="ex-btn" data-rq="unlink" data-id="${l.id}"${RQ.busy ? ' disabled' : ''}>Unlink</button></div>`).join('');
+  return `<details class="card ae-card rq-matched"${M.show ? ' open' : ''}><summary><span>Matched <span class="ae-hint">(${M.n})</span></span><span class="ae-chev" aria-hidden="true">›</span></summary>
+    ${M.loading ? '<div class="ae-msg">Loading…</div>' : rows || '<div class="ae-msg">Nothing matched yet.</div>'}
+    ${M.rows.length && M.n > M.rows.length ? `<div class="ae-msg">Showing the latest ${M.rows.length}.</div>` : ''}
+    ${M.rows.length ? '<div class="ae-msg">Matched lines changed nothing in your entries. Unlinking is undone by the next Reconcile unless you change the entry first.</div>' : ''}</details>`;
+}
+function rqDraw() {
+  const box = document.getElementById('rqBox');
+  if (!box) return;
+  box.innerHTML = `<div class="section-label">Review</div>
+    <div class="card"><div class="rq-bar-row"><div><div class="rq-open-n">${RQ.open.length} to review</div><div class="rq-status ${RQ.tone}" role="status" id="rqStatus">${escHtml(RQ.status)}</div></div>
+      <button type="button" class="rq-run" data-rq="run"${RQ.running || RQ.busy ? ' disabled' : ''}>${RQ.running ? 'Reconciling…' : 'Reconcile'}</button></div>
+      <p class="bk-help" style="margin-top:10px">Compares your bank lines with your entries. Exact matches are linked and change nothing; every suggestion that would change your entries waits here for your OK.</p>
+      ${RQ.unk ? `<p class="rq-warn">${RQ.unk} bank line${RQ.unk > 1 ? 's have' : ' has'} no account yet and ${RQ.unk > 1 ? 'are' : 'is'} left out. Add an identifier in Settings → Bank accounts, then Re-parse the file below.</p>` : ''}</div>
+    ${rqQueueHtml()}${rqMatchedHtml()}`;
+}
+
+// ── Actions ─────────────────────────────────────────────────────────────────
+function rqApplyError(e) {
+  let j = null; try { j = JSON.parse(e.message); } catch(_) {}
+  return j && RQ_STALE.includes(j.code) ? 'This changed since the last run — reconcile again.' : 'Not applied: ' + (j && j.message ? j.message : bkErrText(e));
+}
+async function rqApply(p, fix, label) {
+  if (RQ.busy) return;
+  RQ.busy = true; delete RQ.err[p.id]; rqDraw();
+  let ok = false;
+  try {
+    await dbRpc('recon_apply', fix ? { p_id: p.id, p_fix: fix } : { p_id: p.id });
+    ok = true; RQ.editId = null;
+    const back = async () => { await dbRpc('recon_undo', { p_id: p.id }); await rqLoad(); rqDraw(); };
+    showUndo(label, null, back);
+    afterMoneyWrite();
+  } catch(e) { RQ.err[p.id] = rqApplyError(e); }
+  RQ.busy = false;
+  try { await rqLoad(); } catch(e) {}
+  rqDraw();
+  return ok;
+}
+function rqAccept(id) {
+  const p = RQ.open.find(x => x.id === id);
+  if (!p || !(p.fix || []).length) return;
+  let fix = null;
+  if (rqNeedsAmount(p)) {
+    const a = bkParseAmount(RQ.amtText[id]);
+    if (a.err || !(a.n > 0)) { RQ.err[id] = 'Type the amount first.'; rqDraw(); return; }
+    fix = JSON.parse(JSON.stringify(p.fix)); fix[0].values.amount = a.n;
+  }
+  return rqApply(p, fix, `Accepted: ${rqTitle(p)}`);
+}
+async function rqDismiss(id) {
+  const p = RQ.open.find(x => x.id === id);
+  if (!p || RQ.busy) return;
+  RQ.busy = true; delete RQ.err[id]; rqDraw();
+  try {
+    const done = await dbPatch('recon_proposals', `?id=eq.${encodeURIComponent(id)}&status=eq.open`, { status: 'dismissed', resolved_at: new Date().toISOString() });
+    if (!done.length) RQ.err[id] = 'This changed since the last run — reconcile again.';
+    else showUndo('Dismissed. It will not come back.', null, async () => {
+      await dbPatch('recon_proposals', `?id=eq.${encodeURIComponent(id)}&status=eq.dismissed`, { status: 'open', resolved_at: null }); await rqLoad(); rqDraw(); });
+  } catch(e) { RQ.err[id] = 'Not saved: ' + bkErrText(e); }
+  RQ.busy = false;
+  try { await rqLoad(); } catch(e) {}
+  rqDraw();
+}
+function rqAlt(id, i) {
+  const p = RQ.open.find(x => x.id === id), a = p && (p.alternatives || [])[i];
+  if (a && (a.fix || []).length) rqApply(p, a.fix, `Accepted: ${RQ_ALT[a.label] || a.label}`);
+}
+async function rqOpenEdit(id) {
+  try { await loadCategoryMeta(); } catch(e) {}
+  RQ.editId = id; delete RQ.err[id]; rqDraw();
+}
+// Build the owner's edited fix from the form. Nothing is sent until it is valid.
+function rqBuildFix(p, f) {
+  const m = rqModel(p), g = n => (f.elements[n] ? f.elements[n].value : undefined), date = g('date');
+  const amt = bkParseAmount(g('amount'));
+  if (!bkValidDate(date)) return { err: 'Pick a valid date.' };
+  if (amt.err || !(amt.n > 0)) return { err: 'Enter an amount greater than zero.' };
+  const fix = JSON.parse(JSON.stringify(p.fix)), notes = (g('notes') || '').trim();
+  if (m.mode === 'insert') {
+    const v = fix[m.idx].values;
+    v.date = date; v.amount = amt.n;
+    if (notes) v.notes = notes; else delete v.notes;
+    if (f.elements.amount2) {
+      const t = (g('amount2') || '').trim(), b = t ? bkParseAmount(t) : null;
+      if (b && (b.err || !(b.n > 0))) return { err: 'The received amount must be greater than zero.' };
+      if (b) v.amount2 = b.n; else delete v.amount2;
+    }
+    if (!m.tr) {
+      const cat = g('category'), sub = g('sub');
+      if (!cat) return { err: 'Pick a category.' };
+      v.category = cat; if (sub) v.sub_category = sub; else delete v.sub_category;
+      fix.forEach(o => { if (o.op === 'learn_rule') { o.category = cat; o.sub_category = sub || null; } });   // an edited category is what gets remembered
+    }
+    if (f.elements.acct) v.account_id = g('acct');
+    if (f.elements.to) v.to_account_id = g('to');
+    if (m.tr && v.account_id === v.to_account_id) return { err: 'The two accounts must differ.' };
+    return { fix };
+  }
+  const o = fix[m.idx], t = m.t, set = o.set.status ? { status: o.set.status } : {};
+  const cents = x => Math.round(Number(x) * 100);
+  if (date !== t.date) set.date = date;
+  if (cents(amt.n) !== cents(t[m.amtKey])) set[m.amtKey] = amt.n;
+  if (notes !== (t.notes || '')) set.notes = notes || null;
+  if (!m.tr) {
+    const cat = g('category'), sub = g('sub') || null;
+    if (!cat) return { err: 'Pick a category.' };
+    if (cat !== t.category) set.category = cat;
+    if (sub !== (t.sub_category || null)) set.sub_category = sub;
+  }
+  if (f.elements.acct) { const k = 'to_account_id' in o.set ? 'to_account_id' : 'account_id'; if (g('acct') !== t[k]) set[k] = g('acct'); }
+  o.expect = { ...(o.expect && o.expect.status !== undefined ? { status: o.expect.status } : { status: t.status }),
+    ...Object.fromEntries(Object.keys(set).filter(k => k !== 'status').map(k => [k, t[k] ?? null])) };
+  o.set = set;
+  return { fix };
+}
+function rqSubmitEdit(f) {
+  const p = RQ.open.find(x => x.id === f.dataset.id);
+  if (!p || RQ.busy) return;
+  const r = rqBuildFix(p, f);
+  if (r.err) { f.querySelector('[data-err]').textContent = r.err; return; }
+  rqApply(p, r.fix, `Accepted with your changes: ${rqTitle(p)}`);
+}
+async function rqUnlink(lineId) {
+  const l = RQ.matched.rows.find(x => x.id === lineId);
+  if (!l || RQ.busy) return;
+  RQ.busy = true; rqDraw();
+  try {
+    const done = await dbPatch('bank_lines', `?id=eq.${encodeURIComponent(lineId)}&link_kind=eq.matched`, { tx_id: null, tx_leg: null, link_kind: null });
+    if (done.length) showUndo('Unlinked', null, async () => {
+      await dbPatch('bank_lines', `?id=eq.${encodeURIComponent(lineId)}&tx_id=is.null`, { tx_id: l.tx_id, tx_leg: l.tx_leg, link_kind: 'matched' }); await rqLoad(); rqDraw(); });
+    else toast('This line is no longer linked.');
+  } catch(e) { toast('Could not unlink: ' + bkErrText(e)); }
+  RQ.busy = false;
+  try { await rqLoad(); } catch(e) {}
+  rqDraw();
+}
+function rqWire(box) {
+  box.addEventListener('click', ev => {
+    const t = ev.target.closest('[data-rq]');
+    if (!t) return;
+    const id = t.dataset.id;
+    switch (t.dataset.rq) {
+      case 'run':     rqRun(); break;
+      case 'accept':  rqAccept(id); break;
+      case 'edit':    rqOpenEdit(id); break;
+      case 'cancel':  RQ.editId = null; rqDraw(); break;
+      case 'dismiss': rqDismiss(id); break;
+      case 'alt':     rqAlt(id, +t.dataset.i); break;
+      case 'unlink':  rqUnlink(id); break;
+    }
+  });
+  box.addEventListener('submit', ev => { const f = ev.target.closest('form.rq-form'); if (f) { ev.preventDefault(); rqSubmitEdit(f); } });
+  box.addEventListener('input', ev => {
+    const inp = ev.target.closest('[data-rq-amt]');
+    if (inp) {                                           // Accept stays off until the amount is a number above zero
+      const id = inp.dataset.rqAmt; RQ.amtText[id] = inp.value; delete RQ.err[id];
+      const b = inp.closest('.rq-card').querySelector('[data-rq="accept"]');
+      if (b) b.disabled = !(bkParseAmount(inp.value).n > 0);
+    }
+    const e = ev.target.closest('.rq-form') && ev.target.closest('.rq-form').querySelector('[data-err]'); if (e) e.textContent = '';
+  });
+  box.addEventListener('change', ev => {
+    if (ev.target.name !== 'category') return;
+    const f = ev.target.closest('.rq-form'), sub = f.elements.sub;
+    if (sub) sub.innerHTML = rqSubOpts(ev.target.value, '');
+  });
+  box.addEventListener('toggle', ev => {
+    const d = ev.target;
+    if (d.matches('details.rq-month')) RQ.monthOpen[d.dataset.month] = d.open;
+    else if (d.matches('details.rq-matched') && d.open !== RQ.matched.show) {
+      RQ.matched.show = d.open;
+      if (d.open) { RQ.matched.loading = true; rqLoadMatched().catch(() => {}).then(() => { RQ.matched.loading = false; rqDraw(); }); }
+    }
+  }, true);
 }
 
 // ── Recurring: date logic (pure: no DOM, no network) ────────────────────────

@@ -17,7 +17,7 @@ output; never read row data from the real database; nothing is auto-applied; don
 | 1 | CSV parsers (current account + savings), pure, with tests | Sonnet, medium | Header rows and value formats (below) | **now** (pure code) |
 | 2 | Settings → Bank accounts: identifiers, opening balances, learned rules | Sonnet, medium | Nothing to build; afterwards: type the identifiers and opening balances in the app | **now** |
 | 3 | Inbox: upload, parse, store | Sonnet, medium | One real upload from the phone and one from the desktop to check | after 0 and 1 |
-| 4 | Matcher run + review queue (accept / edit / dismiss / undo) | **Sonnet, high** | Review the first real month on the desktop | after 2 and 3 |
+| 4 | Matcher run + review queue (accept / edit / dismiss / undo) | **Sonnet, high** | Review the first real month on the desktop | **built 2026-12-01** (owner review pending) |
 | 5 | Balance check screen + month sign-off | Sonnet, medium | Opening balances (or accept the `opening_anchor` proposals) | after 4 |
 | later | Card PDF → `bank_lines` on the card account; receipts → `proposed` | P4 | | |
 
@@ -131,6 +131,41 @@ Prompt:
 >   whitelist (the SQL itself is covered by `tests/db/run.sh`, run it too); UI smoke for each proposal kind with the
 >   synthetic E1–E15 world from `tests/recon-matcher.test.js`; `neverCounted` must still pass (open proposals change no
 >   total).
+
+**As built (2026-12-01, branch `claude/zen-bardeen-56g5gb`):** Inbox tab: *Review* section between Upload and Files
+(`rq*` helpers in `index.html`, tests in `ui-smoke` steps `reconQueue` and `proposalsNeverCount`, synthetic world in
+`tests/recon-world.js`). Decisions an incoming session should not re-derive:
+- **Run** (`rqRun`): button "Reconcile" and once after each upload batch / re-parse. Reads accounts, identifiers, rules,
+  statements, anchors, the bank lines inside the statements' overall period and every entry (all statuses, all currencies)
+  in that period ±10 days; pages of 1000. Lines **with no account are not given to the matcher** (so no `unknown_account`
+  proposals are ever written): the Inbox lists them ("Needs account") and the Review box shows how many are left out.
+- **Writes:** links = `PATCH bank_lines?id=eq.X&tx_id=is.null` (link_kind `matched`, 6 at a time); proposals are inserted
+  **only for keys that do not exist in any status** (`on_conflict=dedupe_key` + ignore-duplicates stays as the safety net),
+  so a re-run with nothing new sends **no write request at all** (tested). An *open* proposal whose key is produced again
+  but whose content differs is **refreshed in place** (its stale-check `expect` values, reason, effects; otherwise an
+  edited entry could never be accepted); a *superseded* proposal whose key is produced again is **reopened** (the data came
+  back); an *open* one that is no longer produced, in the statements' months and on an examined account, is **superseded**.
+  Accepted and dismissed proposals are never touched. Deleting or re-parsing a file supersedes the open proposals that point
+  at its lines (they would otherwise reference rows that no longer exist).
+- **Queue:** grouped by month (newest open) and account; card = kind, reason in words, bank line(s) | entries side by side,
+  the fix as a sentence, Accept / Edit / alternatives / Dismiss. An alternative with an empty fix (keep, keep both) is
+  the Dismiss button's label; an alternative with a fix (delete) is its own button and calls `recon_apply(p_id, alt.fix)`.
+  A proposal with an empty primary fix (`transfer_half`) has no Accept, only "Keep as is". Edit rebuilds the fix from the
+  form (insert: date, amount, received amount, category, sub-category, note; the account is fixed while a line is linked to
+  it; patch: only fields that differ from the entry go into `set`, with their old value in `expect`); an edited category /
+  sub-category rewrites the `learn_rule` op. `needs_amount`: an inline amount field, Accept disabled until it is > 0.
+  Errors with code 40001 / 23505 / 23514 / 55000 / P0002 → "This changed since the last run — reconcile again."
+  (cleared when the owner reconciles). Undo (~5 s) = `recon_undo` for accept, a PATCH back to `open` for dismiss and a
+  re-link for Unlink. After accept / undo: `afterMoneyWrite()`.
+- **Matched (n):** `link_kind = matched` with a leg, newest 100, lazy-loaded; Unlink frees the line only. **The next run links
+  the same pair again** (nothing remembers an unlink; the page says so): change the entry first.
+- **Not built / known:** no list of dismissed proposals and no reopen button; the learn-rule-on-link of matcher spec §5 is not
+  written by the run; inbox_files stay `parsed` (the `processed` status is not set); an entry deleted *after* its proposal
+  was accepted frees the line but the accepted key blocks a new proposal for it (use Undo, or Unlink + edit); no batch accept.
+- **Tests:** `tests/fake-rest.js` has `recon_proposals` (CHECKs, unique `dedupe_key`), `offset`, the bank-line link CHECK and
+  `rpc/recon_apply` / `rpc/recon_undo` mirroring `private.recon_exec` (whitelist, stale checks, error codes, atomic with
+  in-place rollback). `tests/db/p2-recon-apply.sql` T11–T13 (+T5) check on real Postgres the operations the UI uses and the
+  fake assumes: two-leg transfer, typed amount, account patch + link, anchor, FK set-null keeping leg and kind.
 
 ### 5 — Balance check (Sonnet, medium)
 

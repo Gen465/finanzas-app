@@ -4,6 +4,7 @@
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
 const { fixtures, createFakeRest } = require('./fake-rest');
+const { seedReconWorld } = require('./recon-world');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUT = process.env.OUT || path.join(require('os').tmpdir(), 'finanzas-ui');
@@ -900,6 +901,267 @@ async function inbox(browser) {
   await ctx.close();
 }
 
+
+// ── Reconcile: run + review queue, on the synthetic E1–E15 world (tests/recon-world.js) ──────────────────────────────
+const NOW_RQ = new Date(2026, 9, 31, 10, 0, 0);
+async function reconQueue(browser) {
+  console.log('\n— Reconcile: run, review queue, accept / edit / dismiss / undo, matched + unlink (E1–E15)');
+  const { page, ctx, rest, errors } = await newPage(browser, { now: NOW_RQ, seed: seedReconWorld, viewport: { width: 1000, height: 1100 } });
+  const logs = []; page.on('console', m => logs.push(m.text()));
+  const db = rest.db, snap = x => JSON.stringify(x);
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.nav-btn[data-tab="inbox"]');
+  await page.waitForSelector('#rqBox .rq-run');
+  const idle = () => page.waitForFunction(() => { const b = document.querySelector('.rq-run'); return b && !b.disabled && !/Reconciling/.test(b.textContent); });
+  const status = () => page.textContent('#rqStatus');
+  const prop = (kind, pred) => db.recon_proposals.find(p => p.kind === kind && p.status === 'open' && (!pred || pred(p)));
+  const sel = p => `.rq-card[data-prop="${p.id}"]`;
+  const gone = async p => page.waitForSelector(sel(p), { state: 'detached' });
+  const tx = id => db.transactions.find(t => t.id === id);
+  const line = id => db.bank_lines.find(l => l.id === id);
+  const accept = async p => { await page.click(`${sel(p)} [data-rq="accept"]`); await page.waitForSelector('#undoBar.show'); await gone(p); };
+  const undo = async () => { await page.click('#undoBar button'); await page.waitForFunction(() => !document.querySelector('#undoBar.show') && /Undone/.test(document.getElementById('toast').textContent)); await idle(); };
+  const writes = from => rest.log.slice(from).filter(l => l.method !== 'GET' && l.method !== 'HEAD');
+
+  // before the first run: nothing to review, the unmatched-account line is only mentioned
+  ok(/Nothing to review/.test(await page.textContent('#rqBox')), 'queue starts empty');
+  ok(/1 bank line has no account yet/.test(await page.textContent('#rqBox')), 'a line without an account is left out and mentioned');
+  const ledger0 = snap(db.transactions);
+
+  // ── first run
+  await page.click('.rq-run');
+  await page.waitForFunction(() => /Done:/.test(document.getElementById('rqStatus').textContent));
+  await idle();
+  ok(/6 matched, 15 new to review/.test(await status()), `run summary: 6 matched, 15 new (${(await status()).trim()})`);
+  const linked = db.bank_lines.filter(l => l.tx_id);
+  ok(linked.length === 6 && linked.every(l => l.link_kind === 'matched' && l.tx_leg === 'from'), 'six exact matches are linked (E1, E2×2, E9, E10, E11), none of them as accepted');
+  ok(['l-e1:t-e1', 'l-e2a:t-e2a', 'l-e2b:t-e2b', 'l-e9:t-e9a', 'l-e10:t-e10', 'l-e11:t-e11'].every(x => line(x.split(':')[0]).tx_id === x.split(':')[1]), 'links follow the worked examples (same amounts pair in date order)');
+  ok(db.recon_proposals.length === 15 && db.recon_proposals.every(p => p.status === 'open' && p.matcher_version === 'm1'), '15 proposals stored, all open');
+  const by = {}; db.recon_proposals.forEach(p => { const k = p.kind + (p.kind === 'mismatch' ? ':' + p.reason.code : ''); by[k] = (by[k] || 0) + 1; });
+  const want = { 'recurring_match': 1, 'mismatch:amount': 2, 'mismatch:date': 1, 'mismatch:account': 1, 'transfer_pair': 2, 'card_settlement': 1, 'duplicate': 1, 'missing_in_app': 1, 'missing_in_bank': 2, 'confirm_proposed': 1, 'opening_anchor': 2 };
+  ok(Object.keys(want).every(k => by[k] === want[k]) && Object.keys(by).length === Object.keys(want).length, 'every kind appears once or twice as designed ' + JSON.stringify(by));
+  ok(!db.recon_proposals.some(p => p.kind === 'unknown_account') && line('l-un').tx_id == null, 'the line without an account produces nothing');
+  ok(snap(db.transactions) === ledger0, 'the run changed no entry: nothing is auto-applied');
+  ok(db.bank_statements.length === 2 && db.recon_rules.length === 3, 'statements and rules untouched');
+  ok(/^15 to review$/.test((await page.textContent('.rq-open-n')).trim()), 'header counts 15 to review');
+  ok(await page.$$eval('.rq-card', c => c.length) === 15, 'one card per proposal');
+  ok(/Matched\s*\(6\)/.test(await page.textContent('.rq-matched > summary')), 'Matched (6) section');
+  await shot(page, 'recon-1-queue');
+
+  // card content: reason in words, bank line and entry side by side, the fix as a sentence
+  const e4 = prop('mismatch', p => p.reason.code === 'amount' && p.tx_ids[0] === 't-e4');
+  const c4 = await page.textContent(sel(e4));
+  ok(/Amount differs/.test(c4) && /The bank says 62,40.*your entry says 62,04/.test(c4), 'amount mismatch: reason in plain words');
+  ok(/Bank/.test(c4) && /Your entries/.test(c4) && /SUPER DEMO 123/.test(c4) && /-62,40/.test(c4) && /Super/.test(c4), 'bank line and entry are shown side by side');
+  ok(/Change the amount 62,04.*→ 62,40.*and link the bank line/.test(c4), 'fix as a sentence: "Change the amount 62,04 € → 62,40 €"');
+  const e7 = prop('missing_in_app');
+  ok(/Add an expense of 18,00.*Otros.*PARKING CITY.*12 Oct 2026.*link the bank line.*Remember Otros for this payee/.test(await page.textContent(sel(e7))), 'missing in app: the entry to add is described (category Otros, note from the payee)');
+  ok(/Not sure/.test(await page.textContent(sel(e7))) && /pick a category/.test(await page.textContent(sel(e7))), 'no learned rule: flagged as not sure');
+  ok(/matches your recurring entry|looks like your recurring entry due 6 Oct 2026.*13,49.*instead of 12,99/.test(await page.textContent(sel(prop('recurring_match')))), 'recurring: due date and the different amount in words');
+  const months = await page.$$eval('.rq-month', m => m.map(x => x.dataset.month));
+  ok(months.join() === '2026-10-01', 'grouped by month');
+  ok((await page.$$eval('.rq-acct', a => a.map(x => x.textContent))).join() === 'CUR,SAV1,MXS', 'and by account, in account order (CUR, SAV1, MXS)');
+
+  // ── re-run changes nothing
+  const before = { p: snap(db.recon_proposals), l: snap(db.bank_lines), t: snap(db.transactions), r: snap(db.recon_rules), a: snap(db.balance_anchors) }, n0 = rest.log.length;
+  await page.click('.rq-run'); await page.waitForFunction(() => /Up to date/.test(document.getElementById('rqStatus').textContent)); await idle();
+  ok(snap(db.recon_proposals) === before.p && snap(db.bank_lines) === before.l && snap(db.transactions) === before.t && snap(db.recon_rules) === before.r && snap(db.balance_anchors) === before.a, 're-run: proposals, links, entries, rules and anchors are identical');
+  ok(writes(n0).length === 0, 're-run: not a single write request');
+  ok(/Up to date: nothing changed/.test(await status()), 're-run says so');
+
+  // ── an open proposal the data no longer produces is superseded; when the data returns it is reopened
+  const e12 = prop('missing_in_bank', p => p.tx_ids[0] === 't-e12');
+  const e12row = db.transactions.splice(db.transactions.findIndex(t => t.id === 't-e12'), 1)[0];
+  await page.click('.rq-run'); await page.waitForFunction(() => /no longer relevant/.test(document.getElementById('rqStatus').textContent)); await idle();
+  ok(e12.status === 'superseded' && e12.resolved_at && !(await page.$(sel(e12))), 'entry gone → its open proposal is superseded and leaves the queue');
+  db.transactions.push(e12row);
+  await page.click('.rq-run'); await page.waitForFunction(() => /1 updated/.test(document.getElementById('rqStatus').textContent)); await idle();
+  ok(e12.status === 'open' && e12.resolved_at == null && db.recon_proposals.filter(p => p.dedupe_key === e12.dedupe_key).length === 1 && !!(await page.$(sel(e12))), 'data back → the same proposal is reopened, not duplicated');
+
+  // ── accept (E4, amount) → Undo → accept again
+  await accept(e4);
+  ok(tx('t-e4').amount === 62.4 && line('l-e4').tx_id === 't-e4' && line('l-e4').link_kind === 'accepted' && e4.status === 'accepted', 'Accept: the amount is fixed and the line linked as accepted');
+  ok(rest.log.some(l => l.table === 'rpc/recon_apply' && l.body.p_id === e4.id && !('p_fix' in l.body)), 'Accept calls rpc/recon_apply with the proposal id only');
+  await undo();
+  ok(tx('t-e4').amount === 62.04 && line('l-e4').tx_id == null && e4.status === 'open' && !!(await page.$(sel(e4))), 'Undo: amount, link and status restored; the card is back');
+  await accept(e4);
+  ok(tx('t-e4').amount === 62.4, 'accepted again');
+
+  // ── recurring match (E3): the P1 Confirm, scheduled date kept
+  const e3 = prop('recurring_match');
+  await accept(e3);
+  const t3 = tx('t-e3');
+  ok(t3.status === 'confirmed' && t3.date === '2026-10-04' && t3.amount === 13.49 && t3.recurring_due === '2026-10-06' && t3.source === 'recurring' && line('l-e3').tx_id === 't-e3', 'recurring: confirmed with the bank date and amount, recurring_due kept');
+
+  // ── edit a missing-in-app proposal: category, sub-category, note, date, amount; the learned rule follows
+  await page.click(`${sel(e7)} [data-rq="edit"]`);
+  await page.waitForSelector(`${sel(e7)} form.rq-form`);
+  ok(/the bank line's account/.test(await page.textContent(`${sel(e7)} form`)), 'edit: the account is shown, not editable, because the line is on it');
+  await (await page.$(sel(e7))).scrollIntoViewIfNeeded(); await shot(page, 'recon-edit-form');
+  await page.selectOption(`${sel(e7)} select[name=category]`, 'Transporte');
+  await page.selectOption(`${sel(e7)} select[name=sub]`, 'Gasolina');
+  await page.fill(`${sel(e7)} input[name=notes]`, 'edited note');
+  await page.fill(`${sel(e7)} input[name=amount]`, '18,5');
+  await page.fill(`${sel(e7)} input[name=date]`, '2026-10-13');
+  await page.fill(`${sel(e7)} input[name=amount]`, '0');
+  await page.click(`${sel(e7)} [type=submit]`);
+  ok(/greater than zero/.test(await page.textContent(`${sel(e7)} [data-err]`)) && e7.status === 'open', 'edit: a zero amount is refused before anything is sent');
+  await page.fill(`${sel(e7)} input[name=amount]`, '18,5');
+  await page.click(`${sel(e7)} [type=submit]`);
+  await page.waitForSelector('#undoBar.show'); await gone(e7);
+  const call = rest.log.filter(l => l.table === 'rpc/recon_apply' && l.body.p_id === e7.id).pop();
+  const ins = call.body.p_fix.find(o => o.op === 'insert_tx').values, lr = call.body.p_fix.find(o => o.op === 'learn_rule');
+  ok(ins.category === 'Transporte' && ins.sub_category === 'Gasolina' && ins.notes === 'edited note' && ins.amount === 18.5 && ins.date === '2026-10-13' && ins.account_id === 'CUR' && ins.bank_ref === line('l-e7').bank_ref, 'edit: rpc/recon_apply gets the edited fix (p_fix)');
+  ok(lr.category === 'Transporte' && lr.sub_category === 'Gasolina', 'edit: the learn_rule op is rewritten with the edited category');
+  const made = db.transactions.find(t => t.bank_ref === line('l-e7').bank_ref);
+  ok(made && made.category === 'Transporte' && made.amount === 18.5 && made.status === 'confirmed' && made.source === 'bank_csv' && line('l-e7').tx_id === made.id, 'edit: the entry exists with the edited values and is linked');
+  ok(db.recon_rules.some(r => r.key === 'NAME:PARKING CITY' && r.category === 'Transporte' && r.sub_category === 'Gasolina' && r.hits === 1), 'edit: the payee is remembered with the edited category');
+  ok(rest.violations.length === 0, 'no from_account / month_year / currency sent');
+
+  // ── edit a mismatch (date): the patch is rebuilt from the form, the stale guard stays
+  const e15 = prop('mismatch', p => p.reason.code === 'date');
+  await page.click(`${sel(e15)} [data-rq="edit"]`);
+  await page.waitForSelector(`${sel(e15)} form.rq-form`);
+  ok(await page.$eval(`${sel(e15)} input[name=date]`, e => e.value) === '2026-10-01', 'edit (patch): the form starts from the proposed value');
+  await page.fill(`${sel(e15)} input[name=date]`, '2026-10-02');
+  await page.click(`${sel(e15)} [type=submit]`);
+  await page.waitForSelector('#undoBar.show'); await gone(e15);
+  const op15 = rest.log.filter(l => l.table === 'rpc/recon_apply' && l.body.p_id === e15.id).pop().body.p_fix.find(o => o.op === 'patch_tx');
+  ok(JSON.stringify(op15.set) === '{"date":"2026-10-02"}' && op15.expect.status === 'confirmed' && op15.expect.date === '2026-10-09', 'edit (patch): only the changed field is sent, with its old value as the guard');
+  ok(tx('t-e15').date === '2026-10-02' && line('l-e15').tx_id === 't-e15', 'edit (patch): the owner\'s date is used and the line is linked');
+
+  // ── needs_amount: Accept stays off until the amount is typed
+  const na = prop('transfer_pair', p => p.reason.code === 'needs_amount');
+  ok(await page.$eval(`${sel(na)} [data-rq="accept"]`, b => b.disabled), 'needs_amount: Accept is disabled');
+  ok(/Type the amount that left/i.test(await page.textContent(sel(na))) && /Amount that left CUR/.test(await page.textContent(sel(na))), 'needs_amount: the card asks for the amount that left the euro account');
+  for (const bad of ['abc', '0', '-5']) { await page.fill(`${sel(na)} [data-rq-amt]`, bad); ok(await page.$eval(`${sel(na)} [data-rq="accept"]`, b => b.disabled), `needs_amount: "${bad}" does not enable Accept`); }
+  await page.fill(`${sel(na)} [data-rq-amt]`, '24,50');
+  await (await page.$(sel(na))).scrollIntoViewIfNeeded(); await shot(page, 'recon-needs-amount');
+  ok(!(await page.$eval(`${sel(na)} [data-rq="accept"]`, b => b.disabled)), 'needs_amount: a valid amount enables Accept');
+  await accept(na);
+  const nx = db.transactions.find(t => t.type === 'Transfer' && t.to_account_id === 'MXS' && t.id !== 't-e11');
+  ok(nx && nx.account_id === 'CUR' && nx.amount === 24.5 && nx.amount2 === 500 && nx.status === 'confirmed' && line('l-na').tx_id === nx.id && line('l-na').tx_leg === 'to', 'needs_amount: transfer created with the typed euros and the bank\'s 500 pesos (never converted); the pesos line is its "to" leg');
+
+  // ── Dismiss stays dismissed (E8, "Keep entry")
+  const e8 = prop('missing_in_bank', p => p.tx_ids[0] === 't-e8');
+  ok(/Keep entry/.test(await page.textContent(`${sel(e8)} [data-rq="dismiss"]`)) && /Delete the expense Fiesta of 35,00/.test(await page.textContent(sel(e8))), 'missing in bank: "Keep entry" is the dismiss button; the sentence says what Accept would delete');
+  await page.click(`${sel(e8)} [data-rq="dismiss"]`); await page.waitForSelector('#undoBar.show'); await gone(e8);
+  ok(e8.status === 'dismissed' && !!tx('t-e8'), 'Dismiss: status dismissed, the entry is untouched');
+  const n1 = rest.log.length;
+  await page.click('.rq-run'); await page.waitForFunction(() => /Done|Up to date/.test(document.getElementById('rqStatus').textContent)); await idle();
+  ok(e8.status === 'dismissed' && db.recon_proposals.filter(p => p.dedupe_key === e8.dedupe_key).length === 1 && !(await page.$(sel(e8))), 'a dismissed proposal is not recreated or reopened by a re-run');
+  // the accepted pesos transfer has a euro side inside CUR's coverage with no bank line: that is a new, legitimate card (the only write)
+  const w1 = writes(n1);
+  const half = prop('missing_in_bank', p => p.reason.code === 'transfer_half');
+  ok(w1.length === 1 && w1[0].method === 'POST' && w1[0].table === 'recon_proposals' && w1[0].body.length === 1 && !!half && half.tx_ids[0] === nx.id, 're-run after accepts: the only write is one new proposal (the sending side of the pesos transfer)');
+  ok(/sending side of this transfer is not in the bank file/.test(await page.textContent(sel(half))) && /Keep as is/.test(await page.textContent(`${sel(half)} [data-rq="dismiss"]`)) && !(await page.$(`${sel(half)} [data-rq="accept"]`)), 'empty primary fix: no Accept, "Keep as is" dismisses');
+  await page.click(`${sel(half)} [data-rq="alt"]`); await page.waitForSelector('#undoBar.show'); await gone(half);
+  ok(!db.transactions.some(t => t.id === nx.id) && half.status === 'accepted', 'alternative "Delete entry": applies its own fix through recon_apply(p_id, p_fix)');
+  ok(rest.log.filter(l => l.table === 'rpc/recon_apply' && l.body.p_id === half.id).pop().body.p_fix[0].op === 'delete_tx', 'the alternative\'s fix is what is sent');
+  await undo();
+  ok(db.transactions.some(t => t.id === nx.id) && line('l-na').tx_id === nx.id && line('l-na').tx_leg === 'to' && half.status === 'open', 'Undo restores the entry and the bank-line link');
+  await page.click(`${sel(half)} [data-rq="dismiss"]`); await gone(half);
+
+  // ── stale: the entry changed behind the queue → clear message, nothing applied; reconcile again refreshes it
+  const e6 = prop('mismatch', p => p.tx_ids[0] === 't-e6');
+  tx('t-e6').amount = 399;
+  await page.click(`${sel(e6)} [data-rq="accept"]`);
+  await page.waitForFunction(id => /This changed since the last run — reconcile again/.test(document.querySelector(`.rq-card[data-prop="${id}"]`).textContent), e6.id);
+  ok(e6.status === 'open' && tx('t-e6').amount === 399 && !line('l-e6').tx_id, 'stale: nothing applied (the whole fix rolled back), the proposal stays open');
+  await page.click('.rq-run'); await page.waitForFunction(() => /1 updated/.test(document.getElementById('rqStatus').textContent)); await idle();
+  ok(e6.fix[0].expect.amount === 399 && !/This changed/.test(await page.textContent(sel(e6))) && db.recon_proposals.filter(p => p.dedupe_key === e6.dedupe_key).length === 1, 'reconcile again: the open proposal is refreshed in place (new stale-check value), message gone');
+  await accept(e6);
+  ok(tx('t-e6').amount === 431.17 && line('l-e6').tx_id === 't-e6', 'and now it applies');
+  // a second kind of stale: the bank line got linked elsewhere in the meantime
+  const dup = prop('duplicate');
+  ok(/Keep both/.test(await page.textContent(`${sel(dup)} .rq-actions`)) && /will be deleted/.test(await page.textContent(sel(dup))), 'duplicate: the twin to delete is marked, "Keep both" is offered');
+
+  // ── duplicate: delete, Undo restores the entry (and any link)
+  await accept(dup);
+  ok(!tx('t-e9b') && !!tx('t-e9a') && line('l-e9').tx_id === 't-e9a', 'duplicate: the unlinked twin is deleted, the linked one stays');
+  await undo();
+  ok(!!tx('t-e9b') && tx('t-e9b').amount === 9.9 && tx('t-e9b').source === '1money' && dup.status === 'open', 'Undo: the deleted entry is back as it was');
+  await page.click(`${sel(dup)} [data-rq="dismiss"]`); await gone(dup);
+  ok(dup.status === 'dismissed' && !!tx('t-e9a') && !!tx('t-e9b'), '"Keep both" dismisses: both entries stay');
+
+  // ── the rest, one tap each
+  const rest1 = async (kind, pred) => { const p = prop(kind, pred); await accept(p); return p; };
+  await rest1('confirm_proposed');
+  ok(tx('t-cp').status === 'confirmed' && line('l-cp').tx_id === 't-cp', 'confirm_proposed: the receipt entry now counts and is linked');
+  await rest1('mismatch', p => p.reason.code === 'account');
+  ok(tx('t-e14').account_id === 'CUR' && line('l-e14').tx_id === 't-e14', 'wrong account: moved from SAV1 to CUR, linked');
+  await rest1('transfer_pair', p => p.reason.code === 'pair');
+  const tp = db.transactions.find(t => t.type === 'Transfer' && t.to_account_id === 'SAV1');
+  ok(tp && tp.account_id === 'CUR' && tp.amount === 250 && line('l-e5a').tx_id === tp.id && line('l-e5a').tx_leg === 'from' && line('l-e5b').tx_id === tp.id && line('l-e5b').tx_leg === 'to', 'transfer pair: one transfer, both lines linked (from / to)');
+  await rest1('card_settlement');
+  const cs = db.transactions.find(t => t.type === 'Transfer' && t.to_account_id === 'CARD' && t.id !== 't-e6');
+  ok(cs && cs.amount === 52.3 && cs.category === 'World CARD' && line('l-cs').tx_id === cs.id, 'card settlement: a transfer to the card, not an expense');
+  const a1 = prop('opening_anchor', p => p.account_ids[0] === 'CUR');
+  await rest1('opening_anchor', p => p.account_ids[0] === 'CUR');
+  ok(db.balance_anchors.some(a => a.account_id === 'CUR' && a.kind === 'opening' && a.as_of === '2026-09-30' && a.balance === 1000) && a1.status === 'accepted', 'opening balance: anchor created from the statement');
+  await rest1('missing_in_bank', p => p.tx_ids[0] === 't-e12');
+  ok(!tx('t-e12'), 'overdue expected entry: Skip deletes it');
+  await rest1('opening_anchor');
+
+  // ── Matched: list, Unlink, Undo, and the next run links it again
+  ok(await page.$$eval('.rq-card', c => c.length) === 0 && /Nothing to review/.test(await page.textContent('#rqBox')), 'queue is empty once everything is resolved');
+  ok(/Matched\s*\(6\)/.test(await page.textContent('.rq-matched > summary')), 'Matched still lists the six automatic links (accepted ones are not "matched")');
+  await page.click('.rq-matched > summary');
+  await page.waitForSelector('.rq-match');
+  ok(await page.$$eval('.rq-match', r => r.length) === 6 && /NIGHT BAR/.test(await page.textContent('.rq-matched')), 'Matched lists each link with the bank line and the entry');
+  await shot(page, 'recon-2-matched');
+  const first = await page.$eval('.rq-match [data-rq="unlink"]', b => b.dataset.id), fl = line(first), txid = fl.tx_id;
+  await page.click(`.rq-match [data-rq="unlink"][data-id="${first}"]`);
+  await page.waitForFunction(() => /Matched\s*\(5\)/.test(document.querySelector('.rq-matched > summary').textContent));
+  ok(fl.tx_id == null && fl.tx_leg == null && fl.link_kind == null && !!db.transactions.find(t => t.id === txid), 'Unlink: the line is free again, the entry is untouched');
+  await page.click('#undoBar button'); await page.waitForFunction(() => /Matched\s*\(6\)/.test(document.querySelector('.rq-matched > summary').textContent));
+  ok(fl.tx_id === txid && fl.link_kind === 'matched', 'Undo re-links it');
+  await page.click(`.rq-match [data-rq="unlink"][data-id="${first}"]`);
+  await page.waitForFunction(() => /Matched\s*\(5\)/.test(document.querySelector('.rq-matched > summary').textContent));
+  await page.click('.rq-run'); await page.waitForFunction(() => /1 matched/.test(document.getElementById('rqStatus').textContent)); await idle();
+  ok(fl.tx_id === txid, 'the next Reconcile links the same pair again (nothing remembers an unlink)');
+
+  // ── final state
+  ok(db.recon_proposals.every(p => ['accepted', 'dismissed'].includes(p.status)) && db.recon_proposals.length === 16 && new Set(db.recon_proposals.map(p => p.dedupe_key)).size === 16, 'every proposal is resolved and none was created twice (15 + the pesos transfer\'s sending side)');
+  ok(!logs.some(t => /TEST0\d|PARKING|COFFEE|62[.,]04|SUPER DEMO|BOOKSHOP|NIGHT BAR/.test(t)), 'nothing identifying printed to the console');
+  const real = errors.filter(e => !/status of 40\d/.test(e));
+  ok(real.length === 0, 'no JS errors (the stale proposal shows as one browser-level 409)' + (real.length ? ': ' + real.join(' | ') : ''));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot(page, 'recon-3-phone');
+  await ctx.close();
+}
+
+// Open proposals and matched links never move a total: the same books with and without a Reconcile run read the same on every tab.
+async function proposalsNeverCount(browser) {
+  console.log('\n— Open proposals never count on any tab (with vs without a Reconcile run)');
+  const A = await newPage(browser, { now: NOW_RQ, seed: seedReconWorld });
+  const B = await newPage(browser, { now: NOW_RQ, seed: seedReconWorld });
+  for (const x of [A, B]) await x.page.waitForSelector('#addContent .cat-grid');
+  await A.page.click('.nav-btn[data-tab="inbox"]'); await A.page.waitForSelector('#rqBox .rq-run'); await A.page.click('.rq-run');
+  await A.page.waitForFunction(() => /15 new to review/.test(document.getElementById('rqStatus').textContent));
+  ok(A.rest.db.recon_proposals.filter(p => p.status === 'open').length === 15 && B.rest.db.recon_proposals.length === 0, 'screen A has 15 open proposals and 6 links, screen B none');
+  const noId = db => JSON.stringify(db.transactions.map(({ id, ...r }) => r));
+  ok(noId(A.rest.db) === noId(B.rest.db), 'the entries are identical');
+  const snap = async x => {
+    const out = {};
+    for (const t of ['add', 'dashboard', 'budget', 'balances', 'runway', 'mortgage']) {
+      await x.page.click(`.nav-btn[data-tab="${t}"]`); await x.page.waitForTimeout(1000);
+      out[t] = (await x.page.evaluate(t => document.getElementById('tab-' + t).innerText, t)).replace(/\s+/g, ' ');
+      out[t + ':charts'] = await x.page.evaluate(() => JSON.stringify([monthChart, nwChart, cumChart, dailyChart, runwayChart, rwActualChart, wealthChart1, wealthChart2].map(c => c ? c.config.data : null)));
+    }
+    return out;
+  };
+  const a = await snap(A), b = await snap(B);
+  for (const t of ['add', 'dashboard', 'budget', 'balances', 'runway', 'mortgage']) ok(a[t] === b[t] && a[t].length > 40, `${t}: identical text with and without open proposals (${a[t].length} chars)`);
+  for (const t of ['dashboard', 'runway', 'balances']) ok(a[t + ':charts'] === b[t + ':charts'], `${t}: identical chart data`);
+  await A.page.click('.nav-btn[data-tab="transactions"]'); await B.page.click('.nav-btn[data-tab="transactions"]'); await A.page.waitForTimeout(900);
+  const kpi = x => x.page.evaluate(() => document.querySelector('.kpi-row').innerText.replace(/\s+/g, ' '));
+  ok(await kpi(A) === await kpi(B), 'Activity totals identical');
+  ok(A.errors.length === 0 && B.errors.length === 0, 'no JS errors');
+  await A.ctx.close(); await B.ctx.close();
+}
+const snap2 = x => JSON.stringify(x);
+
 async function tabs(browser) {
   console.log('\n— Every tab still renders');
   const { page, ctx, errors } = await newPage(browser);
@@ -930,7 +1192,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, reconQueue, proposalsNeverCount, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
