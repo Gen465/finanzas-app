@@ -13,9 +13,9 @@ output; never read row data from the real database; nothing is auto-applied; don
 
 | # | Sub-task | Model / effort | Needs from the owner | Can start |
 |---|---|---|---|---|
-| 0 | Apply the P2 migration | Opus, high (short) | **Approval** of the draft | after approval |
+| 0 | Apply the P2 migration | Opus, high (short) | Approval of the draft | **done 2026-11-30** |
 | 1 | CSV parsers (current account + savings), pure, with tests | Sonnet, medium | Header rows and value formats (below) | **now** (pure code) |
-| 2 | Settings → Bank accounts: identifiers, opening balances, learned rules | Sonnet, medium | Nothing to build; afterwards: type the identifiers and opening balances in the app | after 0 |
+| 2 | Settings → Bank accounts: identifiers, opening balances, learned rules | Sonnet, medium | Nothing to build; afterwards: type the identifiers and opening balances in the app | **now** |
 | 3 | Inbox: upload, parse, store | Sonnet, medium | One real upload from the phone and one from the desktop to check | after 0 and 1 |
 | 4 | Matcher run + review queue (accept / edit / dismiss / undo) | **Sonnet, high** | Review the first real month on the desktop | after 2 and 3 |
 | 5 | Balance check screen + month sign-off | Sonnet, medium | Opening balances (or accept the `opening_anchor` proposals) | after 4 |
@@ -26,7 +26,7 @@ re-runs, supersede logic), hence **Sonnet high**.
 
 ---
 
-### 0 — Apply the migration (Opus, high, ~15 min)
+### 0 — Apply the migration (Opus, high, ~15 min) — done 2026-11-30
 
 **Needs:** the owner's explicit approval of `20261201120000_p2_inbox_recon.sql`.
 
@@ -151,7 +151,7 @@ Prompt:
 
 | Item | Blocks |
 |---|---|
-| Approve the migration draft | 0, then 2–5 (1 can start) |
+| ~~Approve the migration draft~~ (done, applied 2026-11-30) | — |
 | Header rows / formats of the two CSVs | 1 |
 | Whether P1 is merged | the base branch of every build session |
 | Identifiers per account (typed in the app after 2) | real parsing in 3 (lines stay `unknown_account` until then) |

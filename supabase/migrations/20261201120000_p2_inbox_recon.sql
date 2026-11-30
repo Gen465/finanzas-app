@@ -1,5 +1,5 @@
 -- P2: Inbox and reconciliation.
--- ⚠️ DRAFT — NOT APPLIED. Waits for the owner's approval (see docs/p2-data-model.md).
+-- Approved by the owner and applied 2026-11-30 (see docs/p2-data-model.md).
 --
 -- Adds tables and functions only; no column of an existing table changes, and
 -- P1 behaviour (expected entries, Confirm, totals on confirmed rows) is untouched.

@@ -1,7 +1,7 @@
 # P2 — Data model (Inbox and reconciliation)
 
-Companion to `docs/p2-matcher.md`. Migration draft: `supabase/migrations/20261201120000_p2_inbox_recon.sql`
-(**not applied**: it waits for the owner's approval).
+Companion to `docs/p2-matcher.md`. Migration: `supabase/migrations/20261201120000_p2_inbox_recon.sql`
+(approved by the owner and **applied 2026-11-30**).
 
 ## Principle: what stays in `transactions`
 

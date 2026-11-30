@@ -270,7 +270,11 @@ only edits existing accounts (creating one needs a currency, which the UI does n
 
 #### P2 design (done 2026-11-30, branch `claude/great-franklin-k903ou`)
 Documents: `docs/p2-matcher.md` (spec + synthetic worked examples), `docs/p2-data-model.md`, `docs/p2-build-plan.md`
-(sub-tasks, models, exact prompts). Migration **draft, not applied**: `supabase/migrations/20261201120000_p2_inbox_recon.sql`.
+(sub-tasks, models, exact prompts). Migration `supabase/migrations/20261201120000_p2_inbox_recon.sql`: **applied 2026-11-30**
+(owner-approved; live version `p2_inbox_recon`). Verified live: RLS + one owner-only policy on all 8 new tables, 0 rows,
+anon refused on tables and on `recon_apply` (permission denied), a signed-in non-owner gets "Not allowed", no TRUNCATE,
+functions with a fixed search_path; advisors: nothing new (only the leaked-password note, irrelevant with passkey /
+email code, and unused indexes on empty tables).
 Decisions (an incoming session should not re-derive them):
 - `transactions` stays the owner's ledger. Bank data lives in `bank_lines` (signed amounts, account currency,
   `bank_ref` unique per account). Differences live in `recon_proposals` with the fix as data (a whitelisted list of
@@ -314,7 +318,7 @@ One phase (or one sub-task) per session; start fresh sessions instead of one lon
 
 - Mortgage lender (institution is empty on the house and mortgage accounts).
 - Opening balances for the 5 accounts added in P1 (they start at 0, "never synced"). Since P2 they are `balance_anchors` (kind `opening`); CSV accounts can take them from the first statement.
-- P2: approval of the migration draft; exact header rows and value formats of the current-account and savings CSVs;
+- P2: ~~approval of the migration~~ (applied 2026-11-30); exact header rows and value formats of the current-account and savings CSVs;
   whether P1 is merged; identifiers per bank account (typed in the app, never in the repo).
 - Wealth view shows one investment role; the second investment account added in
   P1 is not in it yet (P3 overview review).
@@ -331,6 +335,6 @@ One phase (or one sub-task) per session; start fresh sessions instead of one lon
 | Design skills installed | done | `.claude/skills/` (apple-design, hallmark, impeccable text-only); see `.claude/skills/SOURCES.md` |
 | P0 | done (2026-11-30) | Exit criteria met: anonymous access refused on every table/verb (incl. wipe path) and on the inbox bucket; owner signed in on desktop and phone (persistent sessions). Auth = native passkey + email code; owner-only RLS on all 16 tables; account names in `app_settings.account_config`; Windows import retired; hosting = option a (public repo, history squashed to one commit). |
 | P1 | built, awaiting owner's phone check (2026-11-30) | Data/schema done (see P1 data layer). **UI items 1–5 done** (owner's phone check not recorded): Add tab (category grid + bottom-sheet input), transfers (amount2 across currencies), accounts overview by type with pesos separate, account editor. **Item 6 done** (branch `claude/clever-einstein-q4jbi4`, on top of `claude/zealous-goodall-iiax64`): Settings → Recurring (rules, pause, form), expected entries generated on app start (idempotent, 35-day horizon, `generated_until`), Activity Expected card with Confirm / Skip / Undo, never counted on any tab (see "Item 6 as built"). Tests, all synthetic: `tests/recurring-dates.test.js` (45 cases) and `tests/ui-smoke.js` (178 checks). **Owner: check items 1–6 on the phone (item 6 list in the session summary), then merge to master. Next: P2.** |
-| P2 | design done, migration **awaiting owner approval** (2026-11-30) | Branch `claude/great-franklin-k903ou` (on top of `claude/clever-einstein-q4jbi4`). Matcher spec, data model, migration draft (not applied; tested locally with `tests/db/run.sh`; live advisors clean before it), pure matcher + 65 tests, build plan. **Owner: approve the migration; send the CSV header rows / formats; say whether P1 is merged; later type identifiers and opening balances in the app.** Next: build sub-task 1 (CSV parsers, Sonnet medium) can start now; 0 (apply) after approval. See `docs/p2-build-plan.md`. |
+| P2 | design done, migration applied (2026-11-30); build next | Branch `claude/great-franklin-k903ou` (on top of `claude/clever-einstein-q4jbi4`). Matcher spec, data model, migration (applied after owner approval, verified live; `tests/db/run.sh` locally), pure matcher + 65 tests, build plan. Build sub-task 0 (apply) **done**. **Owner: send the CSV header rows / formats (unblocks sub-task 1); say whether P1 is merged; later type identifiers and opening balances in the app.** Next: sub-task 1 (CSV parsers, Sonnet medium) and sub-task 2 (Settings → Bank accounts, Sonnet medium) can start. See `docs/p2-build-plan.md`. |
 | P3 | not started | |
 | P4 | not started | |
