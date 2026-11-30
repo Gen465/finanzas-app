@@ -63,6 +63,16 @@ async function newPage(browser, { now, seed, down, ...opts } = {}) {
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png') });
 const sheetOpen = page => page.evaluate(() => document.getElementById('sheet').classList.contains('open'));
 const settle = page => page.waitForTimeout(700);
+// Inbox: Upload / Balance check / Review / Files are folding sections; tests that work inside them open every one first (real taps on the summaries)
+async function openInbox(page) {
+  await page.click('.nav-btn[data-tab="inbox"]');
+  await page.waitForSelector('#rqBox details.ib-fold');
+  for (const sec of ['up', 'bc', 'rq', 'files']) {
+    const d = page.locator(`details.ib-fold[data-sec="${sec}"]`);
+    await d.waitFor();
+    if (!(await d.evaluate(e => e.open))) await d.locator('summary.ib-fold-sum').click();
+  }
+}
 
 async function step1(browser) {
   console.log('\n— Step 1: Add tab, sheet, undo');
@@ -836,7 +846,7 @@ async function inbox(browser) {
   } });
   const logs = []; page.on('console', m => logs.push(m.text()));
   await page.waitForSelector('#addContent .cat-grid');
-  await page.click('.nav-btn[data-tab="inbox"]');
+  await openInbox(page);
   await page.waitForSelector('#ibDrop');
   ok(/No files yet/.test(await page.textContent('#ibList')) && await page.isVisible('#ibDrop [data-act="pick"]'), 'Inbox shows the upload area and an empty list');
   const upload = async (name, body, mimeType) => {
@@ -970,7 +980,7 @@ async function inboxAbn(browser) {
   } });
   const logs = []; page.on('console', m => logs.push(m.text()));
   await page.waitForSelector('#addContent .cat-grid');
-  await page.click('.nav-btn[data-tab="inbox"]');
+  await openInbox(page);
   await page.waitForSelector('#ibDrop');
   const db = rest.db;
   const upload = async (name, body, mimeType) => {
@@ -1031,7 +1041,7 @@ async function reconQueue(browser) {
   const logs = []; page.on('console', m => logs.push(m.text()));
   const db = rest.db, snap = x => JSON.stringify(x);
   await page.waitForSelector('#addContent .cat-grid');
-  await page.click('.nav-btn[data-tab="inbox"]');
+  await openInbox(page);
   await page.waitForSelector('#rqBox .rq-run');
   const idle = () => page.waitForFunction(() => { const b = document.querySelector('.rq-run'); return b && !b.disabled && !/Reconciling/.test(b.textContent); });
   const status = () => page.textContent('#rqStatus');
@@ -1266,7 +1276,7 @@ async function balanceCheck(browser) {
   const logs = []; page.on('console', m => logs.push(m.text()));
   const db = rest.db, M = '2026-10-01';
   await page.waitForSelector('#addContent .cat-grid');
-  await page.click('.nav-btn[data-tab="inbox"]');
+  await openInbox(page);
   await page.waitForSelector('#bcBox .bc-acct');
   const card = id => `#bcBox .bc-acct[data-acct="${id}"]`;
   const txt = async id => (await page.textContent(card(id))).replace(/\s+/g, ' ');
@@ -1428,7 +1438,7 @@ async function proposalsNeverCount(browser) {
   const A = await newPage(browser, { now: NOW_RQ, seed: seedReconWorld });
   const B = await newPage(browser, { now: NOW_RQ, seed: seedReconWorld });
   for (const x of [A, B]) await x.page.waitForSelector('#addContent .cat-grid');
-  await A.page.click('.nav-btn[data-tab="inbox"]'); await A.page.waitForSelector('#rqBox .rq-run'); await A.page.click('.rq-run');
+  await openInbox(A.page); await A.page.waitForSelector('#rqBox .rq-run'); await A.page.click('.rq-run');
   await A.page.waitForFunction(() => /15 new to review/.test(document.getElementById('rqStatus').textContent));
   ok(A.rest.db.recon_proposals.filter(p => p.status === 'open').length === 15 && B.rest.db.recon_proposals.length === 0, 'screen A has 15 open proposals and 6 links, screen B none');
   const noId = db => JSON.stringify(db.transactions.map(({ id, ...r }) => r));
@@ -1497,7 +1507,7 @@ async function mortgageSplit(browser) {
   const reconcile = async () => { await page.click('.rq-run'); await page.waitForFunction(() => /Done:|Up to date/.test(document.getElementById('rqStatus').textContent)); await idle(); };
 
   // not set up: the payment is an ordinary "in the bank, not in the app" proposal
-  await page.click('.nav-btn[data-tab="inbox"]'); await page.waitForSelector('#rqBox .rq-run');
+  await openInbox(page); await page.waitForSelector('#rqBox .rq-run');
   await reconcile();
   ok(!split() && db.recon_proposals.filter(p => p.kind === 'missing_in_app').length === 2, 'not set up: the payment line is a normal proposal, nothing is split');
   ok(!db.app_settings.some(r => r.key === 'mtg_split'), 'no setting stored yet');
@@ -1519,7 +1529,7 @@ async function mortgageSplit(browser) {
 
   // reconcile: the payment becomes ONE split proposal; the ordinary line stays as it was; nothing is applied
   const ledger0 = snap(db.transactions), debt0 = mtg().balance;
-  await page.click('.nav-btn[data-tab="inbox"]'); await page.waitForSelector('#rqBox .rq-run');
+  await openInbox(page); await page.waitForSelector('#rqBox .rq-run');
   await reconcile();
   const sp = split();
   ok(!!sp && sp.line_ids[0] === 'l-m1' && db.recon_proposals.filter(p => p.kind === 'missing_in_app' && p.status === 'open').length === 1, 'one split proposal for the payment; the parking line is still a normal proposal');
@@ -1666,6 +1676,56 @@ async function dbAsleep(browser) {
   await w.ctx.close();
 }
 
+
+// ── P3b: Inbox layout (sections, Next line, compact cards, older months) ──
+async function inboxLayout(browser) {
+  console.log('\n— Inbox layout: folding sections, Next line, compact cards, older months');
+  const { page, ctx, rest, errors } = await newPage(browser, { now: NOW_RQ, seed: seedReconWorld });
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.nav-btn[data-tab="inbox"]');
+  await page.waitForSelector('#rqBox details.ib-fold');
+  const open = sec => page.$eval(`details.ib-fold[data-sec="${sec}"]`, d => d.open);
+  ok(!(await open('up')) && !(await open('bc')) && (await open('rq')) && !(await open('files')), 'default: Upload (files exist), Balance check and Files closed; Review open');
+  const nxt = () => page.$eval('#ibNext', e => e.hidden ? '' : e.textContent);
+  ok(/1 bank line has no account/.test(await nxt()), 'Next line before the first run names the line that has no account (it is left out of Reconcile)');
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll on the Inbox at phone width');
+  await page.click('.rq-run');
+  await page.waitForFunction(() => /Done:|Up to date/.test(document.getElementById('rqStatus').textContent));
+  await page.waitForFunction(() => { const b = document.querySelector('.rq-run'); return b && !b.disabled; });
+  ok(/review \d+ suggestion/.test(await nxt()) && /Nothing changes until you accept/.test(await nxt()), 'after Reconcile the Next line says how many suggestions to review');
+  ok(!(await open('bc')) && (await open('rq')), 'a redraw keeps the sections as they were');
+  // summary rows open / close their section, and the choice survives a redraw
+  await page.click('details.ib-fold[data-sec="bc"] > summary');
+  ok(await open('bc'), 'tapping the Balance check row opens it');
+  await page.evaluate(() => rqDraw());
+  ok(await open('bc'), 'it stays open after the Review box redraws');
+  await page.click('details.ib-fold[data-sec="bc"] > summary');
+  ok(!(await open('bc')), 'tapping again closes it');
+  // the Next line's button opens the section it names
+  await page.click('details.ib-fold[data-sec="rq"] > summary');
+  ok(!(await open('rq')), 'Review can be closed');
+  await page.click('#ibNext [data-ibgo="rq"]');
+  ok(await open('rq'), 'the Next line button opens Review');
+  // compact cards: the two-sided detail is one tap away, and open while editing
+  const card = page.locator('.rq-card').first();
+  ok(!(await card.locator('details.rq-more').first().evaluate(d => d.open)), 'a card starts compact (bank line and entries closed)');
+  ok(/Suggested:/.test(await card.textContent()), 'the suggested fix is visible without opening anything');
+  await card.locator('details.rq-more > summary').first().click();
+  ok(await card.locator('details.rq-more').first().evaluate(d => d.open) && await card.locator('.rq-side').first().isVisible(), 'tapping shows the bank line and the entries');
+  // only the newest month by default; older months behind one button
+  const first = rest.db.recon_proposals.find(p => p.status === 'open');
+  rest.db.recon_proposals.push({ ...first, id: 'old-1', month: '2026-08', key: 'old-1' });
+  await page.evaluate(() => rqLoad().then(rqDraw));
+  ok(await page.$$eval('details.rq-month', e => e.length) === 1, 'only the newest month is listed');
+  const btn = page.locator('.rq-older');
+  ok(/Show 1 older month · 1 to review/.test(await btn.textContent()), 'one button offers the older months with their count');
+  await btn.click();
+  ok(await page.$$eval('details.rq-month', e => e.length) === 2 && !(await page.$('.rq-older')), 'tapping it lists every month');
+  ok(!rest.log.some(l => ['POST', 'PATCH', 'DELETE'].includes(l.method) && l.table === 'transactions'), 'layout changes wrote nothing');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -1681,7 +1741,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
