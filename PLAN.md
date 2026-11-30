@@ -168,6 +168,8 @@ One phase (or one sub-task) per session; start fresh sessions instead of one lon
 
 ## Open questions
 
+- P1 inputs needed from owner: pesos currency code (MXN?), and each account's group
+  (debit / savings / investments / credit card / mortgage / pesos) and institution.
 - Pesos currency code (MXN?). Note: all 11 rows in `accounts` are `EUR` today,
   including the pesos one — fix in P1 when `currency` is used.
 - ~~Hosting option a / b / c~~ → decided: a, history squashed (P0 step 6).
@@ -178,7 +180,7 @@ One phase (or one sub-task) per session; start fresh sessions instead of one lon
 | Phase | State | Notes |
 |---|---|---|
 | Design skills installed | done | `.claude/skills/` (apple-design, hallmark, impeccable text-only); see `.claude/skills/SOURCES.md` |
-| P0 | in progress | Project was active (not paused). Done + verified: auth (passkey + email code), owner-only RLS on all 16 tables, anon refused on every table/verb incl. wipe path, sign-up refused, private `inbox` bucket (owner-only), account names moved to DB, Windows import retired. Hosting: option a, history squashed to one commit on `master`. Left: owner's first login + passkey on phone and desktop (exit criterion). |
+| P0 | done (2026-11-30) | Exit criteria met: anonymous access refused on every table/verb (incl. wipe path) and on the inbox bucket; owner signed in on desktop and phone (persistent sessions). Auth = native passkey + email code; owner-only RLS on all 16 tables; account names in `app_settings.account_config`; Windows import retired; hosting = option a (public repo, history squashed to one commit). |
 | P1 | not started | |
 | P2 | not started | |
 | P3 | not started | |
