@@ -60,6 +60,13 @@ function fixtures(now = new Date()) {
     ],
     mortgage_payments: [],
     recurring_rules: [],
+    account_identifiers: [], balance_anchors: [],
+    recon_rules: [
+      { id: 'r-sup', key: 'NAME:SUPER DEMO', account_id: null, type: 'Expense', category: 'Super', sub_category: 'Mercado', to_account_id: null,
+        hits: 5, pinned: false, last_seen: day(0, 3), created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
+      { id: 'r-xfr', key: 'NAME:CARD SETTLEMENT', account_id: 'a-deb1', type: 'Transfer', category: null, sub_category: null, to_account_id: 'a-card',
+        hits: 2, pinned: false, last_seen: day(-1, 5), created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
+    ],
     import_log: [{ id: 'l1', filename: 'synthetic.csv', imported_at: `${yr}-01-02T10:00:00Z`, row_count: 10 }],
   };
   tx.forEach(r => db.transactions.push(syncTx(db, r)));
@@ -110,6 +117,26 @@ function checkRecurringPair(db, row, staged = []) {
   if (!db.recurring_rules.some(x => x.id === row.recurring_id)) throw Object.assign(new Error('recurring_id FK'), { status: 409 });
   const dup = [...db.transactions, ...staged].find(t => t !== row && t.recurring_id === row.recurring_id && t.recurring_due === row.recurring_due);
   if (dup) throw Object.assign(new Error('duplicate key value violates unique constraint "transactions_recurring_uniq"'), { status: 409, code: '23505' });
+}
+
+// P2 tables, same CHECK / UNIQUE rules as supabase/migrations/20261201120000_p2_inbox_recon.sql
+const IDENT_KINDS = ['iban','iban_suffix','card_suffix','settlement_text','file_label'];
+const dupErr = name => Object.assign(new Error(`duplicate key value violates unique constraint "${name}"`), { status: 409, code: '23505' });
+function checkIdent(db, r, staged = []) {
+  const bad = m => Object.assign(new Error(m), { status: 400 });
+  if (!IDENT_KINDS.includes(r.kind)) throw bad('account_identifiers_kind_check');
+  if (!db.accounts.some(a => a.id === r.account_id)) throw Object.assign(new Error('account_identifiers account FK'), { status: 409 });
+  if (typeof r.value !== 'string' || r.value !== r.value.trim().toUpperCase() || r.value.length < 2 || r.value.length > 64) throw bad('account_identifiers_value_norm');
+  if (['iban','iban_suffix','card_suffix'].includes(r.kind) && !/^[A-Z0-9]+$/.test(r.value)) throw bad('account_identifiers_value_alnum');
+  if ([...db.account_identifiers, ...staged].some(x => x !== r && x.kind === r.kind && x.value === r.value)) throw dupErr('account_identifiers_uniq');
+}
+function checkAnchor(db, r, staged = []) {
+  const bad = m => Object.assign(new Error(m), { status: 400 });
+  if (!db.accounts.some(a => a.id === r.account_id)) throw Object.assign(new Error('balance_anchors account FK'), { status: 409 });
+  if (!['opening','statement','owner'].includes(r.kind)) throw bad('balance_anchors_kind_check');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(r.as_of || '')) throw bad('as_of required');
+  if (typeof r.balance !== 'number' || !isFinite(r.balance) || Math.abs(r.balance) >= 1e12) throw bad('numeric field overflow');
+  if ([...db.balance_anchors, ...staged].some(x => x !== r && x.account_id === r.account_id && x.as_of === r.as_of)) throw dupErr('balance_anchors_uniq');
 }
 
 function cmp(a, b) { const na = +a, nb = +b; return !isNaN(na) && !isNaN(nb) && a !== '' && b !== '' ? na - nb : String(a).localeCompare(String(b)); }
@@ -174,6 +201,12 @@ function createFakeRest(db) {
               created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...it };
             checkRule(db, row);
             staged.push(row);
+          } else if (table === 'account_identifiers') {
+            const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...it };
+            checkIdent(db, row, staged); staged.push(row);
+          } else if (table === 'balance_anchors') {
+            const row = { id: crypto.randomUUID(), kind: 'owner', note: null, created_at: new Date().toISOString(), ...it };
+            checkAnchor(db, row, staged); staged.push(row);
           } else {
             const pk = table === 'app_settings' ? 'key' : 'id';
             const ex = it[pk] != null && db[table].find(r => r[pk] === it[pk]);
@@ -195,6 +228,9 @@ function createFakeRest(db) {
           try {
             if (table === 'transactions') { syncTx(db, r); checkRecurringPair(db, r); }
             if (table === 'recurring_rules') checkRule(db, r);
+            if (table === 'account_identifiers') checkIdent(db, r);
+            if (table === 'balance_anchors') checkAnchor(db, r);
+            if (table === 'recon_rules' && !(r.hits >= 0)) throw Object.assign(new Error('recon_rules hits'), { status: 400 });
           } catch (e) { Object.assign(r, before); throw e; }
           if (table === 'accounts' && body.name && body.name !== oldName)   // mirrors the rename trigger
             db.transactions.forEach(t => { if (t.account_id === r.id) t.from_account = r.name; if (t.to_account_id === r.id) t.category = r.name; });

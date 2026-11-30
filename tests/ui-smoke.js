@@ -628,6 +628,134 @@ async function importDedup(browser) {
   await ctx.close();
 }
 
+async function bankAccounts(browser) {
+  console.log('\n— Settings → Bank accounts');
+  const { page, ctx, rest, errors } = await newPage(browser);
+  const logs = [];
+  page.on('console', m => logs.push(m.text()));
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.nav-btn[data-tab="settings"]');
+  await page.waitForSelector('#bankEditor .bk-acct');
+  const ids = await page.$$eval('#bankEditor .bk-acct', els => els.map(e => e.dataset.id));
+  ok(ids.join() === 'a-deb1,a-deb2,a-card,a-pot,a-brk,a-mxn,a-mxc,a-house,a-mtg', `one row per non-archived account, ordered by sort (${ids.length})`);
+  const row = id => `.bk-acct[data-id="${id}"]`;
+  const open = async id => { await page.click(`${row(id)} > .ae-row`); await page.waitForSelector(`${row(id)} .bk-panel`); };
+  const idErr = id => page.textContent(`${row(id)} form[data-form="ident"] [data-err]`);
+  const addIdent = async (id, kind, value) => {
+    await page.selectOption(`${row(id)} form[data-form="ident"] select[name=kind]`, kind);
+    await page.fill(`${row(id)} form[data-form="ident"] input[name=value]`, value);
+    await page.click(`${row(id)} form[data-form="ident"] [type=submit]`);
+  };
+  const idents = () => rest.db.account_identifiers;
+
+  // identifiers: add, lower case normalised, delete + undo
+  await open('a-deb1');
+  ok(/last 4–6 characters of the IBAN are enough/.test(await page.textContent(`${row('a-deb1')} .bk-panel`)), 'help line: the last 4–6 characters are enough');
+  await addIdent('a-deb1', 'iban_suffix', 'test01');
+  await page.waitForSelector(`${row('a-deb1')} .bk-val:text-is("TEST01")`);
+  ok(idents().length === 1 && idents()[0].value === 'TEST01' && idents()[0].kind === 'iban_suffix' && idents()[0].account_id === 'a-deb1', 'identifier added; lower-case input stored as TEST01');
+  const post = rest.log.filter(l => l.method === 'POST' && l.table === 'account_identifiers').pop();
+  ok(post.body.value === 'TEST01', 'the normalised value is what is sent');
+  await addIdent('a-deb1', 'iban', ' te st 02 ');
+  await page.waitForSelector(`${row('a-deb1')} .bk-val:text-is("TEST02")`);
+  ok(idents().some(i => i.kind === 'iban' && i.value === 'TEST02'), 'spaces removed and upper-cased for an IBAN');
+  const nPost = rest.log.filter(l => l.method === 'POST' && l.table === 'account_identifiers').length;
+  await addIdent('a-deb1', 'iban_suffix', 'TE-ST');
+  ok(/Letters and digits only/.test(await idErr('a-deb1')) && rest.log.filter(l => l.method === 'POST' && l.table === 'account_identifiers').length === nPost, 'symbols refused before sending');
+  // duplicate on another account: the DB error is shown
+  await page.click(`${row('a-deb1')} > .ae-row`);
+  await open('a-deb2');
+  await addIdent('a-deb2', 'iban_suffix', 'test01');
+  await page.waitForFunction(sel => /duplicate key/.test(document.querySelector(sel).textContent), `${row('a-deb2')} form[data-form="ident"] [data-err]`);
+  ok(/already on Debit/.test(await idErr('a-deb2')) && idents().length === 2, 'duplicate refused: DB error shown, nothing added');
+  await page.click(`${row('a-deb2')} > .ae-row`);
+  // same text, different kind, is allowed
+  await open('a-card');
+  ok(/settlement text/i.test(await page.textContent(`${row('a-card')} .bk-panel`)) && /last 4 digits/.test(await page.textContent(`${row('a-card')} .bk-panel`)), 'credit card explains settlement text and card last 4 digits');
+  ok(await page.$eval(`${row('a-card')} select[name=kind]`, s => s.value) === 'settlement_text', 'a credit card defaults to settlement text');
+  await addIdent('a-card', 'settlement_text', 'test03   pay ');
+  await page.waitForSelector(`${row('a-card')} .bk-val:text-is("TEST03 PAY")`);
+  ok(true, 'settlement text: upper case, single spaces');
+  await addIdent('a-card', 'card_suffix', 'test01');
+  await page.waitForSelector(`${row('a-card')} .bk-val:text-is("TEST01")`);
+  ok(idents().length === 4, 'same value under another kind is allowed');
+  await page.click(`${row('a-card')} > .ae-row`);
+  await open('a-deb1');
+  await page.click(`${row('a-deb1')} .bk-item:has(.bk-val:text-is("TEST02")) [data-act="ident-del"]`);
+  await page.waitForSelector('#undoBar.show');
+  ok(!idents().some(i => i.value === 'TEST02' && i.kind === 'iban'), 'identifier deleted');
+  await page.click('#undoBar button');
+  await page.waitForSelector(`${row('a-deb1')} .bk-val:text-is("TEST02")`);
+  ok(idents().some(i => i.kind === 'iban' && i.value === 'TEST02'), 'Undo puts the identifier back');
+  await shot(page, 'bank-1-identifiers');
+
+  // opening balance: EUR
+  const anchors = () => rest.db.balance_anchors;
+  const setAnchor = async (id, date, amt) => {
+    await page.fill(`${row(id)} form[data-form="anchor"] input[name=asof]`, date);
+    await page.fill(`${row(id)} form[data-form="anchor"] input[name=bal]`, amt);
+    await page.click(`${row(id)} form[data-form="anchor"] [type=submit]`);
+  };
+  ok((await page.textContent(`${row('a-deb1')} .bk-sym`)).trim() === '€', 'EUR account shows €');
+  await setAnchor('a-deb1', '2026-01-01', 'abc');
+  ok(/up to 2 decimals/.test(await page.textContent(`${row('a-deb1')} form[data-form="anchor"] [data-err]`)) && anchors().length === 0, 'bad amount refused');
+  await setAnchor('a-deb1', '2026-01-01', '1.234,56');
+  await page.waitForSelector(`${row('a-deb1')} .bk-bal`);
+  ok(anchors().length === 1 && anchors()[0].balance === 1234.56 && anchors()[0].kind === 'opening' && anchors()[0].as_of === '2026-01-01' && anchors()[0].account_id === 'a-deb1', 'EUR opening balance stored (1234.56, kind opening)');
+  ok(/1\.234,56\s*€/.test(await page.textContent(`${row('a-deb1')} .bk-bal`)), 'shown with the € symbol');
+  await page.click(`${row('a-deb1')} [data-act="anchor-edit"]`);
+  await setAnchor('a-deb1', '2026-01-02', '-50,5');
+  await page.waitForFunction(() => /-50,50/.test(document.querySelector('.bk-bal')?.textContent || ''));
+  ok(anchors().length === 1 && anchors()[0].balance === -50.5 && anchors()[0].as_of === '2026-01-02', 'edit changes date and amount (negative allowed)');
+  await page.click(`${row('a-deb1')} [data-act="anchor-del"]`);
+  await page.waitForSelector(`${row('a-deb1')} form[data-form="anchor"]`);
+  ok(anchors().length === 0, 'opening balance deleted');
+  await page.click(`${row('a-deb1')} > .ae-row`);
+
+  // opening balance: MXN, never converted
+  await open('a-mxn');
+  ok(/MX\$/.test(await page.textContent(`${row('a-mxn')} .bk-sym`)) && /MXN/.test(await page.textContent(`${row('a-mxn')} .bk-panel`)), 'MXN account shows the peso symbol and code');
+  await setAnchor('a-mxn', '2026-01-01', '15000,5');
+  await page.waitForSelector(`${row('a-mxn')} .bk-bal`);
+  ok(anchors().length === 1 && anchors()[0].balance === 15000.5 && anchors()[0].account_id === 'a-mxn', 'MXN opening balance stored as typed (no conversion)');
+  ok(/15\.000,50\s*MX\$/.test(await page.textContent(`${row('a-mxn')} .bk-bal`)), 'shown in MXN');
+  await page.click(`${row('a-mxn')} [data-act="anchor-edit"]`);
+  await setAnchor('a-mxn', '2026-01-03', '16000');
+  await page.waitForFunction(() => /16\.000,00/.test(document.querySelector('.bk-bal')?.textContent || ''));
+  ok(anchors()[0].balance === 16000 && anchors()[0].as_of === '2026-01-03', 'MXN edit saved');
+  await page.click(`${row('a-mxn')} [data-act="anchor-del"]`);
+  await page.waitForSelector(`${row('a-mxn')} form[data-form="anchor"]`);
+  ok(anchors().length === 0, 'MXN opening balance deleted');
+  await shot(page, 'bank-2-opening');
+
+  // learned rules
+  ok(!(await page.$eval('#ruleEditor details', d => d.open)), 'learned rules are collapsed');
+  await page.click('#ruleEditor summary');
+  await page.waitForSelector('#ruleEditor .bk-rule');
+  const rules = await page.$$eval('#ruleEditor .bk-rule', els => els.map(e => e.textContent.replace(/\s+/g, ' ')));
+  ok(rules.length === 2 && /NAME:SUPER DEMO.*Super \/ Mercado.*5 hits/.test(rules[0]) && /CARD SETTLEMENT.*Transfer → Card.*2 hits/.test(rules[1]), 'rules listed: key, prediction, hits (most hits first)');
+  await page.click('#ruleEditor [data-rule="r-xfr"] [data-act="rule-pin"]');
+  await page.waitForSelector('#ruleEditor [data-rule="r-xfr"] .rec-tag');
+  ok(rest.db.recon_rules.find(r => r.id === 'r-xfr').pinned === true, 'pin sets pinned');
+  ok(await page.$eval('#ruleEditor details', d => d.open) && (await page.$$eval('#ruleEditor .bk-rule', e => e[0].dataset.rule)) === 'r-xfr', 'section stays open; pinned rule moves first');
+  await page.click('#ruleEditor [data-rule="r-xfr"] [data-act="rule-pin"]');
+  await page.waitForFunction(() => !document.querySelector('#ruleEditor [data-rule="r-xfr"] .rec-tag'));
+  ok(rest.db.recon_rules.find(r => r.id === 'r-xfr').pinned === false, 'unpin');
+  await page.click('#ruleEditor [data-rule="r-sup"] [data-act="rule-del"]');
+  await page.waitForSelector('#undoBar.show');
+  ok(!rest.db.recon_rules.some(r => r.id === 'r-sup'), 'delete removes the rule');
+  await page.click('#undoBar button');
+  await page.waitForSelector('#ruleEditor [data-rule="r-sup"]');
+  ok(rest.db.recon_rules.some(r => r.id === 'r-sup' && r.hits === 5), 'Undo restores it');
+  await shot(page, 'bank-3-rules');
+
+  // no write ever sent a forbidden column, and nothing identifying reached the console
+  ok(!logs.some(t => /TEST0\d|15000|1234/.test(t)), 'nothing printed to the console');
+  const real = errors.filter(e => !/status of 409/.test(e));   // the refused duplicate shows as one browser-level 409 line
+  ok(real.length === 0 && errors.length === 1, 'no JS errors (only the deliberate duplicate 409)' + (real.length ? ': ' + real.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function tabs(browser) {
   console.log('\n— Every tab still renders');
   const { page, ctx, errors } = await newPage(browser);
@@ -658,7 +786,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

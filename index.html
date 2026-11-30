@@ -598,6 +598,39 @@
     .amt .num.sel { background:var(--accent-light); border-radius:8px; }
     .rec-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
     .rec-2 > label, .rec-form input[type=date] { min-width:0; }
+    /* ── Bank accounts (Settings) ────────────────────────── */
+    .bk-acct + .bk-acct { border-top:1px solid var(--border); }
+    .bk-acct > .ae-row { border-top:none; min-height:56px; }
+    .bk-acct > .ae-row[aria-expanded="true"] .ae-chev { transform:rotate(90deg); }
+    .bk-panel { padding-top:14px; }
+    .bk-h { font-size:0.82rem; font-weight:700; color:var(--text); margin:0 0 6px; }
+    .bk-h:not(:first-child) { margin-top:20px; }
+    .bk-list { list-style:none; margin:0 0 12px; padding:0; }
+    .bk-item { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 0; border-top:1px solid var(--border); min-height:52px; }
+    .bk-item:first-child { border-top:none; }
+    .bk-main { min-width:0; flex:1; }
+    .bk-val { display:block; font-size:0.9rem; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+    .bk-none { font-size:0.8rem; color:var(--muted); margin:0 0 12px; }
+    .bk-help { font-size:0.74rem; color:var(--muted); line-height:1.45; margin:0 0 8px; }
+    .bk-help:last-of-type { margin-bottom:10px; }
+    .ex-btn.bk-sm { min-width:0; padding:0 14px; flex:none; }
+    .ex-btn.bk-danger { color:var(--red); }
+    .bk-amt { display:flex; align-items:center; gap:8px; margin-top:4px; }
+    .bk-sym { flex:none; min-width:2.6em; padding:11px 10px; border:1px solid var(--border); border-radius:12px; background:var(--card);
+      font-size:0.95rem; font-weight:600; text-align:center; color:var(--muted); }
+    .bk-amt .note-in { flex:1; min-width:0; }
+    .bk-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .bk-2 > label { min-width:0; }
+    .bk-bal { font-size:0.95rem; font-weight:700; font-variant-numeric:tabular-nums; }
+    .bk-rules > summary { list-style:none; display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:56px;
+      padding:11px 16px; font-size:0.88rem; font-weight:600; cursor:pointer; }
+    .bk-rules > summary::-webkit-details-marker { display:none; }
+    .bk-rules > summary:focus-visible { outline:3px solid var(--accent-2); outline-offset:-3px; }
+    .bk-rules[open] > summary .ae-chev { transform:rotate(90deg); }
+    .bk-rule { padding:11px 16px; border-top:1px solid var(--border); }
+    .bk-key { font-size:0.84rem; font-weight:600; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .bk-pred { font-size:0.88rem; margin-top:2px; }
+    .bk-rule .ex-actions { margin-top:8px; justify-content:flex-start; }
     .rec-form [hidden] { display:none !important; }
     .rec-hint { font-size:0.75rem; color:var(--muted); line-height:1.45; margin:-4px 0 10px; }
     .rec-hint .warn { color:var(--yellow); font-weight:600; }
@@ -714,6 +747,10 @@
 
       <div class="section-label">Accounts</div>
       <div class="card ae-card" id="acctEditor"><div class="spinner"></div></div>
+
+      <div class="section-label">Bank accounts</div>
+      <div class="card ae-card" id="bankEditor"><div class="spinner"></div></div>
+      <div class="card ae-card" id="ruleEditor" hidden></div>
 
       <div class="section-label">Recurring</div>
       <div class="card ae-card" id="recEditor"><div class="spinner"></div></div>
@@ -978,7 +1015,7 @@ function switchTab(tab) {
   if (tab === 'balances')     loadBalances();
   if (tab === 'runway')       loadRunway();
   if (tab === 'mortgage')     loadMortgage();
-  if (tab === 'settings')     { loadImportLog(); initOneDrive(); renderAccountEditor(); renderRecurring(); }
+  if (tab === 'settings')     { loadImportLog(); initOneDrive(); renderAccountEditor(); renderBankAccounts(); renderRecurring(); }
 }
 
 document.querySelectorAll('.nav-btn').forEach(b =>
@@ -4497,6 +4534,260 @@ async function renameInAccountConfig(oldName, newName) {
   ['investment', 'savings'].forEach(r => { if (c[r]) { c[r].account = fix(c[r].account); c[r].label = fix(c[r].label); } });
   if (Array.isArray(c.liquid_pool)) c.liquid_pool = c.liquid_pool.map(fix);
   if (changed) await dbPatch('app_settings', '?key=eq.account_config', { value: JSON.stringify(c) });
+}
+
+// ── Bank accounts (Settings): identifiers, opening balances, learned rules ──
+// Tables account_identifiers / balance_anchors / recon_rules (P2). Identifiers and balances are
+// shown on screen only: nothing here is ever written to the console or a log.
+const BK_KINDS = [
+  ['iban_suffix',     'IBAN ending',            ''],
+  ['iban',            'Full IBAN',              'Only if you prefer the whole IBAN; the ending is enough. Letters and digits, no spaces.'],
+  ['card_suffix',     'Card last 4 digits',     'The last 4 digits printed on the card.'],
+  ['settlement_text', 'Card settlement text',   'Text that appears on the current-account line that pays this card. Spaces inside are kept as single spaces.'],
+  ['file_label',      'Savings file name',      'The "Account name" column of the savings export, exactly as it appears there.'],
+];
+const BK_ALNUM = ['iban', 'iban_suffix', 'card_suffix'];   // the DB allows only A–Z and 0–9 for these kinds
+let BK = { idents: [], anchors: [], rules: [] };
+let bkOpenId = null, bkEditAnchor = null, bkRulesOpen = false, bkBusy = false, bkWired = false;
+
+// Same rules as the DB checks: upper case, trimmed; letters + digits only (no spaces) for iban / iban_suffix / card_suffix.
+function bkNormalise(kind, raw) {
+  const v = String(raw ?? '').trim().toUpperCase();
+  return BK_ALNUM.includes(kind) ? v.replace(/\s+/g, '') : v.replace(/\s+/g, ' ');
+}
+function bkCheckValue(kind, v) {
+  if (v.length < 2 || v.length > 64) return 'Use between 2 and 64 characters.';
+  if (BK_ALNUM.includes(kind) && !/^[A-Z0-9]+$/.test(v)) return 'Letters and digits only for this kind (no dashes or symbols).';
+  return '';
+}
+function bkErrText(e) {
+  let m = (e && e.message) || 'Unknown error';
+  try { const j = JSON.parse(m); if (j && j.message) m = j.message; } catch(_) {}
+  return m;
+}
+// Decimal comma or point; thousands points accepted when a comma is present; minus for a negative balance.
+function bkParseAmount(txt) {
+  let s = String(txt ?? '').replace(/[\s ]/g, '').replace(/[−–]/g, '-');
+  if (!s) return { err: 'Enter the balance.' };
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  if (!/^-?\d+(\.\d{1,2})?$/.test(s)) return { err: 'Use a number with up to 2 decimals, e.g. 1.234,56. Add a minus sign for a negative balance.' };
+  const n = Number(s);
+  if (Math.abs(n) >= 1e12) return { err: 'That amount is too large.' };
+  return { n };
+}
+const bkValidDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && isoLocal(new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10))) === s;
+const bkKindLabel = k => (BK_KINDS.find(x => x[0] === k) || [k, k])[1];
+
+async function bkLoad() {
+  const [idents, anchors, rules] = await Promise.all([
+    dbGet('account_identifiers', '?select=id,account_id,kind,value,created_at&order=created_at.asc'),
+    dbGet('balance_anchors', '?select=id,account_id,as_of,balance,kind,note&kind=eq.opening&order=as_of.asc'),
+    dbGet('recon_rules', '?select=*&order=pinned.desc,hits.desc,last_seen.desc.nullslast'),
+  ]);
+  BK = { idents, anchors, rules };
+}
+
+async function renderBankAccounts() {
+  const box = document.getElementById('bankEditor'), rbox = document.getElementById('ruleEditor');
+  if (!box) return;
+  try { if (!ACCOUNTS.length) await loadAccounts(); await bkLoad(); }
+  catch(e) { box.innerHTML = `<div class="ae-msg">Could not load bank accounts: ${escHtml(bkErrText(e))}</div>`; rbox.hidden = true; return; }
+  bkDraw();
+  if (!bkWired) { bkWired = true; bkWire(box, rbox); }
+}
+
+function bkDraw() {
+  const box = document.getElementById('bankEditor'), rbox = document.getElementById('ruleEditor');
+  const accts = liveAccounts();
+  box.innerHTML = accts.length ? accts.map(bkAcctRow).join('') : '<div class="ae-msg">No accounts yet.</div>';
+  rbox.hidden = false;
+  rbox.innerHTML = bkRulesHtml();
+}
+
+function bkAcctRow(a) {
+  const ids = BK.idents.filter(i => i.account_id === a.id), open = a.id === bkOpenId;
+  const op = BK.anchors.filter(x => x.account_id === a.id);
+  const meta = [a.currency, ids.length ? `${ids.length} identifier${ids.length > 1 ? 's' : ''}` : 'no identifiers',
+                op.length ? `opening ${op[0].as_of}` : 'no opening balance'].join(' · ');
+  return `<div class="bk-acct" data-id="${a.id}">
+    <button type="button" class="ae-row" data-act="open" data-id="${a.id}" aria-expanded="${open}">
+      <span><span class="ae-name">${escHtml(acctLabel(a))}</span><span class="ae-meta">${escHtml(meta)}</span></span>
+      <span class="ae-chev" aria-hidden="true">›</span></button>
+    ${open ? bkPanel(a, ids, op) : ''}
+  </div>`;
+}
+
+function bkPanel(a, ids, op) {
+  const card = a.type === 'credit_card';
+  const defKind = card ? 'settlement_text' : 'iban_suffix';
+  const sym = ccySymbol(a.currency);
+  return `<div class="ae-form bk-panel">
+    <div class="bk-h">Identifiers</div>
+    ${ids.length ? `<ul class="bk-list">${ids.map(i => `<li class="bk-item">
+        <span class="bk-main"><span class="bk-val">${escHtml(i.value)}</span><span class="ae-meta">${escHtml(bkKindLabel(i.kind))}</span></span>
+        <button type="button" class="ex-btn bk-sm bk-danger" data-act="ident-del" data-id="${i.id}" aria-label="Delete identifier ${escHtml(i.value)}">Delete</button></li>`).join('')}</ul>`
+      : '<p class="bk-none">No identifiers yet. Without one, bank files cannot be matched to this account.</p>'}
+    <p class="bk-help">The last 4–6 characters of the IBAN are enough.</p>
+    ${card ? `<p class="bk-help">Credit card: add the <strong>settlement text</strong> (words that appear on the current-account line that pays the card) and the <strong>card last 4 digits</strong> (printed on the card and its statement).</p>` : ''}
+    <form class="bk-add" data-form="ident" data-acct="${a.id}" novalidate>
+      <div class="bk-2">
+        <label>Kind<select class="note-in" name="kind">${BK_KINDS.map(([k, l]) => `<option value="${k}"${k === defKind ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label>Value<input class="note-in" name="value" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64"></label>
+      </div>
+      <p class="bk-help" data-kind-help>${escHtml(BK_KINDS.find(k => k[0] === defKind)[2])}</p>
+      <div class="sheet-err" data-err role="alert"></div>
+      <div class="ae-actions"><button type="submit" class="btn btn-primary">Add identifier</button></div>
+    </form>
+    <div class="bk-h">Opening balance <span class="ae-hint">in ${escHtml(a.currency)}, the account's own currency</span></div>
+    ${op.map(x => bkEditAnchor === x.id ? bkAnchorForm(a, x, sym) : `<div class="bk-item">
+        <span class="bk-main"><span class="bk-bal">${escHtml(fmt(+x.balance, 2, a.currency))}</span><span class="ae-meta">end of ${escHtml(x.as_of)}</span></span>
+        <button type="button" class="ex-btn bk-sm" data-act="anchor-edit" data-id="${x.id}">Edit</button>
+        <button type="button" class="ex-btn bk-sm bk-danger" data-act="anchor-del" data-id="${x.id}">Delete</button></div>`).join('')}
+    ${op.length ? '' : bkAnchorForm(a, null, sym)}
+  </div>`;
+}
+
+function bkAnchorForm(a, x, sym) {
+  return `<form class="bk-anchor" data-form="anchor" data-acct="${a.id}" data-anchor="${x ? x.id : ''}" novalidate>
+    <div class="bk-2">
+      <label>Date <span class="ae-hint">balance at the end of this day</span><input class="note-in" type="date" name="asof" value="${x ? escHtml(x.as_of) : ''}"></label>
+      <label>Amount<span class="bk-amt"><span class="bk-sym" aria-hidden="true">${escHtml(sym)}</span>
+        <input class="note-in" name="bal" inputmode="text" autocomplete="off" aria-label="Amount in ${escHtml(a.currency)}" placeholder="0,00" value="${x ? escHtml(String(x.balance).replace('.', ',')) : ''}"></span></label>
+    </div>
+    <p class="bk-help">Negative for a debt, e.g. a card balance owed (−120,50). Stored in ${escHtml(a.currency)}, never converted.</p>
+    <div class="sheet-err" data-err role="alert"></div>
+    <div class="ae-actions">${x ? '<button type="button" class="btn btn-secondary" data-act="anchor-cancel">Cancel</button>' : ''}
+      <button type="submit" class="btn btn-primary">${x ? 'Save' : 'Set opening balance'}</button></div>
+  </form>`;
+}
+
+function bkRuleLine(r) {
+  const acct = r.account_id ? ACCT_BY_ID[r.account_id] : null;
+  const pred = r.type === 'Transfer' ? `Transfer → ${acctLabel(ACCT_BY_ID[r.to_account_id])}`
+    : `${r.category || '?'}${r.sub_category ? ' / ' + r.sub_category : ''}${r.type === 'Income' ? ' (income)' : ''}`;
+  const meta = [`${r.hits} hit${r.hits === 1 ? '' : 's'}`, r.last_seen ? `last seen ${r.last_seen}` : 'not seen yet',
+                acct ? `on ${acctLabel(acct)}` : 'any account'].join(' · ');
+  return `<div class="bk-rule" data-rule="${r.id}">
+    <div class="bk-key" title="${escHtml(r.key)}">${escHtml(r.key)}${r.pinned ? '<span class="rec-tag">Pinned</span>' : ''}</div>
+    <div class="bk-pred">${escHtml(pred)}</div>
+    <div class="ae-meta">${escHtml(meta)}</div>
+    <div class="ex-actions">
+      <button type="button" class="ex-btn bk-sm" data-act="rule-pin" data-id="${r.id}" aria-pressed="${!!r.pinned}">${r.pinned ? 'Unpin' : 'Pin'}</button>
+      <button type="button" class="ex-btn bk-sm bk-danger" data-act="rule-del" data-id="${r.id}">Delete</button>
+    </div></div>`;
+}
+function bkRulesHtml() {
+  return `<details class="bk-rules"${bkRulesOpen ? ' open' : ''}>
+    <summary><span>Learned rules <span class="ae-hint">· ${BK.rules.length}</span></span><span class="ae-chev" aria-hidden="true">›</span></summary>
+    ${BK.rules.length ? `<p class="bk-help" style="padding:0 16px">Counterparty → category, learned when you accept a suggestion in the review queue. Pinned rules always win.</p>${BK.rules.map(bkRuleLine).join('')}`
+      : '<div class="ae-msg">No learned rules yet. They appear when you accept a suggestion in the review queue.</div>'}
+  </details>`;
+}
+
+function bkWire(box, rbox) {
+  rbox.addEventListener('toggle', e => { if (e.target.matches('details.bk-rules')) bkRulesOpen = e.target.open; }, true);
+  const onClick = ev => {
+    const t = ev.target.closest('[data-act]');
+    if (!t) return;
+    const id = t.dataset.id;
+    switch (t.dataset.act) {
+      case 'open':          bkOpenId = bkOpenId === id ? null : id; bkEditAnchor = null; bkDraw(); break;
+      case 'anchor-edit':   bkEditAnchor = id; bkDraw(); break;
+      case 'anchor-cancel': bkEditAnchor = null; bkDraw(); break;
+      case 'ident-del':     bkDelete('account_identifiers', BK.idents.find(r => r.id === id), 'Identifier deleted'); break;
+      case 'anchor-del':    bkDelete('balance_anchors', BK.anchors.find(r => r.id === id), 'Opening balance deleted'); break;
+      case 'rule-del':      bkDelete('recon_rules', BK.rules.find(r => r.id === id), 'Rule deleted'); break;
+      case 'rule-pin':      bkPin(id); break;
+    }
+  };
+  box.addEventListener('click', onClick);
+  rbox.addEventListener('click', onClick);
+  box.addEventListener('submit', ev => {
+    const f = ev.target.closest('form[data-form]');
+    if (!f) return;
+    ev.preventDefault();
+    if (f.dataset.form === 'ident') bkAddIdent(f); else bkSaveAnchor(f);
+  });
+  box.addEventListener('change', ev => {
+    if (ev.target.name !== 'kind') return;
+    const f = ev.target.closest('form'), k = BK_KINDS.find(x => x[0] === ev.target.value);
+    f.querySelector('[data-kind-help]').textContent = k ? k[2] : '';
+  });
+  box.addEventListener('input', ev => { const e = ev.target.closest('form')?.querySelector('[data-err]'); if (e) e.textContent = ''; });
+}
+
+// Runs a write once at a time; shows the DB error in the form's error line.
+async function bkRun(form, work) {
+  if (bkBusy) return;
+  bkBusy = true;
+  const btn = form.querySelector('[type=submit]');
+  if (btn) btn.disabled = true;
+  try { await work(); }
+  catch(e) {
+    const el = form.querySelector('[data-err]');
+    if (el) el.textContent = 'Not saved: ' + bkErrText(e);
+    if (btn) btn.disabled = false;
+  }
+  finally { bkBusy = false; }
+}
+
+function bkAddIdent(form) {
+  const err = form.querySelector('[data-err]'), kind = form.elements.kind.value, acctId = form.dataset.acct;
+  const value = bkNormalise(kind, form.elements.value.value);
+  const bad = bkCheckValue(kind, value);
+  if (bad) { err.textContent = bad; return; }
+  return bkRun(form, async () => {
+    try { await dbPost('account_identifiers', { account_id: acctId, kind, value }); }
+    catch(e) {
+      const holder = BK.idents.find(i => i.kind === kind && i.value === value);
+      if (holder && /duplicate|unique/i.test(e.message)) {
+        const a = ACCT_BY_ID[holder.account_id];
+        e.message = bkErrText(e) + (a ? ` (already on ${acctLabel(a)})` : '');
+      }
+      throw e;
+    }
+    await bkLoad(); bkDraw();
+    toast('Identifier added');
+    document.querySelector(`.bk-acct[data-id="${acctId}"] input[name=value]`)?.focus({ preventScroll: true });
+  });
+}
+
+function bkSaveAnchor(form) {
+  const err = form.querySelector('[data-err]'), acctId = form.dataset.acct, anchorId = form.dataset.anchor;
+  const date = form.elements.asof.value, p = bkParseAmount(form.elements.bal.value);
+  if (!bkValidDate(date)) { err.textContent = 'Pick the date of the balance.'; return; }
+  if (p.err) { err.textContent = p.err; return; }
+  return bkRun(form, async () => {
+    if (anchorId) await dbPatch('balance_anchors', `?id=eq.${encodeURIComponent(anchorId)}`, { as_of: date, balance: p.n });
+    else await dbPost('balance_anchors', { account_id: acctId, as_of: date, balance: p.n, kind: 'opening' });
+    bkEditAnchor = null;
+    await bkLoad(); bkDraw();
+    toast('Opening balance saved');
+  });
+}
+
+// Delete with a ~5 s Undo that puts the same row back.
+async function bkDelete(table, row, text) {
+  if (!row || bkBusy) return;
+  bkBusy = true;
+  try {
+    await dbDelete(table, `?id=eq.${encodeURIComponent(row.id)}`);
+    await bkLoad(); bkDraw();
+    showUndo(text, null, async () => { await dbPost(table, row); await bkLoad(); bkDraw(); });
+  } catch(e) { toast('Could not delete: ' + bkErrText(e)); }
+  finally { bkBusy = false; }
+}
+
+async function bkPin(id) {
+  const r = BK.rules.find(x => x.id === id);
+  if (!r || bkBusy) return;
+  bkBusy = true;
+  try {
+    await dbPatch('recon_rules', `?id=eq.${encodeURIComponent(id)}`, { pinned: !r.pinned, updated_at: new Date().toISOString() });
+    await bkLoad(); bkDraw();
+    toast(r.pinned ? 'Rule unpinned' : 'Rule pinned');
+  } catch(e) { toast('Could not update the rule: ' + bkErrText(e)); }
+  finally { bkBusy = false; }
 }
 
 // ── Recurring: date logic (pure: no DOM, no network) ────────────────────────
