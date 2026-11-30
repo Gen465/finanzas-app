@@ -1726,6 +1726,36 @@ async function inboxLayout(browser) {
   await ctx.close();
 }
 
+
+// ── Appearance toggle (Settings → Appearance): Auto / Light / Dark ──
+async function appearance(browser) {
+  console.log('\n— Appearance: Auto / Light / Dark');
+  const bg = page => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const LIGHT = 'rgb(241, 245, 249)', DARK = 'rgb(11, 18, 32)';
+  const { page, ctx, errors } = await newPage(browser, { colorScheme: 'light' });
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#themeSeg');
+  ok(await page.$eval('#themeSeg [data-theme-set="auto"]', b => b.classList.contains('on')) && await bg(page) === LIGHT, 'starts on Auto; phone is light, so the app is light');
+  await page.click('#themeSeg [data-theme-set="dark"]');
+  ok(await bg(page) === DARK && await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'Dark makes the app dark even though the phone is light');
+  ok(await page.evaluate(() => localStorage.getItem('fin.theme')) === 'dark', 'the choice is remembered on the phone');
+  ok(await page.$eval('meta[name="theme-color"]', m => m.content) === '#2f5fd6', 'status bar colour follows (dark header)');
+  await page.reload(); await page.waitForSelector('#addContent .cat-grid');
+  ok(await bg(page) === DARK, 'still dark after a reload');
+  await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#themeSeg');
+  ok(await page.$eval('#themeSeg [data-theme-set="dark"]', b => b.classList.contains('on') && b.getAttribute('aria-pressed') === 'true'), 'the Dark button shows as selected');
+  await page.click('#themeSeg [data-theme-set="light"]');
+  ok(await bg(page) === LIGHT, 'Light switches back');
+  await page.click('#themeSeg [data-theme-set="auto"]');
+  ok(await page.evaluate(() => localStorage.getItem('fin.theme')) === null && await bg(page) === LIGHT, 'Auto forgets the choice and follows the phone');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  ok(await bg(page) === DARK, 'on Auto the app follows the phone when it turns dark');
+  await page.click('#themeSeg [data-theme-set="light"]');
+  ok(await bg(page) === LIGHT, 'Light stays light while the phone is dark');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -1741,7 +1771,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
