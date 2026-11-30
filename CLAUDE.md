@@ -3,14 +3,26 @@
 Personal finance PWA for one owner. Read `PLAN.md` first: it holds every decision,
 the phases and the current status. Update its **Status** table before you finish.
 
-## Privacy rules (non-negotiable)
+## Privacy rules
 
-- Never commit or print real financial data: statements, CSV/PDF exports,
-  screenshots, account names, IBANs, balances. Test fixtures must be synthetic.
-- Never print or log Supabase keys or tokens. Don't add new secrets to the repo.
-- Real data goes into the app only after P0 (auth + RLS) is complete and verified.
-- Files the owner shares for format reference are read for structure only and
-  are not copied into the repo.
+The repo is **public** (GitHub Pages), so the hard line is the repo, not the session.
+
+Never, under any circumstance:
+- Commit, push or write into the repo (code, tests, fixtures, docs, PLAN.md, commit messages, PR text) any real
+  financial data: statements, CSV/PDF exports, screenshots, account names, IBANs, balances, merchant names.
+  Test fixtures stay synthetic. Real files live only in the scratchpad / outside the repo and are not kept.
+- Print or log Supabase keys or tokens, or add new secrets to the repo.
+- Send real data to any external service other than this session and the owner's Supabase project.
+
+Allowed while building (owner decision, 2026-11-30), when the owner shares a file in the session or says so:
+- Read statements / exports the owner provides here, and help fill in the relevant information (identifiers,
+  opening balances, category mappings, parser fixes) by describing the structure or entering values in the app.
+- Read the owner's real rows in the database when a task needs it (debugging the matcher, checking a month).
+- Keep real values out of anything that persists: summarise findings in words, reproduce bugs with synthetic
+  data, and don't echo identifiers or full balances into files, commits, or logs.
+- Delete any real file copied into the container when the task is done.
+
+Real data goes into the app only after P0 (auth + RLS), which is complete.
 
 ## Architecture
 
