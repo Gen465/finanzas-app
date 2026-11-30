@@ -270,8 +270,9 @@ async function step3(browser) {
   await page.waitForFunction(() => !document.querySelector('.ae-form'));
   await page.click('.nav-btn[data-tab="add"]'); await page.waitForSelector('#addContent .cat-grid');
   await page.click('.cat:has(.name:text-is("Super"))'); await settle(page);
+  await page.click('#chipsFrom .chip.more');
   const chips = await page.$$eval('#chipsFrom .chip', e => e.map(x => x.textContent.trim()));
-  ok(!chips.includes('Second Debit') && chips.includes('Travel'), `archived account leaves the input chips; renamed one shows its short name (${chips.join(', ')})`);
+  ok(!chips.includes('Second Debit') && chips.includes('Travel'), `archived account leaves the input chips; renamed one shows its short name once More… is open (${chips.join(', ')})`);
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 }
@@ -1756,6 +1757,58 @@ async function appearance(browser) {
   await ctx.close();
 }
 
+// ── P3b: Add screen (icons in the circles, order by hand-typed use, pay-from accounts) ──
+async function addScreen(browser) {
+  console.log('\n— Add screen: icons, order of the circles, pay-from accounts');
+  const NOW = new Date(2026, 10, 15, 10, 0, 0);
+  const seed = db => {
+    const row = (date, category, amount, extra = {}) => db.transactions.push({ id: require('crypto').randomUUID(), date, type: 'Expense', account_id: 'a-deb1', amount, category,
+      sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null,
+      recurring_due: null, created_at: '2026-01-01T00:00:00Z', ...extra });
+    row('2026-11-02', 'Hobbies', 12); row('2026-11-09', 'Hobbies', 31); row('2026-10-20', 'Hobbies', 18);   // typed by hand, irregular
+    row('2026-11-05', 'Fiesta', 40); row('2026-10-11', 'Fiesta', 22);
+    for (const m of ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11']) row(`${m}-05`, 'Gym', 40);   // a monthly charge: automatic
+    row('2026-11-06', 'Super', 9, { source: 'recurring' });                                                      // generated: never counts
+  };
+  const { page, ctx, rest, errors } = await newPage(browser, { now: NOW, seed });
+  await page.waitForSelector('#addContent .cat-grid');
+  const names = () => page.$$eval('.cat .name', els => els.map(e => e.textContent));
+  const order = await names();
+  ok(order[0] === 'Hobbies' && order[1] === 'Fiesta', `most-typed categories lead (${order.slice(0, 4).join(', ')})`);
+  ok(order.indexOf('Gym') > order.indexOf('Fiesta') && order.indexOf('Super') > order.indexOf('Fiesta'), 'an automatic monthly charge (Gym) and generated entries do not move a category up');
+  ok(order.filter(n => ['Comida Fuera', 'Cafe / Antojos', 'Dates'].includes(n)).join() === 'Comida Fuera,Cafe / Antojos,Dates', 'unused categories keep their usual order');
+  ok(await page.$$eval('.cat', els => els.every(e => e.querySelector('.dot svg.cat-ic'))), 'every circle has an icon (unknown categories get the generic one)');
+  const fit = await page.$$eval('.cat.spent', els => els.map(e => { const d = e.querySelector('.dot').getBoundingClientRect(), a = e.querySelector('.amt-in').getBoundingClientRect(), i = e.querySelector('.cat-ic').getBoundingClientRect();
+    return a.left >= d.left && a.right <= d.right && a.bottom <= d.bottom && i.top >= d.top && i.bottom <= a.top + 1; }));
+  ok(fit.length > 0 && fit.every(Boolean), `icon and amount both fit inside the circle (${fit.length} circles with an amount)`);
+  const cell = await page.$eval('.cat .dot', e => e.getBoundingClientRect().width);
+  ok(cell >= 72 && await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'circles fit four across at phone width, no sideways scroll');
+  await shot(page, 'add-icons');
+  await page.click('.cat:has(.name:text-is("Super"))'); await settle(page);
+  const chips = () => page.$$eval('#chipsFrom .chip', e => e.map(x => x.textContent.trim()));
+  ok((await chips()).join() === 'Debit,Second Debit,Card,Peso Card MXN,More…', `entry sheet offers only debit accounts and cards, then More… (${(await chips()).join(', ')})`);
+  await shot(page, 'sheet-pay-accounts');
+  await page.click('#chipsFrom .chip.more');
+  const all = await chips();
+  ok(all.includes('Holiday') && all.includes('Broker') && !all.includes('More…') && !all.includes('Old Account'), 'More… shows the other live accounts (never archived ones)');
+  await page.click('#chipsFrom .chip:has-text("Card")'); await page.click('.key[data-k="4"]'); await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
+  const post = rest.log.filter(l => l.method === 'POST' && l.table === 'transactions').pop();
+  ok(post && post.body.account_id === 'a-card' && post.body.amount === 4 && post.body.source === 'manual', 'saving is unchanged: same account, amount and source');
+  // an account chosen earlier that is not a pay-from account stays visible
+  await page.evaluate(() => localStorage.setItem(LAST_ACCT_KEY, 'a-pot'));
+  await page.click('.cat:has(.name:text-is("Fiesta"))'); await settle(page);
+  ok((await chips()).includes('Holiday') && await page.$eval('#chipsFrom .chip.on', e => e.textContent.trim()) === 'Holiday', 'the last used account stays shown even if it is a savings account');
+  await page.click('.sheet-x'); await settle(page);
+  // transfer: every account, grouped
+  await page.click('#xferBtn'); await settle(page);
+  const groups = await page.$$eval('#chipsFrom .chip-grp', e => e.map(x => x.textContent));
+  ok(groups.join() === 'Debit,Cards,Savings,Investments,Other', `transfer groups the accounts (${groups.join(', ')})`);
+  ok((await page.$$('#chipsFrom .chip')).length === (await page.$$('#chipsTo .chip')).length && (await page.$$('#chipsFrom .chip')).length === 9, 'transfer lists every live account on both sides');
+  await shot(page, 'sheet-transfer-grouped');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -1771,7 +1824,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

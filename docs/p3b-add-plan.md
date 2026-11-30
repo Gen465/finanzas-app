@@ -1,4 +1,4 @@
-# P3b follow-up: Add screen (plan, nothing built yet)
+# P3b follow-up: Add screen (built 2026-12-01)
 
 Written 2026-12-01 at the owner's request. Needs the owner's answers (section 5) before any build, because
 it changes what the Add screen shows. No schema change, no change to what is saved.
@@ -69,3 +69,15 @@ The colour is only a group label; it does not say "good" or "bad" and it does no
 ## 6. Model
 Build with Sonnet / medium after the answers: it is UI work with a clear spec. No need for Opus: no schema,
 security or matcher work. The only thing that helps more than a stronger model is the 1Money reference screenshot.
+
+## 7. Owner's answers and what was built (2026-12-01)
+- Pay-from = **debit accounts and credit cards only** (the pesos card is a credit card, so it shows with an MXN tag).
+  "More…" stays as a small dashed button for the rare other case (savings, investments…); the last used account is always shown.
+  Transfer keeps every account, grouped by kind, with compact chips so From and To fit together.
+- **Icon inside the circle, name below.** Both icon and amount fit inside the 72 px circle: the amount sits under the icon.
+  A spent circle is solid with a white icon; an unused one is pale with a coloured icon. Own drawings (`CAT_ICONS`), generic tag for unknown categories.
+- **No Frequent block:** one grid, sorted by hand-typed use (`<catuse-pure>`, `tests/cat-use.test.js`). Counted: source `manual` or `1money`, last 6 months.
+  **Not counted:** `recurring` and `bank_csv` entries, and anything that looks automatic: a category on one account that appears
+  exactly once a month on about the same day (±4) or with the same amount every month (mortgage, gym, subscriptions). Those keep their normal place.
+  The order is worked out once per app start, so circles never jump while you enter things. Ties and unused categories keep the old group order.
+  Assumption to confirm: the sort runs across the whole grid (colours still show the group). Sorting inside each group instead is a one-line change.
