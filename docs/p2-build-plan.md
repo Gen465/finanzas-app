@@ -75,7 +75,7 @@ account export: eight columns `accountNumber, mutationcode, transactiondate, val
 `abn_account` (stored in `inbox_files.parser`; `inbox_files.kind` stays `bank_csv_current`, because its CHECK list cannot take a new
 value without a migration). One file holds several accounts, told apart by `accountNumber`, which is the tail of the IBAN: an
 `iban_suffix` identifier matches it. Lines carry `start_balance` in memory only (never stored); `csvStatements` uses it for the row-level
-chain test and for `opening_balance`. The Excel `.xls` itself is not read (SheetJS would be needed).
+chain test and for `opening_balance`. The binary `.xls` is read in the browser with SheetJS (`xlsx.core.min.js`, pinned + SRI, loaded on demand); its first sheet is turned into tab text by `csvFromRows` and parsed as above. `.xlsx` is not accepted.
 
 ### 2 — Settings → Bank accounts (Sonnet, medium)
 

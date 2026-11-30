@@ -9,9 +9,9 @@ const { seedReconWorld } = require('./recon-world');
 const ROOT = path.resolve(__dirname, '..');
 const OUT = process.env.OUT || path.join(require('os').tmpdir(), 'finanzas-ui');
 fs.mkdirSync(OUT, { recursive: true });
-const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/\s+integrity="[^"]*"/g, '');
+const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/\s+integrity="[^"]*"/g, '').replace(/sri: 'sha384-[^']*'/, "sri: ''");
 const ORIGIN = 'https://app.test';
-const STUBS = { 'supabase-js': 'supabase-js.js', 'chart.js': 'chart.js', 'msal-browser': 'msal.js' };
+const STUBS = { 'supabase-js': 'supabase-js.js', 'chart.js': 'chart.js', 'msal-browser': 'msal.js', 'xlsx.core': 'xlsx.js' };
 
 let failures = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if (!cond) failures++; };
@@ -966,13 +966,29 @@ async function inboxAbn(browser) {
   await page.click('.bk-panel [data-act="reparse"]');
   await page.waitForFunction(() => !document.querySelector('.bk-panel [data-act="reparse"]'));
   ok(db.bank_lines.length === 3 && db.bank_lines.every(l => l.account_id) && db.bank_statements.length === 2, 'Re-parse: every line has an account, none duplicated');
-  // Excel files are refused with a hint; TXT without a header row is read
+  // .xlsx is refused with a hint; the older .xls is read (SheetJS is stubbed here: the bytes are the rows as JSON)
   const n0 = db.inbox_files.length;
-  notes = await upload('abn.xls', 'x', 'application/vnd.ms-excel');
-  ok(/Excel files are not read/.test(notes[0]) && /CSV or TXT/.test(notes[0]) && db.inbox_files.length === n0, 'an .xls is refused with a hint to export as CSV or TXT; nothing stored');
+  notes = await upload('abn.xlsx', 'x', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  ok(/Only the older \.xls/.test(notes[0]) && db.inbox_files.length === n0, 'an .xlsx is refused with a hint; nothing stored');
+  const xrows = [['accountNumber', 'mutationcode', 'transactiondate', 'valuedate', 'startsaldo', 'endsaldo', 'amount', 'description'],
+    [Number(A1), 'EUR', 20260115, 20260115, 1070, 1060.3, -9.7, SEPA], [Number(A1), 'EUR', 20260116, 20260116, 1060.3, 1060.3000000000002 + 10, 10, SEPA],
+    [Number(A2), 'EUR', 20260120, 20260120, 5000.75, 5001.5, 0.75, INT]];
+  const xls = JSON.stringify(xrows);
+  notes = await upload('abn.xls', xls, 'application/vnd.ms-excel');
+  const fx = db.inbox_files.find(x => x.original_name === 'abn.xls');
+  ok(/Read 3 lines/.test(notes[0]) && fx && fx.kind === 'bank_csv_current' && fx.parser === 'abn_account' && fx.mime === 'application/vnd.ms-excel' && /\.xls$/.test(fx.storage_path), 'an .xls is read: lines parsed, the original stored as .xls under an id-based path');
+  const xl = db.bank_lines.filter(l => l.file_id === fx.id);
+  ok(xl.length === 3 && xl[0].amount === -9.7 && xl[0].balance_after === 1060.3 && xl[1].balance_after === 1070.3, 'numbers from the sheet keep two decimals (no float noise)');
+  ok(db.bank_statements.filter(x => x.file_id === fx.id).every(x => x.chain_ok === true), 'chain check passes on the .xls');
+  // Re-parse reads the stored .xls again through the same converter
+  await page.click(`.bk-acct[data-file="${fx.id}"] > .ae-row`).catch(() => {});
+  const rp = `.bk-acct[data-file="${fx.id}"] [data-act="reparse"]`;
+  if (await page.$(rp)) { await page.click(rp); await page.waitForFunction(sel => !document.querySelector(sel), rp); }
+  ok(db.bank_lines.filter(l => l.file_id === fx.id).length === 3, 'Re-parse of an .xls keeps the same 3 lines');
+  // TXT without a header row is read
   const txt = [row(A1, '20260110', '1070,00', '1060,00', '-10,00', SEPA)].join('\r\n') + '\r\n';
   notes = await upload('abn-export.txt', txt, 'text/plain');
-  ok(/Read 1 lines?: 1 new/.test(notes[0]) && db.bank_lines.length === 4, 'header-less ABN TXT is read');
+  ok(/Read 1 lines?: 1 new/.test(notes[0]) && db.bank_lines.length === 7, 'header-less ABN TXT is read');
   ok(!logs.some(t => new RegExp(A1 + '|' + A2 + '|Test Shop|abn-export|PAYER1').test(t)), 'nothing printed to the console');
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();

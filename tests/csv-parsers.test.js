@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
 const m = html.match(/\/\/ <csv-pure>([\s\S]*?)\/\/ <\/csv-pure>/);
 if (!m) { console.error('csv-pure block not found in index.html'); process.exit(1); }
-const L = new Function(m[1] + `; return { csvRecords, csvDetect, csvCents, csvDate, csvParseBank, csvResolveAccounts, csvStatements, csvAbnCents, csvAbnShape, csvAbnDescribe,
+const L = new Function(m[1] + `; return { csvRecords, csvDetect, csvCents, csvDate, csvParseBank, csvResolveAccounts, csvStatements, csvAbnCents, csvAbnShape, csvAbnDescribe, csvFromRows,
   bankRef, csvAssignRefs, csvForDb, csvDecode, csvSha256, CSV_DB_FIELDS };`)();
 
 let failed = 0, passed = 0;
@@ -358,6 +358,16 @@ t('ABN: only bank_lines columns reach the database (no start balance, no account
   const row = L.csvForDb(l);
   eq(Object.keys(row), L.CSV_DB_FIELDS);
   eq(JSON.stringify(row).includes(A1), false); eq('start_balance' in row, false);
+});
+t('csvFromRows: spreadsheet rows → tab text the ABN reader takes (whole numbers whole, two decimals, no float noise, text cleaned)', () => {
+  const rows = [ABN_HEAD, [111000111, 'EUR', 20260102, 20260102, 100, 70.30000000000001, -29.7, 'SEPA\tOverboeking\r\n  Naam: A'], ['', '', '', '', '', '', '', ''], [222000222, 'EUR', 20260103, 20260103, 5, 6, 1, '']];
+  const text = L.csvFromRows(rows);
+  eq(L.csvDetect(text), 'bank_csv_current');
+  const p = L.csvParseBank(text, 'bank_csv_current');
+  eq(p.errors, []); eq(p.lines.length, 2);
+  eq([p.lines[0].own_ident, p.lines[0].date, p.lines[0].amount, p.lines[0].balance_after, p.lines[0].start_balance], ['111000111', '2026-01-02', -29.7, 70.3, 100]);
+  eq(p.lines[0].counterparty_name, 'A');
+  eq(L.csvFromRows([]), '\r\n');
 });
 t('quotes only open at the start of a field (existing quoted files unchanged)', () => {
   eq(L.csvRecords('a;b"c;d\ne;f;g', ';'), [['a', 'b"c', 'd'], ['e', 'f', 'g']]);

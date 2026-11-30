@@ -4893,7 +4893,7 @@ async function bkPin(id) {
 // csv-pure functions (csvParseBank and friends); images and PDFs are only stored (status 'uploaded') for the desktop flow (P4).
 // Nothing identifying (file names, own-account columns, amounts) is ever written to the console.
 const IB_MAX = 25 * 1024 * 1024;
-const IB_TYPES = { csv: 'text/csv', txt: 'text/plain', tsv: 'text/plain', pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+const IB_TYPES = { csv: 'text/csv', txt: 'text/plain', tsv: 'text/plain', xls: 'application/vnd.ms-excel', pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg',
                    png: 'image/png', heic: 'image/heic', heif: 'image/heif', webp: 'image/webp' };
 const IB_KIND = { bank_csv_current: 'Current account CSV', bank_csv_savings: 'Savings CSV', card_pdf: 'Card PDF', onemoney_csv: '1Money CSV',
                   receipt: 'Receipt', screenshot: 'Screenshot', other: 'Other file' };
@@ -4935,11 +4935,30 @@ async function ibStoragePut(path, file, mime) {
   const r = await fetch(`${SB_URL}/storage/v1/object/inbox/${path}`, { method: 'POST', headers: h, body: file });
   if (!r.ok) throw new Error(bkErrText({ message: await r.text() }));
 }
+// The binary .xls is read in the browser with SheetJS (xlsx.core, pinned, integrity-checked), loaded only when an .xls is uploaded.
+const IB_XLSX = { src: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.core.min.js', sri: 'sha384-+Vs0lbfRt7mOFk7nllUwVGaNHhoqQ8RjqUF8Dl2CrJxmL5CfKbQPdTymQkQym+bK', p: null };
+function ibLoadXlsx() {
+  if (globalThis.XLSX) return Promise.resolve();
+  return IB_XLSX.p || (IB_XLSX.p = new Promise((res, rej) => {
+    const el = document.createElement('script');
+    el.src = IB_XLSX.src; el.crossOrigin = 'anonymous'; if (IB_XLSX.sri) el.integrity = IB_XLSX.sri;
+    el.onload = () => (globalThis.XLSX ? res() : rej(new Error('xlsx'))); el.onerror = () => rej(new Error('xlsx'));
+    document.head.appendChild(el);
+  }).catch(e => { IB_XLSX.p = null; throw e; }));
+}
+async function ibXlsText(bytes) {                                       // first sheet → tab-separated text
+  try { await ibLoadXlsx(); } catch(e) { throw new Error('The Excel reader could not be loaded. Check the connection, or export the file as CSV or TXT.'); }
+  let rows;
+  try { const wb = XLSX.read(new Uint8Array(bytes), { type: 'array' }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); }
+  catch(e) { throw new Error('The Excel file could not be read. Export it as CSV or TXT instead.'); }
+  return csvFromRows(rows);
+}
 async function ibStorageGet(path) {
   const h = await authHeaders(); delete h['Content-Type'];
   const r = await fetch(`${SB_URL}/storage/v1/object/authenticated/inbox/${path}`, { headers: h });
   if (!r.ok) throw new Error('Could not download the stored file');
-  return csvDecode(new Uint8Array(await r.arrayBuffer()));
+  const bytes = await r.arrayBuffer();
+  return ibExt(path) === 'xls' ? ibXlsText(bytes) : csvDecode(new Uint8Array(bytes));
 }
 async function ibStorageDelete(path) {
   const h = await authHeaders(); delete h['Content-Type'];
@@ -4981,7 +5000,7 @@ async function ibParseStore(fileId, kind, text) {
 async function ibUpload(file) {
   const note = (text, tone = 'warn') => { IB.notes.push({ name: file.name, text, tone }); };
   const ext = ibExt(file.name), mime = IB_TYPES[ext];
-  if (ext === 'xls' || ext === 'xlsx') return note('Excel files are not read. In the bank\'s export choose CSV or TXT, or save the sheet as CSV or tab-separated text, then upload that.');
+  if (ext === 'xlsx') return note('Only the older .xls format is read. Save it as .xls or CSV, or export CSV or TXT from the bank.');
   if (!mime) return note('Not a supported file type. Use a bank CSV, a PDF or an image.');
   if (!file.size) return note('The file is empty.');
   if (file.size > IB_MAX) return note('The file is larger than 25 MB.');
@@ -4990,11 +5009,12 @@ async function ibUpload(file) {
   const dup = await dbGet('inbox_files', `?sha256=eq.${sha}&select=id,uploaded_at&limit=1`);
   if (dup.length) { IB.open = dup[0].id; return note(`Already uploaded on ${ibWhen(dup[0].uploaded_at)}. Nothing was added.`); }
   let kind = 'other', text = null;
-  if (ext === 'csv' || ext === 'txt' || ext === 'tsv') {
-    text = csvDecode(new Uint8Array(buf));
+  if (ext === 'csv' || ext === 'txt' || ext === 'tsv' || ext === 'xls') {
+    if (ext === 'xls') { try { text = await ibXlsText(buf); } catch(e) { return note(e.message + ' Nothing was stored.', 'err'); } }
+    else text = csvDecode(new Uint8Array(buf));
     kind = csvDetect(text);
     if (kind === 'onemoney_csv') return note('This is a 1Money export. Import it under Settings → Manual Import.');
-    if (!kind) return note('This CSV is not a recognised bank export (the header row is unknown). Nothing was stored.');
+    if (!kind) return note('This file is not a recognised bank export (the header row is unknown). Nothing was stored.');
   }
   const id = crypto.randomUUID(), path = `${new Date().getFullYear()}/${id}.${ext}`;
   try {
@@ -5087,8 +5107,8 @@ function ibDraw() {
     <div class="card ib-drop" id="ibDrop">
       <button type="button" class="btn btn-primary btn-block" data-act="pick"${IB.busy ? ' disabled' : ''}>${IB.busy ? escHtml(IB.progress) : 'Choose files'}</button>
       <p class="ib-hint">or drop files here</p>
-      <p class="bk-help">Bank CSV exports (current and savings accounts) are read here. PDFs and photos are stored for later. Up to 25 MB each. The same file is never added twice.</p>
-      <input type="file" id="ibInput" multiple accept=".csv,.txt,.tsv,.pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,text/csv,application/pdf,image/*" hidden>
+      <p class="bk-help">Bank exports (CSV, TXT or ABN .xls) are read here. PDFs and photos are stored for later. Up to 25 MB each. The same file is never added twice.</p>
+      <input type="file" id="ibInput" multiple accept=".csv,.txt,.tsv,.xls,.pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,text/csv,application/pdf,image/*" hidden>
     </div>
     ${IB.notes.length ? `<div class="ib-notes" role="status">${IB.notes.map(n => `<div class="ib-note ${n.tone}"><b>${escHtml(n.name)}</b> ${escHtml(n.text)}</div>`).join('')}</div>` : ''}
     <div id="bcBox"></div>
@@ -6659,6 +6679,13 @@ function csvAbnDescribe(raw) {
   }
   const lead = String(raw ?? '').trim().split(/\s{2,}/)[0].trim();           // e.g. a bank fee line: the first block is the payee
   return { ...out, name: lead || null };
+}
+
+// Spreadsheet rows (array of arrays, e.g. from SheetJS sheet_to_json header:1) → tab-separated text for csvParseAbn.
+// Whole numbers stay whole (account number, YYYYMMDD dates); other numbers get two decimals; tabs / line breaks in text become spaces.
+function csvFromRows(rows) {
+  const cell = v => typeof v === 'number' ? (Number.isInteger(v) ? String(v) : v.toFixed(2)) : String(v ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+  return (rows || []).filter(r => Array.isArray(r) && r.some(v => String(v ?? '').trim() !== '')).map(r => r.map(cell).join('\t')).join('\r\n') + '\r\n';
 }
 
 function csvParseAbn(text, shape) {
