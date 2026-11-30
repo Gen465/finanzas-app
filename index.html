@@ -494,11 +494,10 @@
       -webkit-tap-highlight-color:transparent; display:inline-flex; align-items:center; gap:6px; }
     .chip small { font-size:var(--fs-2xs); color:var(--muted); font-weight:600; }
     #chipsFrom, #chipsTo { flex-wrap:wrap; overflow:visible; margin:0; padding:0 0 2px; }
-    .chip-grp { flex-basis:auto; align-self:center; font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); padding:0 2px 0 6px; }
-    .chip-grp:first-child { padding-left:0; }
     .chip.more { color:var(--accent-text); border-style:dashed; }
-    #chipsFrom:has(.chip-grp), #chipsTo:has(.chip-grp) { gap:6px; }
-    #chipsFrom:has(.chip-grp) .chip, #chipsTo:has(.chip-grp) .chip { min-height:34px; padding:0 11px; font-size:var(--fs-sm); }
+    .xfer-pick { display:flex; gap:10px; }
+    .xfer-pick label { flex:1; min-width:0; display:block; }
+    .xfer-pick select { width:100%; min-height:46px; }
     .chip.on { background:var(--accent); border-color:var(--accent); color:#fff; }
     .chip.on small { color:#dbeafe; }
     .chip:disabled { opacity:0.35; cursor:default; }
@@ -4346,7 +4345,7 @@ let CAT_ROWS  = null;   // rows of public.categories (category, sub_category)
 // Not counted: entries made by recurring rules or bank files, and repeats that look automatic
 // (a category on one account that shows up exactly once a month on about the same day, or with the same amount each month),
 // so a mortgage, a gym fee or a subscription never climbs to the top.
-function catUseCounts(rows, todayISO, months = 6) {
+function catUseHand(rows, todayISO, months = 6) {   // hand-typed entries of the window, automatic-looking ones left out
   const [y, m, d] = todayISO.split('-').map(Number);
   const from = new Date(Date.UTC(y, m - 1 - months, d)).toISOString().slice(0, 10);
   const hand = (rows || []).filter(r => r.category && r.date >= from && (r.source === 'manual' || r.source === '1money'));
@@ -4364,14 +4363,23 @@ function catUseCounts(rows, todayISO, months = 6) {
     list.forEach(r => { const k = Math.round(+r.amount * 100); (byAmt[k] = byAmt[k] || []).push(r); });
     Object.values(byAmt).forEach(g => { if (onePerMonth(g)) g.forEach(r => auto.add(r)); });
   });
+  return hand.filter(r => !auto.has(r));
+}
+function catUseCounts(rows, todayISO, months = 6) {
   const counts = {};
-  hand.forEach(r => { if (!auto.has(r)) counts[r.category] = (counts[r.category] || 0) + 1; });
+  catUseHand(rows, todayISO, months).forEach(r => { counts[r.category] = (counts[r.category] || 0) + 1; });
+  return counts;
+}
+function acctUseCounts(rows, todayISO, months = 6) {   // the same, per account: which one you actually pay with
+  const counts = {};
+  catUseHand(rows, todayISO, months).forEach(r => { counts[r.account_id] = (counts[r.account_id] || 0) + 1; });
   return counts;
 }
 function catUseRank(cats, counts) {                     // most used first; ties and unused keep their given order
   return cats.map((c, i) => [c, i]).sort((a, b) => (counts[b[0]] || 0) - (counts[a[0]] || 0) || a[1] - b[1]).map(x => x[0]);
 }
 // </catuse-pure>
+let ACCT_USE = {};   // hand-typed expenses per account, same window
 let CAT_USE = { Expense: {}, Income: {} };   // worked out once per app start (loadCategoryMeta), so circles never jump while you enter things
 let CATS_SEEN = null;   // { Expense:Set, Income:Set } categories used per type
 const CAT_TONE = ['light-dark(#c2410c,#fb8c5a)', 'light-dark(#0e7490,#4cc3df)', 'light-dark(#6d28d9,#b197fc)'];   // CAT_GROUPS order
@@ -4387,11 +4395,22 @@ async function dbDelete(table, qs) {
 
 const liveAccounts = () => ACCOUNTS.filter(a => !a.archived);
 const acctLabel    = a => a ? (a.short_name || a.name) : '?';
+// Default account of the entry sheet: the one you actually pay with most (hand-typed expenses, last 6 months, automatic charges ignored),
+// so the credit card comes first for someone who pays with it. No history yet: the last one used, else the first credit card, else the first debit account.
 function defaultAccountId() {
+  const pay = liveAccounts().filter(a => a.type === 'debit' || a.type === 'credit_card');
+  const best = pay.map((a, i) => [a, i]).sort((x, y) => (ACCT_USE[y[0].id] || 0) - (ACCT_USE[x[0].id] || 0) || x[1] - y[1])[0];
+  if (best && ACCT_USE[best[0].id] > 0) return best[0].id;
   const last = lsGet(LAST_ACCT_KEY);
   if (last && ACCT_BY_ID[last] && !ACCT_BY_ID[last].archived) return last;
   const live = liveAccounts();
-  return (live.find(a => a.type === 'debit') || live[0] || {}).id || null;
+  return (live.find(a => a.type === 'credit_card' && a.currency === BASE_CCY) || live.find(a => a.type === 'debit') || live[0] || {}).id || null;
+}
+// A transfer (and a recurring rule) usually starts from a debit account: the most used one, else the first.
+function defaultDebitId() {
+  const deb = liveAccounts().filter(a => a.type === 'debit');
+  const best = deb.map((a, i) => [a, i]).sort((x, y) => (ACCT_USE[y[0].id] || 0) - (ACCT_USE[x[0].id] || 0) || x[1] - y[1])[0];
+  return best ? best[0].id : defaultAccountId();
 }
 function ccySymbol(ccy) {
   try { return new Intl.NumberFormat('de-DE', { style:'currency', currency: ccy }).formatToParts(0).find(p => p.type === 'currency').value; }
@@ -4442,6 +4461,7 @@ async function loadCategoryMeta(force = false) {
   CATS_SEEN = { Expense: new Set(), Income: new Set() };
   seen.forEach(r => { if (r.category && CATS_SEEN[r.type]) CATS_SEEN[r.type].add(r.category); });
   const today = isoLocal(new Date());
+  ACCT_USE = acctUseCounts(seen.filter(r => r.type === 'Expense'), today);
   CAT_USE = { Expense: catUseCounts(seen.filter(r => r.type === 'Expense'), today), Income: catUseCounts(seen.filter(r => r.type === 'Income'), today) };
 }
 function gridCategories(type) {
@@ -4529,20 +4549,22 @@ const sheetXfer = () => sheet.type === 'Transfer';
 const crossCcy  = () => sheetXfer() && sheet.acct && sheet.to && sheetCcy() !== sheetCcy2();
 
 // Account choice. Entry sheet: only what you pay with (debit accounts and credit cards; the chosen one is always shown),
-// the rest one tap away under "More…". Transfer: every account, grouped by kind.
+// the rest one tap away under "More…". Transfer: two dropdowns, every account, grouped by kind.
 const PAY_TYPES = ['debit', 'credit_card'];
 const ACCT_GROUPS = [['debit', 'Debit'], ['credit_card', 'Cards'], ['savings', 'Savings'], ['investment', 'Investments']];
+function acctOptions(selId, disableId, placeholder) {   // <option>s grouped by account kind (transfer dropdowns)
+  const live = liveAccounts(), known = ACCT_GROUPS.map(g => g[0]);
+  const opt = a => `<option value="${a.id}"${a.id === selId ? ' selected' : ''}${a.id === disableId ? ' disabled' : ''}>${escHtml(acctLabel(a))}${a.currency !== BASE_CCY ? ' (' + a.currency + ')' : ''}</option>`;
+  return (placeholder ? `<option value=""${selId ? '' : ' selected'} disabled>${placeholder}</option>` : '') +
+    [...ACCT_GROUPS, ['*', 'Other']].map(([t, label]) => {
+      const list = t === '*' ? live.filter(a => !known.includes(a.type)) : live.filter(a => a.type === t);
+      return list.length ? `<optgroup label="${label}">${list.map(opt).join('')}</optgroup>` : '';
+    }).join('');
+}
 function acctChips(selId, attr, disableId) {
   const chip = a => `<button class="chip${a.id === selId ? ' on' : ''}" data-${attr}="${a.id}"
       aria-pressed="${a.id === selId}"${a.id === disableId ? ' disabled' : ''}>${escHtml(acctLabel(a))}${a.currency !== BASE_CCY ? ` <small>${a.currency}</small>` : ''}</button>`;
   const live = liveAccounts();
-  if (sheetXfer()) {
-    const known = ACCT_GROUPS.map(g => g[0]);
-    return [...ACCT_GROUPS, ['*', 'Other']].map(([t, label]) => {
-      const list = t === '*' ? live.filter(a => !known.includes(a.type)) : live.filter(a => a.type === t);
-      return list.length ? `<span class="chip-grp">${label}</span>${list.map(chip).join('')}` : '';
-    }).join('');
-  }
   if (sheet.more) return live.map(chip).join('');
   const pay = live.filter(a => PAY_TYPES.includes(a.type) || a.id === selId);
   return pay.map(chip).join('') + (pay.length < live.length ? '<button type="button" class="chip more" data-more="1">More…</button>' : '');
@@ -4575,8 +4597,8 @@ function renderSheet() {
         <div class="ro-line">${escHtml(sheetXfer() ? s.label : acctLabel(ACCT_BY_ID[s.acct]))}</div>
         <div class="ro-hint">Expected on ${escHtml(isoLabel(s.due))}. Change the amount or date to what really happened.</div>`
       : isX ? `
-        <div class="fld-lbl">From</div><div class="chips" id="chipsFrom"></div>
-        <div class="fld-lbl">To</div><div class="chips" id="chipsTo"></div>`
+        <div class="xfer-pick"><label><span class="fld-lbl">From</span><select class="note-in" id="selFrom" aria-label="From account"></select></label>
+          <label><span class="fld-lbl">To</span><select class="note-in" id="selTo" aria-label="To account"></select></label></div>`
       : `<div class="fld-lbl">Account</div><div class="chips" id="chipsFrom"></div>`}
       ${subs.length ? `<div class="fld-lbl">Sub-category <span>optional</span></div>
         <div class="chips" id="chipsSub">${subs.map((x, i) => `<button class="chip${x === s.sub ? ' on' : ''}" data-sub="${i}" aria-pressed="${x === s.sub}">${escHtml(x)}</button>`).join('')}</div>` : ''}
@@ -4616,6 +4638,9 @@ function updSheet() {
   if (from) from.innerHTML = acctChips(s.acct, 'from', null);
   const to = document.getElementById('chipsTo');
   if (to) to.innerHTML = acctChips(s.to, 'to', s.acct);
+  const sf = document.getElementById('selFrom'), st = document.getElementById('selTo');
+  if (sf) sf.innerHTML = acctOptions(s.acct, null, null);
+  if (st) st.innerHTML = acctOptions(s.to, s.acct, 'Choose…');
 
   const save = document.getElementById('sheetSave');
   const why = sheetProblem();
@@ -4662,6 +4687,8 @@ function wireSheet(subs) {
     if (sheet.to === sheet.acct) sheet.to = null;
     updSheet();
   });
+  el.querySelector('#selFrom')?.addEventListener('change', e => { sheet.acct = e.target.value; if (sheet.to === sheet.acct) sheet.to = null; updSheet(); });
+  el.querySelector('#selTo')?.addEventListener('change', e => { sheet.to = e.target.value || null; updSheet(); });
   el.querySelector('#chipsTo')?.addEventListener('click', e => {
     const b = e.target.closest('[data-to]'); if (!b || b.disabled) return;
     sheet.to = b.dataset.to; updSheet();
@@ -4698,7 +4725,7 @@ function openEntrySheet(category, type) {
 // optional amount in the destination currency is sent as amount2; nothing is
 // converted. The trigger sets category = destination name.
 function openTransferSheet() {
-  Object.assign(sheet, { mode:'transfer', type:'Transfer', category:null, sub:null, acct: defaultAccountId(), to:null,
+  Object.assign(sheet, { mode:'transfer', type:'Transfer', category:null, sub:null, acct: defaultDebitId(), to:null,
     amt:'', amt2:'', field:'amt', date: isoLocal(new Date()), note:'', saving:false, fresh:{}, more:false });
   renderSheet();
   presentSheet(null);
@@ -7522,7 +7549,7 @@ function recAcctOptions(selId, exceptId) {
     `<option value="${a.id}"${a.id === selId ? ' selected' : ''}>${escHtml(acctLabel(a))}${a.currency !== BASE_CCY ? ' · ' + a.currency : ''}${a.archived ? ' (archived)' : ''}</option>`).join('');
 }
 function recForm(r) {
-  const v = r || { type: 'Expense', account_id: defaultAccountId(), to_account_id: null, category: '', sub_category: null, amount: '', notes: '',
+  const v = r || { type: 'Expense', account_id: defaultDebitId(), to_account_id: null, category: '', sub_category: null, amount: '', notes: '',
                    freq: 'monthly', interval_n: 1, day_of_month: null, start_date: isoLocal(new Date()), end_date: null };
   const seg = [['Expense', 'Expense'], ['Income', 'Income'], ['Transfer', 'Transfer']];
   return `<form class="ae-form rec-form" novalidate data-type="${v.type}" data-cat="${escHtml(v.category || '')}" data-sub="${escHtml(v.sub_category || '')}">

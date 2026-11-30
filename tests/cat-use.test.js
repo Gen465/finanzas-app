@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
 const m = html.match(/\/\/ <catuse-pure>([\s\S]*?)\/\/ <\/catuse-pure>/);
 if (!m) { console.error('catuse-pure block not found in index.html'); process.exit(1); }
-const { catUseCounts, catUseRank } = new Function(m[1] + '; return { catUseCounts, catUseRank };')();
+const { catUseCounts, catUseRank, acctUseCounts } = new Function(m[1] + '; return { catUseCounts, catUseRank, acctUseCounts };')();
 let failed = 0, passed = 0;
 function t(name, fn) { try { fn(); passed++; console.log('PASS  ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); } }
 const eq = assert.strictEqual;
@@ -47,4 +47,9 @@ t('rank: most used first, ties and unused keep the given order', () => {
 });
 t('rank: nothing counted keeps the given order; an unknown count is zero', () => eq(catUseRank(['X', 'Y', 'Z'], {}).join(), 'X,Y,Z'));
 t('empty or missing input is fine', () => { eq(JSON.stringify(catUseCounts([], TODAY)), '{}'); eq(JSON.stringify(catUseCounts(null, TODAY)), '{}'); });
+t('which account you pay with: counted per account, automatic charges ignored', () => {
+  const rows = [E('Super', '2026-11-03', 20, { account_id: 'CARD' }), E('Fiesta', '2026-11-05', 40, { account_id: 'CARD' }), E('Super', '2026-11-07', 9, { account_id: 'DEB' }),
+    ...['08', '09', '10', '11'].map(mo => E('Mortgage Interest', `2026-${mo}-02`, 400, { account_id: 'DEB' }))];
+  const c = acctUseCounts(rows, TODAY); eq(c.CARD, 2); eq(c.DEB, 1);
+});
 console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);

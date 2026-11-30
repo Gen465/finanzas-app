@@ -91,7 +91,7 @@ async function step1(browser) {
   await settle(page);
   ok(await sheetOpen(page), 'tapping a bubble opens the sheet');
   const pre = await page.$eval('#chipsFrom .chip.on', e => e.textContent.trim());
-  ok(pre === 'Debit', `account defaults to first debit by sort (got "${pre}")`);
+  ok(pre === 'Card', `no history yet: the account defaults to the first credit card (got "${pre}")`);
   for (const k of ['1', '2', ',', '5']) await page.click(`.key[data-k="${k}"]`);
   ok((await page.textContent('#amtRow .num')).trim() === '12,5 €', 'keypad builds 12,5 €');
   await page.click('#chipsSub .chip:text-is("Tienda")');
@@ -158,11 +158,11 @@ async function step2(browser) {
   await page.waitForSelector('#xferBtn');
   await page.click('#xferBtn'); await settle(page);
   ok(await sheetOpen(page) && (await page.textContent('#sheetTitle')).includes('Transfer'), 'Transfer button opens the transfer sheet');
-  ok((await page.$eval('#chipsFrom .chip.on', e => e.textContent.trim())) === 'Debit', 'From defaults to the last used / first debit account');
-  ok(await page.$eval('#chipsTo .chip[data-to="a-deb1"]', e => e.disabled), 'the From account cannot be picked as To');
+  ok((await page.$eval('#selFrom', e => e.selectedOptions[0].textContent.trim())) === 'Debit', 'From defaults to the most used / first debit account');
+  ok(await page.$eval('#selTo option[value="a-deb1"]', e => e.disabled), 'the From account cannot be picked as To');
   for (const k of ['5', '0']) await page.click(`.key[data-k="${k}"]`);
   ok((await page.textContent('#sheetSave')).includes('Pick the To account') && await page.$eval('#sheetSave', b => b.disabled), 'Save asks for the To account');
-  await page.click('#chipsTo .chip:has-text("Holiday")');
+  await page.selectOption('#selTo', 'a-pot');
   ok(!(await page.$('.amt[data-f="amt2"]')), 'same currency: no second amount');
   await shot(page, '5-transfer');
   await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
@@ -174,7 +174,7 @@ async function step2(browser) {
   // cross-currency
   await settle(page);
   await page.click('#xferBtn'); await settle(page);
-  await page.click('#chipsTo .chip:has-text("Pesos")');
+  await page.selectOption('#selTo', 'a-mxn');
   ok(!!(await page.$('.amt[data-f="amt2"]')), 'different currencies: second amount appears');
   for (const k of ['1', '0', '0']) await page.click(`.key[data-k="${k}"]`);
   await page.click('.amt[data-f="amt2"]');
@@ -188,16 +188,16 @@ async function step2(browser) {
   // amount2 optional
   await settle(page);
   await page.click('#xferBtn'); await settle(page);
-  await page.click('#chipsTo .chip:has-text("Pesos")');
+  await page.selectOption('#selTo', 'a-mxn');
   await page.click('.key[data-k="9"]'); await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
   const p3 = rest.log.filter(l => l.method === 'POST' && l.table === 'transactions').pop().body;
   ok(p3.amount === 9 && !('amount2' in p3), 'amount2 is optional (left out when empty)');
   // switching From to the current To clears To
   await settle(page);
   await page.click('#xferBtn'); await settle(page);
-  await page.click('#chipsTo .chip:has-text("Holiday")');
-  await page.click('#chipsFrom .chip:has-text("Holiday")');
-  ok(!(await page.$('#chipsTo .chip.on')), 'picking the To account as From clears To');
+  await page.selectOption('#selTo', 'a-pot');
+  await page.selectOption('#selFrom', 'a-pot');
+  ok((await page.$eval('#selTo', e => e.value)) === '', 'picking the To account as From clears To');
   ok(rest.violations.length === 0, 'no from_account / month_year / currency sent');
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
@@ -1765,8 +1765,8 @@ async function addScreen(browser) {
     const row = (date, category, amount, extra = {}) => db.transactions.push({ id: require('crypto').randomUUID(), date, type: 'Expense', account_id: 'a-deb1', amount, category,
       sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null,
       recurring_due: null, created_at: '2026-01-01T00:00:00Z', ...extra });
-    row('2026-11-02', 'Hobbies', 12); row('2026-11-09', 'Hobbies', 31); row('2026-10-20', 'Hobbies', 18);   // typed by hand, irregular
-    row('2026-11-05', 'Fiesta', 40); row('2026-10-11', 'Fiesta', 22);
+    row('2026-11-02', 'Hobbies', 12, { account_id: 'a-card' }); row('2026-11-09', 'Hobbies', 31, { account_id: 'a-card' }); row('2026-10-20', 'Hobbies', 18, { account_id: 'a-card' });   // typed by hand, irregular, paid by card
+    row('2026-11-05', 'Fiesta', 40, { account_id: 'a-card' }); row('2026-10-11', 'Fiesta', 22);
     for (const m of ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11']) row(`${m}-05`, 'Gym', 40);   // a monthly charge: automatic
     row('2026-11-06', 'Super', 9, { source: 'recurring' });                                                      // generated: never counts
   };
@@ -1787,6 +1787,7 @@ async function addScreen(browser) {
   await page.click('.cat:has(.name:text-is("Super"))'); await settle(page);
   const chips = () => page.$$eval('#chipsFrom .chip', e => e.map(x => x.textContent.trim()));
   ok((await chips()).join() === 'Debit,Second Debit,Card,Peso Card MXN,More…', `entry sheet offers only debit accounts and cards, then More… (${(await chips()).join(', ')})`);
+  ok((await page.$eval('#chipsFrom .chip.on', e => e.textContent.trim())) === 'Card', 'the default is the account you pay with most (the credit card), not the first debit account');
   await shot(page, 'sheet-pay-accounts');
   await page.click('#chipsFrom .chip.more');
   const all = await chips();
@@ -1794,19 +1795,27 @@ async function addScreen(browser) {
   await page.click('#chipsFrom .chip:has-text("Card")'); await page.click('.key[data-k="4"]'); await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
   const post = rest.log.filter(l => l.method === 'POST' && l.table === 'transactions').pop();
   ok(post && post.body.account_id === 'a-card' && post.body.amount === 4 && post.body.source === 'manual', 'saving is unchanged: same account, amount and source');
-  // an account chosen earlier that is not a pay-from account stays visible
-  await page.evaluate(() => localStorage.setItem(LAST_ACCT_KEY, 'a-pot'));
-  await page.click('.cat:has(.name:text-is("Fiesta"))'); await settle(page);
-  ok((await chips()).includes('Holiday') && await page.$eval('#chipsFrom .chip.on', e => e.textContent.trim()) === 'Holiday', 'the last used account stays shown even if it is a savings account');
-  await page.click('.sheet-x'); await settle(page);
-  // transfer: every account, grouped
+  // transfer: two dropdowns side by side, every account grouped by kind, From starts on a debit account
   await page.click('#xferBtn'); await settle(page);
-  const groups = await page.$$eval('#chipsFrom .chip-grp', e => e.map(x => x.textContent));
-  ok(groups.join() === 'Debit,Cards,Savings,Investments,Other', `transfer groups the accounts (${groups.join(', ')})`);
-  ok((await page.$$('#chipsFrom .chip')).length === (await page.$$('#chipsTo .chip')).length && (await page.$$('#chipsFrom .chip')).length === 9, 'transfer lists every live account on both sides');
+  const groups = await page.$$eval('#selFrom optgroup', e => e.map(x => x.label));
+  ok(groups.join() === 'Debit,Cards,Savings,Investments,Other', `transfer dropdowns group the accounts (${groups.join(', ')})`);
+  ok((await page.$$('#selFrom option')).length === 9 && (await page.$$('#selTo option:not([disabled])')).length >= 8, 'transfer lists every live account on both sides');
+  const bf = await page.$eval('#selFrom', e => e.getBoundingClientRect().toJSON()), bt = await page.$eval('#selTo', e => e.getBoundingClientRect().toJSON());
+  ok(bf.right <= bt.left && Math.abs(bf.top - bt.top) < 2, 'From and To sit side by side');
+  ok((await page.$eval('#selFrom', e => e.selectedOptions[0].textContent.trim())) === 'Debit', 'a transfer starts From a debit account even though the card is the usual way to pay');
   await shot(page, 'sheet-transfer-grouped');
+  await page.click('.sheet-x'); await settle(page);
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
+  // no history: the last used account is the default, even a savings account (it stays visible in the row)
+  const w = await newPage(browser, { now: NOW });
+  await w.page.waitForSelector('#addContent .cat-grid');
+  await w.page.evaluate(() => localStorage.setItem(LAST_ACCT_KEY, 'a-pot'));
+  await w.page.click('.cat:has(.name:text-is("Fiesta"))'); await settle(w.page);
+  const wc = await w.page.$$eval('#chipsFrom .chip', e => e.map(x => x.textContent.trim()));
+  ok(wc.includes('Holiday') && await w.page.$eval('#chipsFrom .chip.on', e => e.textContent.trim()) === 'Holiday', 'with no history the last used account is the default and stays shown even if it is a savings account');
+  await w.ctx.close();
+  return;
 }
 
 async function reduced(browser) {
