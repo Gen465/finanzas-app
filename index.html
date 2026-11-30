@@ -982,6 +982,19 @@ const TYPE_GROUPS = [
   { label:'Investments', color:'#059669', types:['investment'] },
   { label:'Home Equity', color:'#8b5cf6', types:['property','mortgage'] },
 ];
+// <equity-pure>
+// Home equity = house value minus mortgage debt, EUR accounts only (never converted). The debt is taken as a
+// size (|balance|) so the result does not depend on the sign it is stored with; the Mortgage tab uses the same helper.
+function homeEquity(accts, ccy) {
+  ccy = ccy || 'EUR';
+  const live = (accts || []).filter(a => !a.archived && a.currency === ccy);
+  const house = live.filter(a => a.type === 'property');
+  const debts = live.filter(a => a.type === 'mortgage');
+  const value = house.reduce((s, a) => s + (+a.balance || 0), 0);
+  const debt  = debts.reduce((s, a) => s + Math.abs(+a.balance || 0), 0);
+  return { value, debt, equity: value - debt, ltv: value > 0 ? debt / value : null, house, debts, has: house.length + debts.length > 0 };
+}
+// </equity-pure>
 const ACCT_SELECT = 'id,name,type,currency,institution,sort,short_name,archived,balance,last_updated';
 
 // Fetch accounts (fresh balances) and rebuild the lookups and groups.
@@ -1219,10 +1232,12 @@ async function loadDashboard() {
     budgets.forEach(b => { budgetMap[b.category] = +b.monthly_budget; });
 
     const nwRows = NW_GROUPS.map(g => {
-      const total = g.accounts.reduce((s, n) => s + (acctMap[n] || 0), 0);
       const own   = g.currency !== BASE_CCY;
+      const isEq  = g.label === 'Home Equity' && !own;
+      const eq    = isEq ? homeEquity(accounts) : null;
+      const total = isEq ? eq.equity : g.accounts.reduce((s, n) => s + (acctMap[n] || 0), 0);
       return `<div class="nw-row">
-        <div class="nw-label"><div class="nw-dot" style="background:${g.color}"></div>${g.label}${own ? ' <span style="color:var(--muted);font-size:0.7em">(not in net worth)</span>' : ''}</div>
+        <div class="nw-label"><div class="nw-dot" style="background:${g.color}"></div>${g.label}${own ? ' <span style="color:var(--muted);font-size:0.7em">(not in net worth)</span>' : ''}${isEq ? ' <span class="nw-eq-sub" style="color:var(--muted);font-size:0.7em">house − debt</span>' : ''}</div>
         <div class="nw-value nw-blur-val" style="${total < 0 ? 'color:var(--red)' : ''}">${fmt(total, 0, g.currency)}</div>
       </div>`;
     }).join('');
@@ -2206,18 +2221,23 @@ function acctSubLine(a) {
 }
 function acctGroupCard(g, histBal, colMks) {
   const ccy   = g.currency;
-  const total = g.accts.reduce((s, a) => s + +a.balance, 0);
+  const total = g.equity ? homeEquity(g.accts, ccy).equity : g.accts.reduce((s, a) => s + +a.balance, 0);
   const head  = `<div class="ov-head" style="--c:${g.color}">
       <span>${escHtml(g.label)}${ccy !== BASE_CCY ? ` · ${ccy}` : ''}</span>
       <span class="nw-blur-val ov-total${total < 0 ? ' neg' : ''}">${fmt(total, g.equity ? 0 : 2, ccy)}</span>
     </div>`;
   const nameCell = a => `<div class="ov-name">${escHtml(acctLabel(a))}</div><div class="ov-sub">${escHtml(acctSubLine(a))}</div>`;
   if (g.equity) {
-    const rows = g.accts.map(a => `<div class="ov-row"><div>${nameCell(a)}</div>
-        <div class="nw-blur-val ov-num${+a.balance < 0 ? ' neg' : ''}">${fmt(+a.balance, 0, ccy)}</div></div>`).join('');
+    const eq = homeEquity(g.accts, ccy);
+    // the house shows as value, the mortgage as debt (a minus), so the rows add up to the equity line
+    const rows = g.accts.map(a => {
+      const v = a.type === 'mortgage' ? -Math.abs(+a.balance) : +a.balance;
+      return `<div class="ov-row"><div>${nameCell(a)}</div>
+        <div class="nw-blur-val ov-num${v < 0 ? ' neg' : ''}">${fmt(v, 0, ccy)}</div></div>`; }).join('');
+    const ltv = eq.ltv === null ? '' : ` · debt is ${Math.round(eq.ltv * 100)}% of the value`;
     return `<div class="card ov-card">${head}${rows}
-      <div class="ov-row ov-foot" style="--c:${g.color}"><div class="ov-name">Equity <span class="ov-sub">house − debt</span></div>
-        <div class="nw-blur-val ov-num">${fmt(total, 0, ccy)}</div></div></div>`;
+      <div class="ov-row ov-foot" style="--c:${g.color}"><div class="ov-name">Equity <span class="ov-sub">house − debt${ltv}</span></div>
+        <div class="nw-blur-val ov-num${eq.equity < 0 ? ' neg' : ''}">${fmt(eq.equity, 0, ccy)}</div></div></div>`;
   }
   const th = mk => `<th class="ov-th">${mk}</th>`;
   const body = g.accts.map(a => {
@@ -3319,10 +3339,11 @@ async function loadMortgage() {
     ]);
 
 
-    const houseVal = +(acctOfType('property')?.balance || 0);
-    const mtgBal   = Math.abs(+(acctOfType('mortgage')?.balance || 0));
-    const equity   = houseVal - mtgBal;
-    const ltv      = houseVal > 0 ? mtgBal / houseVal : null;
+    const eqv      = homeEquity(accounts);
+    const houseVal = eqv.value;
+    const mtgBal   = eqv.debt;
+    const equity   = eqv.equity;
+    const ltv      = eqv.ltv;
     const ltvColor = ltv === null ? 'var(--muted)' : ltv > 0.8 ? 'var(--red)' : ltv > 0.6 ? 'var(--yellow)' : 'var(--green)';
 
     // Build monthly breakdown (use startsWith to handle trailing-space variants in DB)

@@ -207,6 +207,16 @@ async function step3(browser) {
   const totals = await page.$$eval('.ov-card .ov-total', e => e.map(x => x.textContent.trim()));
   ok(/14\.000,00\s+MX\$/.test(totals[totals.length - 1]), `pesos have their own total in MXN (${totals[totals.length - 1]})`);
   ok(/100\.000/.test(await page.textContent('.ov-foot .ov-num')), 'home equity = house − debt (100.000 €)');
+  const eqRows = await page.$$eval('.ov-card:has(.ov-foot) .ov-row:not(.ov-foot) .ov-num', e => e.map(x => x.textContent.replace(/\s/g, '')));
+  ok(eqRows.length === 2 && /^300\.000/.test(eqRows[0]) && /^-200\.000/.test(eqRows[1]), `overview: house value, then the debt as a minus (${eqRows.join(' | ')})`);
+  ok(/debt is 67% of the value/.test(await page.textContent('.ov-foot')), 'overview: equity line shows debt as a share of the value');
+  ok(!/MX\$/.test(await page.textContent('.ov-card:has(.ov-foot)')), 'overview: no pesos inside the euro equity card');
+  await page.click('.nav-btn[data-tab="dashboard"]');
+  await page.waitForSelector('.nw-row');
+  const eqDash = await page.$$eval('.nw-row', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()).find(t => /^Home Equity/.test(t)) || '');
+  ok(/Home Equity house − debt 100\.000/.test(eqDash), `dashboard: Home Equity = house − debt (${eqDash})`);
+  ok(!(await page.$$eval('.nw-row', e => e.map(x => x.textContent).filter(t => /MXN|MX\$/.test(t) && /Equity/.test(t)))).length, 'dashboard: no pesos in Home Equity');
+  await page.click('.nav-btn[data-tab="balances"]'); await page.waitForSelector('.ov-card');
   ok(/Debit[\s\S]*Bank A · updated/.test(await page.textContent('.ov-card')), 'rows show short name, institution and last update');
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: path.join(OUT, '7-overview.png'), fullPage: true });
