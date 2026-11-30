@@ -129,6 +129,69 @@ Exit: anonymous access returns nothing; owner can log in on phone and desktop.
   Migrate existing rows (name → id) without losing history.
 - Use the `impeccable` skill (Operate mode) and `apple-design` for the input feel.
 
+#### P1 data layer (done 2026-11-30)
+Migration `supabase/migrations/20261130130000_p1_accounts_transactions.sql`.
+- `accounts`: `type` (debit · savings · investment · credit_card · mortgage ·
+  property), `currency` (ISO, NOT NULL), `institution`, `sort`, `short_name`,
+  `archived`. "Pesos" is not a type: it is any account with `currency ≠ EUR`.
+- `transactions`: `account_id` (NOT NULL), `to_account_id` (Transfer only),
+  `source`, `bank_ref` (unique per account), `status` (confirmed / expected /
+  proposed), `recurring_id` + `recurring_due` (unique pair). The plan's `note`
+  is the existing `notes` column.
+- Trigger `private.tx_sync` keeps the legacy names in sync (`from_account`,
+  and `category` on Transfer rows = destination name), sets `currency` from the
+  source account and `month_year` from `date`. Unknown account names are
+  refused. Legacy columns stay until P3; drop them only after the 1Money import
+  writes ids.
+- `recurring_rules`: owner-only RLS like every table.
+- `amount` is always > 0 and in the source account's currency. A transfer
+  between currencies carries `amount2` in the destination currency (null = not
+  known yet). Never convert between currencies.
+- index.html: `loadAccounts()` → `ACCOUNTS`, `ACCT_BY_ID`, `ACCT_BY_NAME`,
+  `NW_GROUPS` (by type, plus one group per non-EUR currency). `txGet()` = confirmed
+  EUR rows (for totals); `txGetAllCcy()` = confirmed rows in every currency.
+  `account_config` keeps only roles (investment, savings + rate, liquid_pool).
+
+#### P1 UI spec (for the Sonnet UI session)
+Data contract for writes: POST `transactions` with `{date, type, account_id,
+to_account_id?, category, sub_category?, amount, amount2?, notes?, source:'manual',
+status:'confirmed'}`. Do **not** send `from_account`, `month_year` or `currency`
+(the trigger sets them). Refresh `loadAccounts()` after writes that move money.
+
+1. **Input home (category grid)**: a new first tab, "Add" (phone-first, one thumb).
+   - Top: "All accounts" total for the month (EUR). Pesos are shown on their own small line, never added.
+   - Expenses / Income toggle and a month switcher (`Ene-26` keys).
+   - A grid of round category bubbles (Spanish names) showing each category's total for the month.
+     - Expense order: `CAT_GROUPS`, then the other categories seen as Expense.
+     - Income: the categories seen as Income (Salario, …).
+   - A separate "Transfer" button.
+2. **Bottom sheet** (tap a bubble):
+   - Big amount keypad (decimal comma, backspace).
+   - **Account, required**: chips ordered by `sort`, preselected to the last used one. The currency symbol follows the account.
+   - Sub-category chips when the category has any.
+   - Date: Today / Yesterday / pick.
+   - **Note**: always visible; autofocus it when the category is Otros.
+   - Save.
+   - Interaction: drag down to dismiss, spring motion, reduced-motion respected (apple-design).
+   - After saving, the grid totals update and a toast offers Undo (delete the row) for ~5 s.
+3. **Transfers**: the same sheet with From → To account pickers (they must differ), amount, note and date.
+   - When the two currencies differ, show a second amount field for `amount2` in the destination currency. It's optional.
+4. **Last-used account**: `localStorage['fin.lastAccountId']`, a per-device convenience wrapped in try/catch. Fallback: the first debit account by `sort`.
+5. **Accounts overview**: extend the Balances tab.
+   - Groups by type, in this order: Debit, Credit cards, Savings ("Apartados"), Investments, Mortgage + property (equity = house − debt). Then **Pesos** separately, with its own total in its own currency.
+   - Each row shows `short_name || name`, institution, balance and `last_updated`. Archived accounts are hidden.
+   - Net worth = EUR accounts only.
+   - Add a simple account editor in Settings: name, type, institution, short name, sort, archived. Currency is not editable in the UI (changing it needs a reviewed data change).
+6. **Recurring rules screen** (Settings → Recurring):
+   - List of rules, active first, each with a pause toggle.
+   - Create/edit form: type, account(s), category/sub-category, amount, note, frequency (weekly/monthly/yearly) + every N, day of month, start/end date.
+   - Expected entries:
+     - **Generation:** on app start, for each active rule, insert the missing occurrences up to today + 35 days as `status:'expected', source:'recurring', recurring_id, recurring_due = date`. Clamp day 31 to the end of the month.
+     - **Idempotent:** read the existing `(recurring_id, recurring_due)` pairs first and insert only the missing ones (the unique index backs this up), then set `generated_until`.
+     - **Display:** expected entries appear in Activity as muted rows with Confirm (edit date/amount, then `status:'confirmed'`) and Skip (delete). They never count in totals until confirmed. Bank matching comes in P2.
+7. Out of scope for this session: offline queue, Inbox, reconciliation, mortgage split.
+8. Testing: synthetic fixtures only (stub Supabase REST in Playwright). Every existing tab must keep working.
+
 ### P2 — Inbox and reconciliation (Opus high to design the matcher, Sonnet to build UI)
 - **Inbox:** drop/upload files on phone or desktop → private bucket.
 - **CSV (current, savings):** parsed in the app, deterministic.
@@ -181,7 +244,7 @@ One phase (or one sub-task) per session; start fresh sessions instead of one lon
 |---|---|---|
 | Design skills installed | done | `.claude/skills/` (apple-design, hallmark, impeccable text-only); see `.claude/skills/SOURCES.md` |
 | P0 | done (2026-11-30) | Exit criteria met: anonymous access refused on every table/verb (incl. wipe path) and on the inbox bucket; owner signed in on desktop and phone (persistent sessions). Auth = native passkey + email code; owner-only RLS on all 16 tables; account names in `app_settings.account_config`; Windows import retired; hosting = option a (public repo, history squashed to one commit). |
-| P1 | not started | |
+| P1 | in progress (2026-11-30) | Data/schema part: migration applied and verified (404/404 rows mapped, 50/50 transfers, legacy columns unchanged by checksum, anon refused on new table); index.html data layer moved to ids/types/currencies (smoke-tested with synthetic data). Waiting on owner: account kinds + banks, pesos currency code. Next: UI session (spec above). |
 | P2 | not started | |
 | P3 | not started | |
 | P4 | not started | |
