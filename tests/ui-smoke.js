@@ -61,6 +61,20 @@ async function newPage(browser, { now, seed, down, defaultTabs, ...opts } = {}) 
   await page.goto(ORIGIN + '/index.html');
   return { page, ctx, rest, errors, net };
 }
+// The page clips anything wider than the phone (html, body { overflow-x: clip }), so scrollWidth always looks fine.
+// This measures where things really end: every visible element must stay inside the window, except inside a box that scrolls sideways on purpose.
+const fitsPhone = page => page.evaluate(() => {
+  const W = window.innerWidth, bad = [];
+  const inScroller = el => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === 'auto' || o === 'scroll') return true; } return false; };
+  document.querySelectorAll('body *').forEach(el => {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.position === 'fixed') return;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    if ((r.right > W + 1 || r.left < -1) && !inScroller(el)) bad.push(el.tagName + '.' + (el.className || '') + ' ' + Math.round(r.left) + '–' + Math.round(r.right));
+  });
+  return bad.slice(0, 5);
+});
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '.png') });
 const sheetOpen = page => page.evaluate(() => document.getElementById('sheet').classList.contains('open'));
 const settle = page => page.waitForTimeout(700);
@@ -1448,7 +1462,7 @@ async function balanceCheck(browser) {
   ok(real.length === 0, 'no JS errors' + (real.length ? ': ' + real.join(' | ') : ''));
   await page.setViewportSize({ width: 390, height: 844 });
   await shot(page, 'balance-5-phone');
-  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal scroll on a phone');
+  { const bad = await fitsPhone(page); ok(bad.length === 0, 'nothing sticks out past the phone edge' + (bad.length ? ': ' + bad.join(' | ') : '')); }
   await ctx.close();
 }
 
@@ -1710,7 +1724,7 @@ async function inboxLayout(browser) {
   ok(!(await open('up')) && !(await open('bc')) && (await open('rq')) && !(await open('files')), 'default: Upload (files exist), Balance check and Files closed; Review open');
   const nxt = () => page.$eval('#ibNext', e => e.hidden ? '' : e.textContent);
   ok(/1 bank line has no account/.test(await nxt()), 'Next line before the first run names the line that has no account (it is left out of Reconcile)');
-  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll on the Inbox at phone width');
+  { const bad = await fitsPhone(page); ok(bad.length === 0, 'nothing sticks out past the phone edge on the Inbox' + (bad.length ? ': ' + bad.join(' | ') : '')); }
   await page.click('.rq-run');
   await page.waitForFunction(() => /Done:|Up to date/.test(document.getElementById('rqStatus').textContent));
   await page.waitForFunction(() => { const b = document.querySelector('.rq-run'); return b && !b.disabled; });
@@ -1803,7 +1817,7 @@ async function addScreen(browser) {
     return a.left >= d.left && a.right <= d.right && a.bottom <= d.bottom && i.top >= d.top && i.bottom <= a.top + 1; }));
   ok(fit.length > 0 && fit.every(Boolean), `icon and amount both fit inside the circle (${fit.length} circles with an amount)`);
   const cell = await page.$eval('.cat .dot', e => e.getBoundingClientRect().width);
-  ok(cell >= 72 && await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'circles fit four across at phone width, no sideways scroll');
+  { const bad = await fitsPhone(page); ok(cell >= 72 && bad.length === 0, 'circles fit four across at phone width, nothing sticks out' + (bad.length ? ': ' + bad.join(' | ') : '')); }
   await shot(page, 'add-icons');
   await page.click('.cat:has(.name:text-is("Super"))'); await settle(page);
   const chips = () => page.$$eval('#chipsFrom .chip', e => e.map(x => x.textContent.trim()));
@@ -1884,9 +1898,33 @@ async function settingsLayout(browser) {
   ok((await page.$$('#acctEditor .ae-grp')).length >= 4, 'opening it lists the accounts under one heading per kind');
   await page.click('#acctEditor [data-act="acct-toggle"]');
   ok(!(await page.$('#acctEditor .bk-acct')), 'tapping the row again closes the list');
-  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
+  { const bad = await fitsPhone(page); ok(bad.length === 0, 'nothing sticks out past the phone edge' + (bad.length ? ': ' + bad.join(' | ') : '')); }
   await shot(page, 'settings-layout');
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+// ── The app never scrolls sideways, even if something is too wide ──
+// The page body does not scroll in this app: the <main> area does. That is where a too-wide element could be dragged sideways.
+async function pageClip(browser) {
+  console.log('\n— Clip: nothing can drag the app sideways');
+  const { page, ctx, errors } = await newPage(browser);
+  await page.waitForSelector('#addContent .cat-grid');
+  const cs = await page.evaluate(() => ({ html: getComputedStyle(document.documentElement).overflowX, body: getComputedStyle(document.body).overflowX, main: getComputedStyle(document.querySelector('main')).overflowX, mainY: getComputedStyle(document.querySelector('main')).overflowY }));
+  ok(cs.html === 'clip' && cs.body === 'clip' && cs.main !== 'auto' && cs.main !== 'scroll' && cs.mainY === 'auto', `html and body clip, main no longer pans sideways but still scrolls up and down (${cs.html}, ${cs.body}, main ${cs.main}/${cs.mainY})`);
+  await page.evaluate(() => { const d = document.createElement('div'); d.id = 'tooWide'; d.style.cssText = 'width:900px;height:20px'; document.getElementById('tab-add').appendChild(d); });
+  ok((await fitsPhone(page)).length > 0, 'the fit check notices a too-wide element (the clip cannot hide it from the tests)');
+  await page.evaluate(() => { document.querySelector('main').style.overflowX = 'auto'; });                       // control: without the clip the same swipe does move it
+  await page.mouse.move(200, 300); await page.mouse.wheel(400, 0); await page.waitForTimeout(200);
+  ok(await page.$eval('main', m => m.scrollLeft) > 0, 'control: without the clip a sideways swipe moves the app (so the test can tell)');
+  await page.evaluate(() => { const m = document.querySelector('main'); m.style.overflowX = ''; m.scrollLeft = 0; });
+  await page.mouse.wheel(400, 0); await page.waitForTimeout(200);
+  ok(await page.$eval('main', m => m.scrollLeft) === 0, 'with the clip a sideways swipe does not move the app');
+  await page.evaluate(() => document.getElementById('tooWide').remove());
+  await page.mouse.wheel(0, 300); await page.waitForTimeout(200);
+  const head = await page.evaluate(() => document.querySelector('header').getBoundingClientRect().top);
+  ok(head === 0, 'the header stays on top');
+  ok(errors.length === 0, 'no JS errors');
   await ctx.close();
 }
 
@@ -1905,7 +1943,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

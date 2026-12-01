@@ -42,6 +42,18 @@
       --fs-xl: 1.75rem;     /* 28px: hero numbers */
       --accent-text: #1e40af;
       color-scheme: light dark;
+      --on-accent: #fff;                 /* text on accent / coloured fills */
+      --on-accent-soft: #dbeafe;         /* small text on a selected chip */
+      --on-fill: light-dark(#fff, #0b1220);   /* text on the solid category circles */
+      --glass-18: rgba(255,255,255,0.18); --glass-28: rgba(255,255,255,0.28); --glass-30: rgba(255,255,255,0.3);   /* header pill and dot over the blue header */
+      --dot-ok: #4ade80; --dot-err: #f87171;
+      --toast-bg: #0f172a; --toast-ink: #fff; --toast-link: #93c5fd; --toast-press: rgba(255,255,255,.08);
+      --scrim: rgba(15,23,42,.45);
+      --shadow-08: rgba(15,23,42,.08); --shadow-12: rgba(15,23,42,.12); --shadow-20: rgba(15,23,42,.2); --shadow-25: rgba(15,23,42,.25);
+      --shadow-pop: rgba(0,0,0,0.18); --shade-edge: rgba(0,0,0,.22);
+      --violet: light-dark(#7c3aed, #b197fc);   /* transfers */
+      --teal: #06b6d4; --purple: #8b5cf6;       /* valuation / transfer accents */
+      --accent-wash: rgba(30,64,175,0.04);
       --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     }
     /* Appearance: Auto follows the phone; Light / Dark (Settings → Appearance) set data-theme on <html> */
@@ -52,6 +64,10 @@
         --accent: #2f5fd6; --accent-2: #6b95f5; --accent-light: #1c2b57; --accent-text: #9db8ff;
         --green: #34d399; --green-light: #0f2f26; --red: #f87171; --red-light: #3b1a20;
         --yellow: #fbbf24; --yellow-light: #3a2c0e;
+        --toast-bg: #e6eaf2; --toast-ink: #0b1220; --toast-link: #1e40af; --toast-press: rgba(15,23,42,.08);   /* a light toast on a dark page */
+        --scrim: rgba(0,0,0,.6);
+        --shadow-08: rgba(0,0,0,.4); --shadow-12: rgba(0,0,0,.4); --shadow-20: rgba(0,0,0,.5); --shadow-25: rgba(0,0,0,.5);
+        --shadow-pop: rgba(0,0,0,.5); --shade-edge: rgba(0,0,0,.45);
     }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
@@ -59,9 +75,14 @@
         --accent: #2f5fd6; --accent-2: #6b95f5; --accent-light: #1c2b57; --accent-text: #9db8ff;
         --green: #34d399; --green-light: #0f2f26; --red: #f87171; --red-light: #3b1a20;
         --yellow: #fbbf24; --yellow-light: #3a2c0e;
+        --toast-bg: #e6eaf2; --toast-ink: #0b1220; --toast-link: #1e40af; --toast-press: rgba(15,23,42,.08);   /* a light toast on a dark page */
+        --scrim: rgba(0,0,0,.6);
+        --shadow-08: rgba(0,0,0,.4); --shadow-12: rgba(0,0,0,.4); --shadow-20: rgba(0,0,0,.5); --shadow-25: rgba(0,0,0,.5);
+        --shadow-pop: rgba(0,0,0,.5); --shade-edge: rgba(0,0,0,.45);
       }
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { overflow-x: clip; }
     body {
       font-family: var(--font);
       background: var(--bg);
@@ -107,8 +128,8 @@
     }
     .header-actions { display: flex; align-items: center; gap: 10px; }
     .year-pill {
-      background: rgba(255,255,255,0.18);
-      border: 1px solid rgba(255,255,255,0.3);
+      background: var(--glass-18);
+      border: 1px solid var(--glass-30);
       color: white;
       border-radius: 20px;
       padding: 4px 14px;
@@ -118,16 +139,16 @@
       font-family: var(--font);
       transition: background 0.15s;
     }
-    .year-pill:active { background: rgba(255,255,255,0.28); }
+    .year-pill:active { background: var(--glass-28); }
     .conn-dot {
       width: 8px; height: 8px;
       border-radius: 50%;
-      background: rgba(255,255,255,0.3);
+      background: var(--glass-30);
       transition: background 0.4s;
       flex-shrink: 0;
     }
-    .conn-dot.ok  { background: #4ade80; }
-    .conn-dot.err { background: #f87171; }
+    .conn-dot.ok  { background: var(--dot-ok); }
+    .conn-dot.err { background: var(--dot-err); }
 
     /* ── Bottom Nav ── */
     nav {
@@ -146,9 +167,9 @@
       padding-bottom: env(safe-area-inset-bottom, 0px);
     }
     nav::-webkit-scrollbar { display: none; }
-    nav.fade-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
-    nav.fade-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); }
-    nav.fade-l.fade-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+    nav.fade-r { -webkit-mask-image: linear-gradient(to right, black calc(100% - 36px), transparent); mask-image: linear-gradient(to right, black calc(100% - 36px), transparent); }
+    nav.fade-l { -webkit-mask-image: linear-gradient(to left, black calc(100% - 36px), transparent); mask-image: linear-gradient(to left, black calc(100% - 36px), transparent); }
+    nav.fade-l.fade-r { -webkit-mask-image: linear-gradient(to right, transparent, black 36px, black calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, black 36px, black calc(100% - 36px), transparent); }
     .nav-btn {
       flex: 1 0 auto;
       min-width: 68px;
@@ -177,6 +198,7 @@
       flex: 1;
       padding: 16px 16px 80px;
       overflow-y: auto;
+      overflow-x: clip;   /* the app scrolls inside <main>: nothing can be dragged sideways in there either */
     }
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
@@ -330,8 +352,8 @@
       bottom: 76px;
       left: 50%;
       transform: translateX(-50%) translateY(16px);
-      background: #0f172a;
-      color: #fff;
+      background: var(--toast-bg);
+      color: var(--toast-ink);
       border-radius: 20px;
       padding: 10px 20px;
       font-size: var(--fs-base);
@@ -405,7 +427,7 @@
     .year-menu {
       position:absolute; right:0; top:calc(100% + 8px);
       background:var(--card); border-radius:10px;
-      box-shadow:0 4px 20px rgba(0,0,0,0.18);
+      box-shadow:0 4px 20px var(--shadow-pop);
       overflow:hidden; z-index:300; min-width:90px;
     }
     .year-opt {
@@ -439,7 +461,7 @@
     .seg { flex:1; display:flex; background:var(--border); border-radius:12px; padding:3px; }
     .seg button { flex:1; min-height:40px; border:none; background:none; border-radius:10px; font:inherit; font-size:var(--fs-base);
       font-weight:600; color:var(--muted); cursor:pointer; -webkit-tap-highlight-color:transparent; }
-    .seg button.on { background:var(--card); color:var(--text); box-shadow:0 1px 3px rgba(15,23,42,.12); }
+    .seg button.on { background:var(--card); color:var(--text); box-shadow:0 1px 3px var(--shadow-12); }
     .xfer-btn { min-height:46px; padding:0 16px; border-radius:12px; border:1px solid var(--border); background:var(--card);
       font:inherit; font-size:var(--fs-base); font-weight:600; color:var(--accent-text); cursor:pointer; -webkit-tap-highlight-color:transparent; }
     .xfer-btn:active { background:var(--accent-light); }
@@ -450,7 +472,7 @@
     .cat .dot { width:72px; height:72px; flex-direction:column; gap:2px; border-radius:50%; display:flex; align-items:center; justify-content:center;
       background:color-mix(in srgb, var(--c) 12%, var(--card)); color:var(--c); font-size:var(--fs-xs); font-weight:700;
       font-variant-numeric:tabular-nums; letter-spacing:-0.01em; transition:transform 0.1s ease-out; padding:0 4px; text-align:center; }
-    .cat.spent .dot { background:var(--c); color:light-dark(#fff,#0b1220); }
+    .cat.spent .dot { background:var(--c); color:var(--on-fill); }
     .cat .cat-ic { width:30px; height:30px; flex:none; }
     .cat.spent .cat-ic { width:24px; height:24px; }
     .cat .amt-in { font-size:var(--fs-xs); font-weight:700; line-height:1; font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -462,9 +484,9 @@
     .add-empty { text-align:center; color:var(--muted); font-size:var(--fs-sm); padding:24px 8px; line-height:1.5; }
 
     /* ── Input sheet ─────────────────────────────────────── */
-    .scrim { position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:590; opacity:0; display:none; touch-action:none; }
+    .scrim { position:fixed; inset:0; background:var(--scrim); z-index:590; opacity:0; display:none; touch-action:none; }
     .sheet { position:fixed; left:0; right:0; bottom:0; margin:0 auto; width:100%; max-width:520px; z-index:600;
-      background:var(--card); border-radius:20px 20px 0 0; box-shadow:0 -10px 32px rgba(15,23,42,.2);
+      background:var(--card); border-radius:20px 20px 0 0; box-shadow:0 -10px 32px var(--shadow-20);
       display:none; flex-direction:column; max-height:94vh; max-height:94dvh; outline:none;
       padding-bottom:env(safe-area-inset-bottom, 0px); will-change:transform; }
     .sheet.open, .scrim.open { display:flex; }
@@ -498,8 +520,8 @@
     .xfer-pick { display:flex; gap:10px; }
     .xfer-pick label { flex:1; min-width:0; display:block; }
     .xfer-pick select { width:100%; min-height:46px; }
-    .chip.on { background:var(--accent); border-color:var(--accent); color:#fff; }
-    .chip.on small { color:#dbeafe; }
+    .chip.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+    .chip.on small { color:var(--on-accent-soft); }
     .chip:disabled { opacity:0.35; cursor:default; }
     .chip input[type=date] { border:none; background:transparent; font:inherit; color:inherit; min-height:36px; }
     .note-in { width:100%; font:inherit; font-size:var(--fs-md); padding:11px 12px; border:1px solid var(--border); border-radius:12px;
@@ -518,7 +540,7 @@
     .key { height:52px; border:none; border-radius:12px; background:var(--bg); font:inherit; font-size:var(--fs-lg); font-weight:500;
       color:var(--text); cursor:pointer; font-variant-numeric:tabular-nums; -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
     .key:active { background:var(--border); transform:scale(0.96); }
-    .sheet-save { width:100%; margin-top:8px; min-height:52px; border:none; border-radius:14px; background:var(--accent); color:#fff;
+    .sheet-save { width:100%; margin-top:8px; min-height:52px; border:none; border-radius:14px; background:var(--accent); color:var(--on-accent);
       font:inherit; font-size:var(--fs-md); font-weight:700; cursor:pointer; touch-action:manipulation; }
     .sheet-save:disabled { background:var(--border); color:var(--muted); cursor:default; }
     .sheet-save:not(:disabled):active { transform:scale(0.98); }
@@ -529,12 +551,12 @@
 
     /* ── Undo bar ─────────────────────────────────────────── */
     .undo-bar { position:fixed; left:50%; bottom:calc(76px + env(safe-area-inset-bottom, 0px)); transform:translate(-50%, 16px);
-      background:#0f172a; color:#fff; border-radius:14px; padding:6px 6px 6px 16px; display:flex; align-items:center; gap:12px;
+      background:var(--toast-bg); color:var(--toast-ink); border-radius:14px; padding:6px 6px 6px 16px; display:flex; align-items:center; gap:12px;
       font-size:var(--fs-base); z-index:450; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; max-width:calc(100% - 32px); }
     .undo-bar.show { opacity:1; transform:translate(-50%, 0); pointer-events:auto; }
     .undo-bar span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .undo-bar button { border:none; background:none; color:#93c5fd; font:inherit; font-weight:700; padding:10px 12px; cursor:pointer; border-radius:10px; flex:none; }
-    .undo-bar button:active { background:rgba(255,255,255,.08); }
+    .undo-bar button { border:none; background:none; color:var(--toast-link); font:inherit; font-weight:700; padding:10px 12px; cursor:pointer; border-radius:10px; flex:none; }
+    .undo-bar button:active { background:var(--toast-press); }
 
     /* ── Accounts overview (Balances) ────────────────────── */
     .ov-card { padding:0; overflow:hidden; }
@@ -554,7 +576,7 @@
     /* wide tables scroll sideways inside their card; a soft shadow on the edge says there is more */
     .hscroll { overflow-x:auto; -webkit-overflow-scrolling:touch;
       background: linear-gradient(to right, var(--card) 30%, transparent), linear-gradient(to left, var(--card) 30%, transparent) 100% 0,
-        radial-gradient(farthest-side at 0 50%, rgba(0,0,0,.22), transparent), radial-gradient(farthest-side at 100% 50%, rgba(0,0,0,.22), transparent) 100% 0;
+        radial-gradient(farthest-side at 0 50%, var(--shade-edge), transparent), radial-gradient(farthest-side at 100% 50%, var(--shade-edge), transparent) 100% 0;
       background-repeat:no-repeat; background-size:36px 100%, 36px 100%, 12px 100%, 12px 100%; background-attachment:local, local, scroll, scroll; }
     .ov-table { width:100%; border-collapse:collapse; }
     .ov-th { text-align:right; font-size:var(--fs-2xs); font-weight:600; color:var(--muted); padding:6px 10px; white-space:nowrap; border-bottom:1px solid var(--border); }
@@ -608,15 +630,15 @@
     .rec-main > span:first-child { min-width:0; }
     .rec-main .ae-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .rec-amt { font-size:var(--fs-base); font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
-    .rec-amt.inc { color:var(--green); } .rec-amt.trf { color:light-dark(#7c3aed,#b197fc); }
+    .rec-amt.inc { color:var(--green); } .rec-amt.trf { color:var(--violet); }
     .rec-row.paused .ae-name, .rec-row.paused .rec-amt { color:var(--muted); }
     .rec-tag { display:inline-block; font-size:var(--fs-2xs); font-weight:700; letter-spacing:0.05em; text-transform:uppercase;
       padding:1px 6px; border-radius:4px; background:var(--yellow-light); color:var(--yellow); margin-left:6px; vertical-align:1px; }
     .rec-sw { flex:none; width:64px; height:56px; border:none; background:none; cursor:pointer; display:grid; place-items:center;
       -webkit-tap-highlight-color:transparent; }
     .rec-sw i { display:block; width:42px; height:26px; border-radius:13px; background:var(--border); position:relative; transition:background .18s; }
-    .rec-sw i::after { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#fff;
-      box-shadow:0 1px 3px rgba(15,23,42,.25); transition:transform .18s; }
+    .rec-sw i::after { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:var(--on-accent);
+      box-shadow:0 1px 3px var(--shadow-25); transition:transform .18s; }
     .rec-sw[aria-checked="true"] i { background:var(--green); }
     .rec-sw[aria-checked="true"] i::after { transform:translateX(16px); }
     .rec-sw:disabled { opacity:.5; cursor:default; }
@@ -641,7 +663,7 @@
     .ex-actions { grid-column:1 / -1; display:flex; gap:8px; justify-content:flex-end; margin-top:6px; }
     .ex-btn { min-height:44px; min-width:92px; padding:0 16px; border-radius:12px; border:1px solid var(--border); background:var(--card); color:var(--text);
       font:inherit; font-size:var(--fs-sm); font-weight:700; cursor:pointer; -webkit-tap-highlight-color:transparent; }
-    .ex-btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+    .ex-btn.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
     .ex-btn:active { opacity:0.78; }
     .ex-btn:disabled { opacity:0.5; cursor:default; }
     .ex-btn:focus-visible { outline:3px solid var(--accent-2); outline-offset:2px; }
@@ -688,7 +710,7 @@
     .rq-open-n { font-size:var(--fs-md); font-weight:800; }
     .rq-status { font-size:var(--fs-xs); color:var(--muted); margin-top:2px; line-height:1.4; }
     .rq-status.err { color:var(--red); }
-    .rq-run { min-height:44px; padding:0 22px; border-radius:12px; border:none; font:inherit; font-size:var(--fs-base); font-weight:700; cursor:pointer; background:var(--accent); color:#fff; }
+    .rq-run { min-height:44px; padding:0 22px; border-radius:12px; border:none; font:inherit; font-size:var(--fs-base); font-weight:700; cursor:pointer; background:var(--accent); color:var(--on-accent); }
     .rq-run:disabled { opacity:0.5; cursor:default; }
     .rq-run:focus-visible { outline:3px solid var(--accent-2); outline-offset:2px; }
     .rq-warn { font-size:var(--fs-xs); color:var(--yellow); font-weight:600; margin-top:10px; line-height:1.4; }
@@ -735,7 +757,7 @@
     .bc-name { font-size:var(--fs-base); font-weight:800; }
     .bc-chip { display:inline-block; font-size:var(--fs-2xs); font-weight:700; letter-spacing:0.05em; text-transform:uppercase; padding:3px 8px; border-radius:6px; }
     .bc-chip.ok { background:var(--green-light); color:var(--green); }
-    .bc-chip.explained { background:var(--accent-light); color:var(--accent); }
+    .bc-chip.explained { background:var(--accent-light); color:var(--accent-text); }
     .bc-chip.unexplained { background:var(--red-light); color:var(--red); }
     .bc-chip.no_anchor, .bc-chip.no_bank { background:var(--yellow-light); color:var(--yellow); }
     .bc-tbl { width:100%; border-collapse:collapse; font-size:var(--fs-sm); font-variant-numeric:tabular-nums; margin:10px 0 6px; }
@@ -800,7 +822,7 @@
     .auth-gate.show { display:flex; }
     body.locked .app { display:none; }
     .auth-box { width:100%; max-width:360px; background:var(--card); border-radius:var(--radius);
-      padding:28px 22px; box-shadow:0 1px 3px rgba(15,23,42,.08); text-align:center; }
+      padding:28px 22px; box-shadow:0 1px 3px var(--shadow-08); text-align:center; }
     .auth-box img { width:64px; height:64px; border-radius:16px; margin-bottom:12px; }
     .auth-box h2 { font-size:var(--fs-lg); font-weight:800; margin-bottom:4px; }
     .auth-box p  { font-size:var(--fs-sm); color:var(--muted); margin-bottom:18px; line-height:1.45; }
@@ -817,7 +839,7 @@
     .pk-row:last-child { border-bottom:none; }
     .pk-row button { background:none; border:none; color:var(--red); font:inherit; font-size:var(--fs-xs); cursor:pointer; }
   .db-retry{margin-top:12px;min-height:44px;padding:0 22px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
-.db-asleep .db-retry{background:var(--accent,#3b82f6);border-color:transparent;color:#fff}
+.db-asleep .db-retry{background:var(--accent);border-color:transparent;color:var(--on-accent)}
 </style>
 </head>
 <body class="locked">
@@ -967,7 +989,7 @@
           Deletes every transaction from the database. Account balances are kept. Use this before a full re-import.
         </p>
         <button class="btn btn-block" onclick="wipeTransactions()"
-          style="background:var(--red);color:#fff;border:none;padding:12px;border-radius:var(--radius);font-size:var(--fs-base);font-weight:600;cursor:pointer;font-family:var(--font)">
+          style="background:var(--red);color:var(--on-accent);border:none;padding:12px;border-radius:var(--radius);font-size:var(--fs-base);font-weight:600;cursor:pointer;font-family:var(--font)">
           🗑 Wipe All Transactions
         </button>
       </div>
@@ -1464,7 +1486,7 @@ async function loadDashboard() {
             </div>
             <div class="kpi" style="padding:8px 4px">
               <div class="kpi-label" style="font-size:var(--fs-2xs)">Val & Interest</div>
-              <div class="kpi-value" style="font-size:var(--fs-xs);color:#06b6d4">${valIncome ? fmt(valIncome,0) : '—'}</div>
+              <div class="kpi-value" style="font-size:var(--fs-xs);color:var(--teal)">${valIncome ? fmt(valIncome,0) : '—'}</div>
             </div>
             <div class="kpi" style="padding:8px 4px">
               <div class="kpi-label" style="font-size:var(--fs-2xs)">Savings Rate</div>
@@ -1956,7 +1978,7 @@ async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
   const cardsHTML = `
     <div class="kpi-row" style="grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px">
       <div class="card" style="padding:14px">
-        <div style="font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#06b6d4;margin-bottom:6px">Savings · ${SAV.label}</div>
+        <div style="font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--teal);margin-bottom:6px">Savings · ${SAV.label}</div>
         <div class="nw-blur-val" style="font-size:var(--fs-lg);font-weight:800;font-variant-numeric:tabular-nums">${fmt(t212Val,0)}</div>
         <div class="nw-blur-val" style="font-size:var(--fs-xs);color:var(--muted);margin-top:4px">~${fmt(t212Daily,2)}/day · ${((SAV.rate||0)*100).toFixed(1)}% p.a.</div>
         ${t212AsOf ? `<div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:3px">as of ${t212AsOf}</div>` : ''}
@@ -2555,7 +2577,7 @@ async function loadTransactions() {
           ${stripeMonths.map(smk => {
             const sel = txMultiMonths.has(smk);
             const cur = smk === curMk && !multiActive;
-            const st  = sel ? `${CHIP};background:var(--accent);border-color:var(--accent);color:#fff`
+            const st  = sel ? `${CHIP};background:var(--accent);border-color:var(--accent);color:var(--on-accent)`
                        : cur ? `${CHIP};background:transparent;border-color:var(--accent);color:var(--accent)`
                        :       `${CHIP};background:transparent;border-color:var(--border);color:var(--muted)`;
             return `<button onclick="toggleTxMonth('${smk}')" style="${st}"${expByMonth[smk] ? ` title="${expByMonth[smk]} expected"` : ''}>${smk}${expByMonth[smk] ? ' •' : ''}</button>`;
@@ -2576,13 +2598,13 @@ async function loadTransactions() {
     // ── Filter pills ───────────────────────────────────────────────────────
     const PILL = 'display:inline-flex;align-items:center;padding:5px 12px;border-radius:20px;font-size:var(--fs-xs);font-weight:600;cursor:pointer;border:1.5px solid;-webkit-tap-highlight-color:transparent';
     const pillStyle = (t, c) => txTypes.includes(t)
-      ? `${PILL};background:${c};border-color:${c};color:#fff`
+      ? `${PILL};background:${c};border-color:${c};color:var(--on-accent)`
       : `${PILL};background:transparent;border-color:var(--border);color:var(--muted)`;
     const typepills = `
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
         <button onclick="toggleTxType('Income')"   style="${pillStyle('Income',  'var(--green)')}">Income</button>
         <button onclick="toggleTxType('Expense')"  style="${pillStyle('Expense', 'var(--red)')}">Expenses</button>
-        <button onclick="toggleTxType('Transfer')" style="${pillStyle('Transfer','#8b5cf6')}">Transfers</button>
+        <button onclick="toggleTxType('Transfer')" style="${pillStyle('Transfer','var(--purple)')}">Transfers</button>
         ${txTypes.length || txCatF || txAcctF
           ? `<button onclick="txTypes=[];txCatF='';txAcctF='';loadTransactions()" style="${PILL};background:transparent;border-color:var(--border);color:var(--muted);margin-left:auto">✕ Clear</button>`
           : ''}
@@ -2648,7 +2670,7 @@ async function loadTransactions() {
       ${stripe}
       <div class="kpi-row" style="margin-bottom:12px;grid-template-columns:repeat(4,minmax(0,1fr))">
         <div class="kpi"><div class="kpi-label" style="font-size:var(--fs-2xs)">Cash Income</div><div class="kpi-value green">${fmt(cashIncomeTx,0)}</div></div>
-        <div class="kpi"><div class="kpi-label" style="font-size:var(--fs-2xs)">Val & Interest</div><div class="kpi-value" style="color:#06b6d4">${valIncomeTx ? fmt(valIncomeTx,0) : '—'}</div></div>
+        <div class="kpi"><div class="kpi-label" style="font-size:var(--fs-2xs)">Val & Interest</div><div class="kpi-value" style="color:var(--teal)">${valIncomeTx ? fmt(valIncomeTx,0) : '—'}</div></div>
         <div class="kpi"><div class="kpi-label">Expenses</div><div class="kpi-value red">${fmt(expense,0)}</div></div>
         <div class="kpi"><div class="kpi-label">Net</div><div class="kpi-value ${net>=0?'green':'red'}">${fmt(net,0)}</div></div>
       </div>
@@ -2683,7 +2705,7 @@ async function loadTransactions() {
             </div>
             ${fExp ? `<div style="${R}"><span style="font-size:var(--fs-sm);color:var(--muted)">Expenses</span><span style="font-size:var(--fs-base);font-weight:700;color:var(--red);font-variant-numeric:tabular-nums">-${fmt(fExp, 2, fCcy)}</span></div>` : ''}
             ${fInc ? `<div style="${R}"><span style="font-size:var(--fs-sm);color:var(--muted)">Income</span><span style="font-size:var(--fs-base);font-weight:700;color:var(--green);font-variant-numeric:tabular-nums">+${fmt(fInc, 2, fCcy)}</span></div>` : ''}
-            ${fTrf ? `<div style="${R}"><span style="font-size:var(--fs-sm);color:var(--muted)">Transfers</span><span style="font-size:var(--fs-base);font-weight:700;color:#8b5cf6;font-variant-numeric:tabular-nums">${fmt(fTrf, 2, fCcy)}</span></div>` : ''}
+            ${fTrf ? `<div style="${R}"><span style="font-size:var(--fs-sm);color:var(--muted)">Transfers</span><span style="font-size:var(--fs-base);font-weight:700;color:var(--purple);font-variant-numeric:tabular-nums">${fmt(fTrf, 2, fCcy)}</span></div>` : ''}
             <div style="${R};border-top:1px solid var(--border);margin-top:4px;padding-top:8px">
               <span style="font-size:var(--fs-base);font-weight:700;color:var(--text)">Net</span>
               <span style="font-size:var(--fs-md);font-weight:800;color:${fNet>=0?'var(--green)':'var(--red)'};font-variant-numeric:tabular-nums">${fNet>=0?'+':''}${fmt(fNet, 2, fCcy)}</span>
@@ -3033,7 +3055,7 @@ async function loadRunway() {
       const mkLabel = isPartial
         ? `${mk} <span style="font-size:var(--fs-2xs);color:var(--muted);font-weight:400">(partial)</span>`
         : mk;
-      return `<tr${isPartial ? ' style="background:rgba(30,64,175,0.04)"' : ''}>
+      return `<tr${isPartial ? ' style="background:var(--accent-wash)"' : ''}>
         <td style="${RTHTD};font-weight:500">${mkLabel}</td>
         <td style="${RTHTD};text-align:right;color:${liqC};font-style:italic">${liq !== undefined ? fmt(liq,0) : '—'}</td>
         <td style="${RTHTD};text-align:right;color:var(--green)">${inc > 0 ? fmt(inc,0) : '—'}</td>
@@ -3141,7 +3163,7 @@ async function loadRunway() {
               style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);font-family:var(--font);background:var(--card);color:var(--text);min-width:0">
           </div>
           <button onclick="saveRunwaySettings()"
-            style="padding:7px 14px;background:var(--accent);color:#fff;border:none;border-radius:6px;font-size:var(--fs-sm);font-weight:600;cursor:pointer;font-family:var(--font);white-space:nowrap">Apply</button>
+            style="padding:7px 14px;background:var(--accent);color:var(--on-accent);border:none;border-radius:6px;font-size:var(--fs-sm);font-weight:600;cursor:pointer;font-family:var(--font);white-space:nowrap">Apply</button>
         </div>
         <div style="display:flex;gap:6px;align-items:center;margin-top:10px">
           <span style="font-size:var(--fs-xs);color:var(--muted);flex-shrink:0">Pace window</span>
