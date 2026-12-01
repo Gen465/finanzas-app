@@ -553,6 +553,11 @@ async function expectedUI(browser) {
   const banner = await page.textContent('.ex-else');
   ok(/Ene-27 · 1/.test(banner) && /Mar-27 · 4/.test(banner) && !/Feb-27/.test(banner), `other months with expected entries are linked (${banner.replace(/\s+/g, ' ').trim()})`);
   ok((await page.$$eval('button[title$="expected"]', e => e.map(b => b.textContent.trim()))).some(t => t.startsWith('Ene-27')), 'the month stripe marks earlier months that have expected entries');
+  {
+    const strip = (await page.$$eval('button[onclick^="toggleTxMonth"]', e => e.map(b => b.textContent.replace('•', '').trim())));
+    const idx = s => { const [m, y] = s.split('-'); return +y * 12 + ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'].indexOf(m); };
+    ok(strip.at(-1) === 'Feb-27' && strip.every((s, i) => !i || idx(s) === idx(strip[i - 1]) + 1), `the month stripe is consecutive calendar months ending at the viewed one (${strip.join(' ')})`);
+  }
   await shot(page, '12-activity-expected');
   await page.click('.ex-else button:has-text("Mar-27")');
   await page.waitForFunction(() => /March 2027/.test(document.querySelector('#txContent').textContent));

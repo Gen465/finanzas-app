@@ -2572,11 +2572,14 @@ async function loadTransactions() {
       txAvailableMonths = [...new Set(mRows.map(r => r.month_year))].sort(mkSort);
     }
     const monthsAll = [...new Set([...txAvailableMonths, ...Object.keys(expByMonth)])].sort(mkSort);   // months with expected entries count too
-    const curIdx   = monthsAll.indexOf(curMk);
-    const endIdx   = curIdx >= 0 ? curIdx : monthsAll.length - 1;
-    const startIdx = Math.max(0, endIdx - txStripeCount + 1);
-    const stripeMonths = monthsAll.slice(startIdx, endIdx + 1); // oldest→newest
-    const canExpand    = startIdx > 0;
+    // consecutive calendar months ending at the viewed month (gaps without entries still show), never before the oldest data month
+    const stripeMonths = [];                                        // oldest→newest
+    for (let i = txStripeCount - 1; i >= 0; i--) {
+      const d = new Date(txYear, txMonth - i, 1), mk = monthKey(d.getMonth(), d.getFullYear());
+      if (i === 0 || !monthsAll.length || mkSort(mk, monthsAll[0]) >= 0) stripeMonths.push(mk);
+    }
+    const hasData   = new Set(monthsAll);
+    const canExpand = monthsAll.length > 0 && mkSort(monthsAll[0], stripeMonths[0]) < 0;
 
     const CHIP = 'flex-shrink:0;padding:4px 9px;border-radius:14px;font-size:var(--fs-2xs);font-weight:600;cursor:pointer;border:1.5px solid;-webkit-tap-highlight-color:transparent;font-family:var(--font)';
     const stripe = `
@@ -2589,7 +2592,8 @@ async function loadTransactions() {
             const st  = sel ? `${CHIP};background:var(--accent);border-color:var(--accent);color:var(--on-accent)`
                        : cur ? `${CHIP};background:transparent;border-color:var(--accent);color:var(--accent)`
                        :       `${CHIP};background:transparent;border-color:var(--border);color:var(--muted)`;
-            return `<button onclick="toggleTxMonth('${smk}')" style="${st}"${expByMonth[smk] ? ` title="${expByMonth[smk]} expected"` : ''}>${smk}${expByMonth[smk] ? ' •' : ''}</button>`;
+            const empty = !hasData.has(smk) && !sel && !cur;
+            return `<button onclick="toggleTxMonth('${smk}')" style="${st}${empty ? ';opacity:0.55' : ''}"${expByMonth[smk] ? ` title="${expByMonth[smk]} expected"` : empty ? ' title="No entries"' : ''}>${smk}${expByMonth[smk] ? ' •' : ''}</button>`;
           }).join('')}
           ${multiActive ? `<button onclick="txMultiMonths.clear();loadTransactions()" style="${CHIP};background:transparent;border-color:var(--border);color:var(--muted);margin-left:2px">✕</button>` : ''}
         </div>
