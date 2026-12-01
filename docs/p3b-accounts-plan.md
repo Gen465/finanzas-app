@@ -37,3 +37,9 @@ Move the two settings that already exist onto the account page (investment cost 
 ## Rules kept
 No change to saved data until the owner says which items. Any new column goes in a migration the owner approves before it touches the live database.
 Names, identifiers and balances stay in the database, never in the repo.
+
+## Owner feedback, 2026-12-01 (to act on after the owner decides)
+- Structure wanted: one **Accounts** button in Settings → a new window with **one block per kind** (Debit, Credit cards, Savings, Investment, Mortgage, Property, Archived last); tap an account → its page. No list of 16 unfolding inside Settings.
+- Does not like **three names** per account (Name, Short name, Bank). Explained to the owner: Name is the real key (1Money import and the hidden `account_config` settings find accounts by it), Short name is only a display label for tight places, Bank is a free note shown under the name on Balances. Options: keep Name, make the short label automatic (or optional and tucked away), drop or hide Bank. Waiting for the owner's choice.
+- Finds the account page **too big and not useful** (too much scrolling). The length is the bank-details block (identifier and opening-balance forms with help text). To shrink: a compact summary with the forms behind one tap.
+- "Order" number: replace with up / down arrows inside each block (if kept at all).
