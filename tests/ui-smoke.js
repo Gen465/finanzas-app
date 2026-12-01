@@ -274,12 +274,13 @@ async function step3(browser) {
   await openAccounts(page);
   ok((await page.$$('#acctEditor .bk-acct > .ae-row')).length === 10, 'editor lists every account, archived included');
   await page.click('#acctEditor [data-edit="a-pot"]');
-  ok(await page.$eval('#aeName', e => document.activeElement === e && e.value === 'Pot Holiday'), 'tapping an account opens its form inline');
+  ok(await page.$eval('#aeName', e => e.value === 'Pot Holiday') && await page.isVisible('.acct-back'), 'tapping an account opens its own page');
   await page.fill('#aeName', 'Second Debit');
   await page.click('#aeSave');
   ok((await page.textContent('#aeErr')).includes('already has that name'), 'duplicate names are refused');
   await page.fill('#aeName', 'Pot Travel');
   await page.fill('#aeShort', 'Travel');
+  await page.click('.ae-more > summary');
   await page.fill('#aeSort', '3');
   await page.screenshot({ path: path.join(OUT, '8-editor.png') });
   await page.click('#aeSave');
@@ -293,7 +294,7 @@ async function step3(browser) {
      'rename carried into account_config roles and liquid pool');
   // archive Second Debit, then it must be gone from the input chips
   await page.click('#acctEditor [data-edit="a-deb2"]');
-  await page.check('#aeArch'); await page.click('#aeSave');
+  await page.click('.ae-more > summary'); await page.check('#aeArch'); await page.click('#aeSave');
   await page.waitForFunction(() => !document.querySelector('.ae-form'));
   await page.click('.nav-btn[data-tab="add"]'); await page.waitForSelector('#addContent .cat-grid');
   await page.click('.cat:has(.name:text-is("Super"))'); await settle(page);
@@ -723,7 +724,7 @@ async function bankAccounts(browser) {
   const open = async id => { await page.click(`${row(id)} > .ae-row`); await page.waitForSelector(`${row(id)} .bk-panel`); };
   await open('a-deb1');
   ok(await page.$(`${row('a-deb1')} form.ae-form #aeName`) && await page.$(`${row('a-deb1')} .bk-panel`) && (await page.$$('#acctEditor .bk-panel')).length === 1, 'one panel: account fields, then Bank details');
-  ok(await page.$eval(`${row('a-deb1')} form.ae-form`, f => f.nextElementSibling.classList.contains('bk-panel')), 'bank details follow the account form');
+  ok(await page.$eval(`${row('a-deb1')} form.ae-form`, f => !!f.closest('.card').nextElementSibling.querySelector('.bk-panel')), 'bank details follow the account form');
   await page.fill('#aeShort', 'Draft');
   await page.fill(`${row('a-deb1')} form[data-form="ident"] input[name=value]`, 'draft01');
   await page.click(`${row('a-deb1')} form[data-form="ident"] [type=submit]`);
@@ -731,17 +732,19 @@ async function bankAccounts(browser) {
   ok(await page.$eval('#aeShort', e => e.value) === 'Draft' && await page.$(`${row('a-deb1')} .bk-panel`), 'open panel and unsaved account fields survive a re-render');
   await page.click(`${row('a-deb1')} .bk-item:has(.bk-val:text-is("DRAFT01")) [data-act="ident-del"]`);
   await page.waitForSelector('#undoBar.show');
-  await page.click(`${row('a-deb1')} [data-act="acct-cancel"]`);
+  await page.click(`${row('a-deb1')} form [data-act="acct-cancel"]`);
+  await page.waitForFunction(() => !document.querySelector('.ae-form'));
   ok(!(await page.$('.ae-form')) && !rest.log.some(l => l.method === 'PATCH' && l.table === 'accounts'), 'Cancel closes the panel and writes nothing to accounts');
   await open('a-deb1');
-  await open('a-deb2');
-  ok((await page.$$('#acctEditor .bk-panel')).length === 1 && !(await page.$(`${row('a-deb1')} .bk-panel`)), 'only one panel open at a time');
+  ok((await page.$$('#acctEditor .bk-panel')).length === 1 && !(await page.$('#acctEditor .ae-grp')), 'one account page at a time (the list steps aside)');
+  await page.click('.acct-back'); await page.waitForFunction(() => !document.querySelector('.acct-back'));
   await page.click(`${row('a-old')} > .ae-row`); await page.waitForSelector(`${row('a-old')} #aeName`);
+  await page.click('.ae-more > summary');
   ok(!(await page.$(`${row('a-old')} .bk-panel`)) && await page.$eval('#aeArch', e => e.checked), 'archived account: account fields only, no bank details');
-  await page.click(`${row('a-old')} > .ae-row`);
+  await page.click('.acct-back'); await page.waitForFunction(() => !document.querySelector('.acct-back'));
   await page.click(`${row('a-mtg')} > .ae-row`); await page.waitForSelector(`${row('a-mtg')} #aeName`);
   ok(!(await page.$(`${row('a-mtg')} .bk-panel`)), 'a mortgage account has no bank details (no statements for it)');
-  await page.click(`${row('a-mtg')} > .ae-row`);
+  await page.click('.acct-back'); await page.waitForFunction(() => !document.querySelector('.acct-back'));
   rest.db.account_identifiers.length = 0;
   const idErr = id => page.textContent(`${row(id)} form[data-form="ident"] [data-err]`);
   const addIdent = async (id, kind, value) => {
@@ -766,12 +769,12 @@ async function bankAccounts(browser) {
   await addIdent('a-deb1', 'iban_suffix', 'TE-ST');
   ok(/Letters and digits only/.test(await idErr('a-deb1')) && rest.log.filter(l => l.method === 'POST' && l.table === 'account_identifiers').length === nPost, 'symbols refused before sending');
   // duplicate on another account: the DB error is shown
-  await page.click(`${row('a-deb1')} > .ae-row`);
+  await page.click('.acct-back'); await page.waitForFunction(() => !document.querySelector('.acct-back'));
   await open('a-deb2');
   await addIdent('a-deb2', 'iban_suffix', 'test01');
   await page.waitForFunction(sel => /duplicate key/.test(document.querySelector(sel).textContent), `${row('a-deb2')} form[data-form="ident"] [data-err]`);
   ok(/already on Debit/.test(await idErr('a-deb2')) && idents().length === 2, 'duplicate refused: DB error shown, nothing added');
-  await page.click(`${row('a-deb2')} > .ae-row`);
+  await page.click('.acct-back'); await page.waitForFunction(() => !document.querySelector('.acct-back'));
   // same text, different kind, is allowed
   await open('a-card');
   ok(/settlement text/i.test(await page.textContent(`${row('a-card')} .bk-panel`)) && /last 4 digits/.test(await page.textContent(`${row('a-card')} .bk-panel`)), 'credit card explains settlement text and card last 4 digits');
@@ -782,7 +785,7 @@ async function bankAccounts(browser) {
   await addIdent('a-card', 'card_suffix', 'test01');
   await page.waitForSelector(`${row('a-card')} .bk-val:text-is("TEST01")`);
   ok(idents().length === 4, 'same value under another kind is allowed');
-  await page.click(`${row('a-card')} > .ae-row`);
+  await page.click('.acct-back'); await page.waitForFunction(() => !document.querySelector('.acct-back'));
   await open('a-deb1');
   await page.click(`${row('a-deb1')} .bk-item:has(.bk-val:text-is("TEST02")) [data-act="ident-del"]`);
   await page.waitForSelector('#undoBar.show');
@@ -813,7 +816,7 @@ async function bankAccounts(browser) {
   await page.click(`${row('a-deb1')} [data-act="anchor-del"]`);
   await page.waitForSelector(`${row('a-deb1')} form[data-form="anchor"]`);
   ok(anchors().length === 0, 'opening balance deleted');
-  await page.click(`${row('a-deb1')} > .ae-row`);
+  await page.click('.acct-back'); await page.waitForFunction(() => !document.querySelector('.acct-back'));
 
   // opening balance: MXN, never converted
   await open('a-mxn');
@@ -832,6 +835,7 @@ async function bankAccounts(browser) {
   await shot(page, 'bank-2-opening');
 
   // learned rules
+  await page.click('.acct-back'); await page.waitForFunction(() => !document.querySelector('.acct-back'));
   ok(!(await page.$eval('#ruleEditor details', d => d.open)), 'learned rules are collapsed');
   await page.click('#ruleEditor summary');
   await page.waitForSelector('#ruleEditor .bk-rule');
@@ -1743,7 +1747,7 @@ async function inboxLayout(browser) {
   await page.click('#ibNext [data-ibgo="rq"]');
   ok(await open('rq'), 'the Next line button opens Review');
   // compact cards: the two-sided detail is one tap away, and open while editing
-  const card = page.locator('.rq-card').first();
+  const card = page.locator('.rq-card:has(details.rq-more)').first();   // (the order of the cards follows random ids; some cards have no bank / entries detail)
   ok(!(await card.locator('details.rq-more').first().evaluate(d => d.open)), 'a card starts compact (bank line and entries closed)');
   ok(/Suggested:/.test(await card.textContent()), 'the suggested fix is visible without opening anything');
   await card.locator('details.rq-more > summary').first().click();
@@ -1928,6 +1932,38 @@ async function pageClip(browser) {
   await ctx.close();
 }
 
+// ── Account page: tap an account, it opens on its own page ──
+async function accountPage(browser) {
+  console.log('\n— Account page');
+  const { page, ctx, errors } = await newPage(browser);
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.nav-btn[data-tab="settings"]'); await openAccounts(page);
+  await page.click('#acctEditor [data-edit="a-deb1"]');
+  ok(await page.isVisible('.acct-back') && !(await page.isVisible('#secCard')) && !(await page.isVisible('#themeCard')), 'an account opens as its own page: the rest of Settings steps aside');
+  const head = await page.textContent('.acct-head');
+  ok(/Everyday Debit/.test(head) && /Debit/.test(head) && /1\.520,40/.test(head), `the page says which account it is, its kind and balance (${head.replace(/\s+/g, ' ').trim()})`);
+  ok(!(await page.isVisible('#aeType')) && !(await page.isVisible('#aeSort')) && !(await page.isVisible('#aeArch')), 'Type, Order and Archived are tucked under More');
+  ok(await page.isVisible('#aeName') && await page.isVisible('#aeShort') && await page.isVisible('#aeInst') && await page.isVisible('.bk-panel'), 'name, short name, bank and bank details are on the page');
+  ok(/Bank/.test(await page.textContent('label:has(#aeInst)')), 'bank accounts say "Bank"');
+  await page.goBack();
+  ok(!(await page.$('.acct-back')) && await page.isVisible('#secCard') && (await page.$$('#acctEditor .bk-acct')).length === 10, "the phone's back button returns to the list");
+  await page.click('#acctEditor [data-edit="a-deb1"]'); await page.click('.acct-back');
+  await page.waitForFunction(() => !document.querySelector('.acct-back'));
+  ok(await page.isVisible('#acctEditor [data-edit="a-deb1"]'), 'the Back link returns to the list too');
+  // typing an invalid order opens More and says so
+  await page.click('#acctEditor [data-edit="a-deb1"]');
+  await page.click('.ae-more > summary'); await page.fill('#aeSort', '1.5'); await page.click('#aeSave');
+  ok(/Order must be a whole number/.test(await page.textContent('#aeErr')), 'a bad Order is refused with a plain message');
+  await page.click('.acct-back'); await page.waitForFunction(() => !document.querySelector('.acct-back'));
+  // mortgage / property: no bank details, a pointer to the Mortgage tab; the lender label
+  await page.click('#acctEditor [data-edit="a-mtg"]');
+  ok(!(await page.$('.bk-panel')) && /Lender/.test(await page.textContent('label:has(#aeInst)')), 'a mortgage account has no bank details and its institution is the lender');
+  await page.click('button:has-text("Open Mortgage")');
+  ok(await page.isVisible('#tab-mortgage'), 'it points to the Mortgage tab');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -1943,7 +1979,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
