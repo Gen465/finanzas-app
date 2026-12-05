@@ -32,7 +32,7 @@ Valuacion, a one-off house adjustment category.
 | 12 | **Budget: one yearly plan in monthly slices** (owner agreed 2026-12-05). Spec 12a below. | spec ready; migration applied 2026-12-05 (owner OK); build after the Month view merge |
 | 15 | **Planned yearly bills + "Coming up"** (owner agreed 2026-12-05). Spec 15 below; after 12a. | spec ready |
 | 16 | **Unpaid VvE tracked as a debt** (owner, 2026-12-05): account "VvE owed" (credit-card type, opening 0 at end of October), entries for November and December, a monthly recurring entry from January; its balance follows its entries once item 15 is built (until then it is set by hand). Paying it = a transfer into it. | data done; balance rule in item 15 |
-| 17 | **Update investment values from the phone + reminder** (owner agreed 2026-12-05: b + c; a = values sent to Claude stays possible). Spec 17 below; after 12a and 15. | spec ready |
+| 17 | **Update investment values from the phone + reminder; one Savings box; period returns** (owner agreed 2026-12-05: b + c; a = values sent to Claude stays possible). Spec 17 below; after 12a and 15. | spec ready |
 | 14 | Known limit, owner's choice (2026-12-05): transfers between euro and pesos accounts are not in table 3 (pesos are transactional, small). House values: every change is logged in the Mortgage tab; the first one is the starting value. | accepted |
 | 13 | Month-end balance snapshots (schema change, owner's OK needed): makes past net worth exact and allows an "Unexplained" row in table 3. | later |
 | 11 | **Month view** (owner agreed 2026-12-05). Spec below. Same code as the Wealth build, so it is built after that merge. | built (Sonnet), reviewed, merged 2026-12-05 (owner moved the savings-rate banner under the first tile row; Valuacion / Intereses expenses not spending) |
@@ -344,3 +344,24 @@ quarter up (Claude, on upload). No schema change (uses `transactions`, `accounts
   a transfer in between, same-day replacement, managed account (no entry).
 - Tests: ui-smoke step `valueUpdate`: the preview text, confirm creates the entry + balance + history row, Undo restores,
   a managed account gets no transaction, the 6-week reminder appears and disappears after an update, fits the phone.
+
+### Item 17 additions (owner agreed 2026-12-05)
+
+**One Savings box.** Replace the one-card-per-savings-account cards with a single card "Savings": total value (EUR,
+counting accounts only) and interest received this year; tap (whole card, `aria-expanded`) opens the list underneath,
+one row per savings account: name, balance, interest this year, as-of date; tap again closes (screen state only, closed
+by default). Investment accounts keep one card each. Managed savings accounts (switch on) are listed in their own
+"Managed for others" box, never in the Savings total.
+
+**Returns per period instead of the all-time %.** The investment card's "Return" (growth ÷ money put in, e.g. "113%")
+is replaced by:
+- On the card: **This year** and **Last 12 months**.
+- Tap the card's returns row to open: **6 months**, **3 years** and **Since the start, per year** (annualised).
+- Method (simple, explainable, the same everywhere incl. the year-end table's "Return that year"): return over a period =
+  market change in the period ÷ (value at the start of the period + half of the net money moved in during it)
+  (Modified Dietz with the midpoint). Market change = value end − value start − net money in. Annualised since the start
+  = (1 + total period return computed by chaining the yearly returns)^(1/years) − 1. A period whose start value is unknown
+  shows "—" (never guessed). A footnote under the card: "as of <last value date>".
+- The € lines stay: Money put in, Value, Growth (value − money put in).
+- Pure functions in `<wealth-pure>` (`whPeriodReturn(b, fromDate, toDate)`, `whAnnualised(b)`), unit-tested with a deposit in
+  the middle of a period, a withdrawal, a loss, an unknown start, and agreement with the year-end table.
