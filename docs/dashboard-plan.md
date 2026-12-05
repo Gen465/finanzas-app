@@ -32,7 +32,7 @@ Valuacion, a one-off house adjustment category.
 | 12 | Budget review (groups, targets, how the yearly budget is set). Owner parked it 2026-12-05; discuss after the Year view items. | later |
 | 14 | Known limit, owner's choice (2026-12-05): transfers between euro and pesos accounts are not in table 3 (pesos are transactional, small). House values: every change is logged in the Mortgage tab; the first one is the starting value. | accepted |
 | 13 | Month-end balance snapshots (schema change, owner's OK needed): makes past net worth exact and allows an "Unexplained" row in table 3. | later |
-| 11 | Month view: split the "Val & Interest" tile; fold "Otros" by default; "over budget in…" line. | to do |
+| 11 | **Month view** (owner agreed 2026-12-05). Spec below. Same code as the Wealth build, so it is built after that merge. | spec ready, waits for 7–10 |
 
 ## Spec: item 3 (with 4 and 6), Year view tables
 
@@ -223,3 +223,28 @@ contains "≈" is an **estimate**: show "≈" before it in the table and in char
 
 **After the merge (done by the reviewing session, not the build):** the managed account is un-archived and given its
 current balance.
+
+## Spec: item 11, Month view
+
+Screen: Dashboard → Month only. Numbers use the same helpers as the Year view (`incSplit` / `incKind`, `savingsRate`,
+`nwMonthFlow`), so Month and Year can never disagree. No schema change.
+
+1. **Banner** right under the month switcher, one card split in two (stacks on very narrow screens only if it cannot fit):
+   - **Left:** "Savings rate" label + the rate, big (green ≥ 0, red < 0, "—" without cash income). Rule: `savingsRate(cash,
+     spending + mortgage)` as everywhere.
+   - **Right:** "Over budget in:" + the categories whose spending is above their budget this month, each as
+     "Name +€X" (X = spent − budget), largest first, at most 3 then "+N more"; each name opens Activity filtered on that
+     category and month. None over → "All within budget ✓" (green). No budgets set → "No budgets set" (muted).
+     Same budget numbers and thresholds as the Category Summary (category budget; groups as now).
+2. **Tiles** (replace the six): row 1 **Cash income · Spent (incl. mortgage) · vs Budget**; row 2 **Interest · Market**
+   (two tiles, same width as above, or stretched; whichever fits the phone without wrapping). Market red when negative.
+   Interest = `incKind` interest; Market = Valuacion income − Valuacion expense (as table 3 of the Year view).
+3. **Top 10 biggest expenses** and **"Otros" Deep Dive** start **folded**: one row with the title and a summary
+   ("Top 10 · largest €X", "Otros · €X in N entries"), tap to open / close (state on screen only, reset on month change).
+   Use the same folding row style as the Inbox (`ibFold`) if it fits; otherwise a `<details>`.
+4. **Category Summary** and **Daily Spending** chart unchanged.
+
+Tests (synthetic): ui-smoke step `monthView`: banner shows the rate equal to `savingsRate`; a seeded over-budget category
+appears with the right "+€X" and tapping it opens Activity filtered on it; with nothing over, "All within budget";
+tiles: five, Interest and Market from seeded Intereses / Valuacion rows; Top 10 and Otros folded by default and open on tap;
+fits the phone; no JS errors. Whole suite passes.
