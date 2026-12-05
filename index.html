@@ -1816,9 +1816,17 @@ async function loadDashboard() {
 
       // Cumulative income & expenses
       let cumI = 0, cumE = 0;
+      // Cash against cash (item 5): the same nwMonthFlow numbers as the Cash flow table.
+      const chartFlow = {};
+      {
+        const ci = {}, ce = {};
+        txInc.forEach(r => (ci[r.month_year] = ci[r.month_year] || []).push(r));
+        txExp.forEach(r => (ce[r.month_year] = ce[r.month_year] || []).push(r));
+        MONTHS_ES.forEach(m => { const k = `${m}-${yr}`; chartFlow[k] = nwMonthFlow(ci[k], ce[k]); });
+      }
       const cumIncData = [], cumExpData = [];
       activeMonths.forEach(mk => {
-        cumI += mInc[mk]; cumE += mExp[mk];
+        cumI += chartFlow[mk].cash; cumE += chartFlow[mk].spend + chartFlow[mk].mortgage;
         cumIncData.push(cumI); cumExpData.push(cumE);
       });
 
@@ -2060,7 +2068,7 @@ async function loadDashboard() {
         </div>`}`;
 
       if (!isEmpty) {
-        renderMonthChart(mInc, mExp);
+        renderMonthChart(chartFlow);
         renderNWChart(activeMonths, nwByMonth);
         renderCumChart(activeMonths, cumIncData, cumExpData);
       }
@@ -2296,18 +2304,21 @@ function buildCatBars(topCats) {
     </div>`).join('');
 }
 
-function renderMonthChart(mInc, mExp) {
+function renderMonthChart(flow) {
   const canvas = document.getElementById('monthCanvas');
   if (!canvas) return;
   if (monthChart) { monthChart.destroy(); monthChart = null; }
   const yr = yy(activeYear);
+  const f = m => flow[`${m}-${yr}`] || { cash: 0, spend: 0, mortgage: 0 };
+  // Green = cash income. Red stack = mortgage at the base (darker), spending on top; the totals match the Cash flow table.
   monthChart = new Chart(canvas, {
     type: 'bar',
     data: {
       labels: MONTHS_ES,
       datasets: [
-        { label: 'Income',   data: MONTHS_ES.map(m => mInc[`${m}-${yr}`] || 0), backgroundColor: 'rgba(5,150,105,0.75)', borderRadius: 4, borderSkipped: false },
-        { label: 'Expenses', data: MONTHS_ES.map(m => mExp[`${m}-${yr}`] || 0), backgroundColor: 'rgba(220,38,38,0.65)', borderRadius: 4, borderSkipped: false }
+        { label: 'Cash income', data: MONTHS_ES.map(m => f(m).cash), backgroundColor: 'rgba(5,150,105,0.75)', borderRadius: 4, borderSkipped: false, stack: 'income' },
+        { label: 'Mortgage', data: MONTHS_ES.map(m => f(m).mortgage), backgroundColor: 'rgba(153,27,27,0.85)', borderRadius: 0, borderSkipped: false, stack: 'expense' },
+        { label: 'Spending', data: MONTHS_ES.map(m => f(m).spend), backgroundColor: 'rgba(220,38,38,0.55)', borderRadius: 4, borderSkipped: false, stack: 'expense' }
       ]
     },
     options: {
@@ -2315,11 +2326,19 @@ function renderMonthChart(mInc, mExp) {
       maintainAspectRatio: false,
       plugins: {
         legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 }, padding: 14 } },
-        tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${fmt(c.raw)}` } }
+        tooltip: { callbacks: {
+          label: c => ` ${c.dataset.label}: ${fmt(c.raw)}`,
+          footer: items => {
+            const it = items.find(i => i.dataset.stack === 'expense');
+            if (!it) return '';
+            const m = MONTHS_ES[it.dataIndex];
+            return `Total spent: ${fmt(f(m).spend + f(m).mortgage)}`;
+          }
+        } }
       },
       scales: {
-        x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-        y: { grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => v >= 1000 ? `€${(v / 1000).toFixed(0)}k` : `€${v}` } }
+        x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10 } } },
+        y: { stacked: true, grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => v >= 1000 ? `€${(v / 1000).toFixed(0)}k` : `€${v}` } }
       }
     }
   });
@@ -2369,14 +2388,14 @@ function renderCumChart(months, cumIncData, cumExpData) {
       labels: months.map(mk => mk.split('-')[0]),
       datasets: [
         {
-          label: 'Cumulative Income',
+          label: 'Cash income so far',
           data: cumIncData,
           borderColor: 'rgba(5,150,105,0.9)',
           backgroundColor: 'rgba(5,150,105,0.07)',
           fill: true, tension: 0.35, pointRadius: 3
         },
         {
-          label: 'Cumulative Expenses',
+          label: 'Spent so far (incl. mortgage)',
           data: cumExpData,
           borderColor: 'rgba(220,38,38,0.8)',
           backgroundColor: 'rgba(220,38,38,0.07)',

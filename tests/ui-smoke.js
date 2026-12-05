@@ -2055,6 +2055,20 @@ async function yearTables(browser) {
   ok((await fitsPhone(page)).length === 0, 'the tables fit the phone');
   await page.evaluate(() => document.getElementById('yrCashFlow').scrollIntoView());
   await page.screenshot({ path: path.join(OUT, 'year-tables.png'), clip: await page.$eval('#yrCashFlow', e => { const r = e.getBoundingClientRect(); return { x: 0, y: Math.max(0, r.top - 4), width: 390, height: 640 }; }) }).catch(() => shot(page, 'year-tables'));
+  // charts: cash against cash, the same numbers as the Cash flow table
+  const ch = await page.evaluate(() => ({ bar: monthChart.config.data, cum: cumChart.config.data, stacks: monthChart.config.data.datasets.map(d => d.stack) }));
+  const lab = n => ch.bar.datasets.find(d => d.label === n).data;
+  const t2 = (await grab()).find(c => /Cash flow/.test(c.title));
+  const tcash = rowOf(t2, /^Cash income/).map(num), tsp = rowOf(t2, /^− Spending/).map(num), tmt = rowOf(t2, /^− Mortgage/).map(num), tnet = rowOf(t2, /^= Net/).map(num);
+  const colsOf = arr => hdr.map(h => Math.round(arr[MON.indexOf(h)]));
+  const MON = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  ok(ch.bar.datasets.map(d => d.label).join() === 'Cash income,Mortgage,Spending' && ch.stacks[0] !== ch.stacks[1] && ch.stacks[1] === ch.stacks[2], 'bars: Cash income in its own stack, Mortgage + Spending stacked (mortgage first = base)');
+  ok(colsOf(lab('Cash income')).join() === tcash.join(), `bars: green = table 2 cash income (${colsOf(lab('Cash income'))}), interest and market left out`);
+  ok(colsOf(lab('Mortgage')).join() === tmt.join() && colsOf(lab('Spending')).join() === tsp.join(), 'bars: red parts = table 2 mortgage and spending (Valuacion is not spending)');
+  ok(ch.cum.datasets[0].label === 'Cash income so far' && ch.cum.datasets[1].label === 'Spent so far (incl. mortgage)', 'cumulative: labels');
+  const cg = ch.cum.datasets[0].data, cr = ch.cum.datasets[1].data;
+  ok(Math.abs((cg[cg.length - 1] - cr[cr.length - 1]) - tnet.reduce((a, b) => a + b, 0)) <= 2,   // table cells are whole euros
+      `cumulative: last green − red = sum of table 2 Net (${cg[cg.length - 1] - cr[cr.length - 1]})`);
   // previous year: December is today's net worth minus every change since
   await page.evaluate(() => selectYear(2025)); await page.waitForFunction(() => /2025/.test((document.querySelector('#yrNwChange .card-title') || {}).textContent || ''));
   const y25 = await check('2025');
