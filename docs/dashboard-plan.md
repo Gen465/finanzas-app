@@ -128,3 +128,13 @@ Interest and market appear only in the tiles and table 3. Screen: Dashboard → 
   month with interest, a Valuacion gain and a mortgage payment: green = cash only; red parts = mortgage and spending;
   last cumulative green − red = sum of table 2's Net. No JS errors. Whole suite passes (inbox "duplicate file refused" is
   known flaky: re-run once).
+
+## Investment entries (2026-12-05, owner's OK, live database)
+
+- Market changes of the investment accounts for 2026 were rebuilt from the provider's statements (one `Valuacion`
+  entry per quarter, a loss as an Expense with category Valuacion) and balances set to the owner's latest reading.
+  Checked: start of year − withdrawals + entries = balance, to the cent. Details stay out of this public repo.
+- Which portfolios count in net worth is the owner's decision and already reflected in the balances.
+- Dividends are reinvested, so they count inside Market.
+- Each update: add one `Valuacion` entry (new value − previous value − money in + money out) and set the balance.
+- Later: split by month when monthly reports arrive; store "money put in" with the Wealth rework (items 7–10).
