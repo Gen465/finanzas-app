@@ -23,7 +23,7 @@ Valuacion, a one-off house adjustment category.
 | 2 | **Savings rate, one rule everywhere** (owner, 2026-12-05): (cash income − all expenses, whole mortgage payment included) ÷ cash income. Interest and market are not income here; principal is **not** counted as saving (not liquid; avoids mental-accounting bias). Year tile, Year table and Month view use `savingsRate`. | built 2026-12-05 |
 | 3 | **Year table split in three** (owner agreed 2026-12-05): spending by category / cash flow / net worth change. Spec below. Takes in 4 and 6. | spec ready, built by a Sonnet session, reviewed here |
 | 4 | Year view net worth line: principal is not a loss; past years start from that year's end, not today. Part of 3. | in 3 |
-| 5 | Income bars and Cumulative chart: cash income only, or stacked (work / interest / market). | to do |
+| 5 | **Income vs Expenses bars and Cumulative chart compare cash with cash** (owner agreed 2026-12-05). Spec below. Same screen as 3, so built after 3 is merged. | spec ready, waits for 3 |
 | 6 | "Where did my net worth change come from": it is table 3 of item 3 (no new card, no new view). | in 3 |
 | 7 | Wealth: every investment and savings account, not only one. | to do |
 | 8 | Wealth: gain and return worked out, never typed; "+-€" sign bug; edit box shows saved values. Cost basis moves to the account page (`docs/p3b-accounts-plan.md`). | to do |
@@ -103,3 +103,27 @@ Expense rows with category Valuacion / Intereses are not spending (table 1 alrea
   December = today's net worth − the changes of the months since; the tables fit the phone; no JS errors.
 - Run the whole suite (`for t in tests/*.test.js; do node $t; done` and `node tests/ui-smoke.js`). The inbox step
   "duplicate file refused" is known to be flaky (about 1 in 9 runs): re-run it once before treating it as a failure.
+
+## Spec: item 5, Year view charts
+
+Owner's intent: cash against cash, so the charts agree with table 2 (cash flow) and the Budget adherence dots.
+Interest and market appear only in the tiles and table 3. Screen: Dashboard → Year only. No schema change.
+
+### Income vs Expenses · <year> (bar chart, `renderMonthChart`)
+- **Green bar:** cash income only (`incKind` cash, = table 2's Cash income).
+- **Red bar, stacked:** **Mortgage at the bottom** (Mortgage Principal + Mortgage Interest), **Spending (excl. mortgage)**
+  on top (= table 1's Total (excl. mtg); Valuacion / Intereses expense rows are not spending). Two shades of the red,
+  the mortgage the darker/steadier one. Bar total = table 2's Spending + Mortgage.
+- Green and red side by side per month (Chart.js: income in its own `stack`, the two expense datasets in another).
+- Legend: Cash income · Mortgage · Spending. Tooltip shows each part; for the red stack also its total.
+
+### Cumulative · <year> (line chart, `renderCumChart`)
+- **Green line:** cumulative cash income (was: all income, interest and market included).
+- **Red line:** cumulative Spending + Mortgage (as now in substance; computed from the same numbers as the red bar).
+- The gap at any month = the year's Net so far (sum of table 2's Net). Labels: "Cash income so far", "Spent so far (incl. mortgage)".
+
+### Tests (synthetic)
+- ui-smoke: read the chart data (the chart stub keeps the config; see how other steps read `:charts`) and check, for a seeded
+  month with interest, a Valuacion gain and a mortgage payment: green = cash only; red parts = mortgage and spending;
+  last cumulative green − red = sum of table 2's Net. No JS errors. Whole suite passes (inbox "duplicate file refused" is
+  known flaky: re-run once).
