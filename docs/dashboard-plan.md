@@ -138,3 +138,58 @@ Interest and market appear only in the tiles and table 3. Screen: Dashboard → 
 - Dividends are reinvested, so they count inside Market.
 - Each update: add one `Valuacion` entry (new value − previous value − money in + money out) and set the balance.
 - Later: split by month when monthly reports arrive; store "money put in" with the Wealth rework (items 7–10).
+
+## Spec: items 7–10, Wealth view (draft for the owner's OK)
+
+Owner's decisions (2026-12-05): one card per account (investment accounts and each savings pot) plus a combined card;
+a year-end table; the full history with a toggle, built so that 2027 and later simply continue. Dividends count inside
+Market. Screen: Dashboard → Wealth only. Replaces the current Wealth view entirely.
+
+### Data
+- `account_history` (new table, migration `20261205120000_account_history.sql`, already live): rows before an
+  account's entries exist in `transactions`. `kind='flow'`: money in (+) / out (−) on a date; `kind='value'`: what the
+  account was worth at the end of that date. Read with `dbGet('account_history', '?select=account_id,date,kind,amount')`.
+  An empty table must work (accounts with no history).
+- From the app's entries (confirmed EUR via `txGet`): for an account, **money in/out** = Transfers into it (+) and out of
+  it (−); **market** = Valuacion income − Valuacion expense on it; **interest** = `incKind` interest on it.
+- **Value at the end of a month** (from the first month with app entries on): the account's balance walked back with
+  every confirmed entry on that account after that month (the same idea as `nwWalkBack`, per account).
+  Before that: the `value` rows of `account_history`, otherwise unknown (shown as —, never guessed).
+- **Money put in at a date** = sum of all flows up to that date (history flows + transfers).
+- Pure logic in a new `// <wealth-pure>` block (timeline per account, money put in, values per month / year end,
+  year-end table rows), unit-tested.
+
+### Cards (always "today" and "since the start", not affected by the year)
+- **Combined card** on top: total value of investment + savings accounts (EUR, not archived), money put in (investment
+  accounts), growth (value − money put in, investments), interest received this year (all accounts).
+- **One card per investment account**: value, as-of date (`last_updated`), money put in, growth, return % (growth ÷
+  money put in; never typed). A negative growth shows as "−€…", red.
+- **One card per savings account**: value, as-of date, interest received this year and since the app's first entries.
+- Values use `nw-blur-val` (the eye button hides them).
+
+### Year-end table (per investment account; one table, a row per year from the first history year to now)
+Columns: Year · Money put in (end of year) · Value 31 Dec · Growth · Return that year.
+- Value 31 Dec: from `account_history` value rows or the walked-back month-end; the current year shows today's value
+  and the label "so far". Missing → "—".
+- Return that year = (value end − value start − money in/out during the year) ÷ value start; "—" when either value is missing.
+- A short muted note when values are missing: "Add year-end values to fill the gaps."
+
+### Charts, with a toggle **This year | All time** (This year = the dashboard's selected year)
+1. **Money put in vs value** per investment account (a small select when there are several): money put in as a stepped
+   line, value as a line with points; gaps stay gaps (`spanGaps: false`). This year = month by month; All time = every
+   known point since the first flow.
+2. **Interest received** (bars): This year = per month; All time = per year.
+3. **Market change** (bars, can be negative): This year = per month; All time = per year (from app entries; years before
+   the app use value rows where both year ends are known, else nothing).
+
+### Removed
+The typed cost basis / return (`editInvestmentSettings`, `invest_cost_basis`, `invest_return_pct` reads), the daily-interest
+guess, the "Monthly Passive Income" chart, the "1Money" hint, the single investment / savings role in this view
+(`ACCT_ROLES` stays for Runway).
+
+### Tests (synthetic only)
+- `tests/wealth.test.js`: money put in from history + transfers; month-end walk back per account; year-end rows with
+  missing values; return that year; market from Valuacion income/expense; interest per month / year.
+- `tests/fake-rest.js`: add `account_history: []` to the fixtures. `ui-smoke` step `wealthView`: seed a few history rows
+  (flows and one value) for the synthetic investment account; check the cards, the table (a missing value shows "—"),
+  the toggle switches both charts' data, no "1Money", fits the phone, no JS errors.
