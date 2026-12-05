@@ -2173,9 +2173,14 @@ function seedWealth(db) {
   T('2026-11-02', 'Income', 'a-mgd', 900, 'Valuacion');                     // market gain on the managed account: in no total
   const cfg = db.app_settings.find(s => s.key === 'account_config'); const c = JSON.parse(cfg.value); c.liquid_pool.push('Managed Fund'); cfg.value = JSON.stringify(c);   // even a pool entry cannot bring it into Runway
 }
+function seedWealth17(db) {
+  seedWealth(db);
+  db.accounts.push({ id: 'a-mgs', name: 'Managed Savings', type: 'savings', currency: 'EUR', sort: 12, balance: 3333, institution: 'Fund Co', short_name: 'MgdSav', archived: false,
+    last_updated: '2026-12-01', created_at: '2026-01-01T00:00:00Z', in_net_worth: false });   // managed savings: its own box, in no total
+}
 async function wealthView(browser) {
   console.log('\n— Dashboard Wealth view');
-  const { page, ctx, errors } = await newPage(browser, { now: NOW_WV, seed: seedWealth, deviceScaleFactor: 2 });
+  const { page, ctx, errors } = await newPage(browser, { now: NOW_WV, seed: seedWealth17, deviceScaleFactor: 2 });
   await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
   const heroBefore = (await page.textContent('.hero-value')).trim();
   await page.evaluate(() => setDashView('wealth')); await page.waitForSelector('#wealthCombined');
@@ -2184,9 +2189,31 @@ async function wealthView(browser) {
   ok(/6\.200/.test(combined) && !/7\.777|13\.9/.test(combined), `combined card = investment + savings that count (${combined})`);
   ok(/Money put in \(investments\) ?4\.700/.test(combined) && /Growth \(investments\) ?300/.test(combined), 'money put in = history flows + transfers (200 + 3.000 + 1.000 + 500); growth = value − put in');
   const cards = await page.$$eval('.wealth-card', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  ok(cards.length === 2 && /Broker/.test(cards[0]) && /Pot|Holiday/.test(cards[1]), `one card per investment account and per savings account (${cards.length})`);
-  ok(/Return ?6\.4%/.test(cards[0]) && /as of/.test(cards[0]), `investment card: value, as-of, put in, growth, return = growth ÷ put in (${cards[0]})`);
-  ok(/Interest 2026 ?5,00/.test(cards[1]) && /since the start ?5,00/.test(cards[1]), `savings card: interest this year and since the start (${cards[1]})`);
+  ok(cards.length === 1 && /Broker/.test(cards[0]), `one card per investment account; savings are one box (${cards.length})`);
+  ok(/Money put in ?4\.700/.test(cards[0]) && /Growth ?300/.test(cards[0]) && /as of 2026-12-01/.test(cards[0]), `investment card: value, put in, growth, as-of (${cards[0]})`);
+  ok(/This year ?\+9\.2%/.test(cards[0]) && /Last 12 months ?—/.test(cards[0]) && !/Return ?\d/.test(cards[0]) && !/113%|6\.4%/.test(cards[0]), `returns per period replace the all-time %: This year (4.100 → 5.000, 500 in) +9.2%, Last 12 months unknown "—" (${cards[0]})`);
+  const retBtn = '.wealth-card[data-acct="a-brk"] .wh-ret';
+  ok(await page.$eval(retBtn, e => e.getAttribute('aria-expanded') === 'false' && e.querySelector('.wh-ret-more').hidden), 'the other periods are closed by default');
+  await page.click(retBtn);
+  const more = await txt(retBtn);
+  ok(await page.$eval(retBtn, e => e.getAttribute('aria-expanded') === 'true') && /6 months ?\+0\.6%/.test(more) && /3 years ?—/.test(more) && /Since the start, per year ?—/.test(more), `tap opens 6 months, 3 years and per year since the start (${more})`);
+  await shot(page, 'wealth-returns-open');
+  await page.click(retBtn);
+  ok(await page.$eval(retBtn, e => e.querySelector('.wh-ret-more').hidden), 'tap again closes it');
+  // the Savings box: one card, total + interest this year, tap opens one row per account
+  const sav = '#wealthSavings';
+  ok(await page.$eval(sav, e => e.getAttribute('aria-expanded') === 'false' && document.getElementById('wealthSavingsList').hidden), 'Savings box is closed by default (aria-expanded=false)');
+  const savTxt = await txt(sav);
+  ok(/Savings/.test(savTxt) && /1\.200/.test(savTxt) && /Interest received 2026 ?5,00/.test(savTxt) && !/3\.333|Managed/.test(savTxt), `Savings box: total 1.200 and interest this year, no managed account (${savTxt})`);
+  await shot(page, 'wealth-savings-closed');
+  await page.click(sav);
+  ok(await page.$eval(sav, e => e.getAttribute('aria-expanded') === 'true' && !document.getElementById('wealthSavingsList').hidden), 'tap opens the list');
+  const savRows = await page.$$eval('#wealthSavingsList > div', r => r.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  ok(savRows.length === 1 && /Holiday|Pot/.test(savRows[0]) && /1\.200/.test(savRows[0]) && /Interest 2026 ?5,00/.test(savRows[0]) && /as of 2026-12-01/.test(savRows[0]), `one row per savings account: name, balance, interest, as-of (${savRows[0]})`);
+  ok((await fitsPhone(page)).length === 0, 'the Savings box open fits the phone');
+  await shot(page, 'wealth-savings-open');
+  await page.keyboard.press('Tab'); await page.focus(sav); await page.keyboard.press('Enter');
+  ok(await page.$eval(sav, e => e.getAttribute('aria-expanded') === 'false'), 'Enter on the focused card closes it (keyboard)');
   ok(await page.$$eval('.wealth-card .nw-blur-val', e => e.length >= 7), 'values carry nw-blur-val (the eye button hides them)');
   ok(!/Managed/i.test(await page.textContent('#dashContent')), 'a managed account is hidden by default');
   const rows = await page.$$eval('#wealthTable tbody tr', r => r.map(x => [...x.children].map(c => c.textContent.replace(/\s+/g, ' ').trim())));
@@ -2194,9 +2221,10 @@ async function wealthView(browser) {
   ok(rows[0][2] === '—' && rows[0][3] === '—' && rows[0][4] === '—', 'a missing year-end value shows "—" (value, growth, return)');
   ok(/^≈/.test(rows[1][2]) && /3\.300/.test(rows[1][2]), `an estimate shows "≈" (${rows[1][2]})`);
   ok(/so far/.test(rows[3][0]) && /5\.000/.test(rows[3][2]), 'the current year is "so far" with today\'s value');
-  ok(rows[1][4] === '—' && rows[2][4] === '−6.1%', `return that year: needs the previous year-end value (2024 → —, 2025 = (4.100 − 3.300 − 1.000) ÷ 3.300 (${rows[1][4]}, ${rows[2][4]})`);
+  ok(rows[1][4] === '—' && rows[2][4] === '−5.3%', `return that year (same function as the cards): needs the previous year-end value (2024 → —, 2025 = (4.100 − 3.300 − 1.000) ÷ (3.300 + 500) (${rows[1][4]}, ${rows[2][4]})`);
+  ok(rows[3][4] === (await txt('.wealth-card[data-acct="a-brk"] .wh-ret')).match(/This year ?\+?(−?[\d.]+%)/)[1], `the table's current year equals the card's This year (${rows[3][4]})`);
   ok(/Add year-end values to fill the gaps/.test(await page.textContent('#wealthTable')), 'a note explains the gaps');
-  ok(!/1Money|cost basis|update/i.test(await page.textContent('#dashContent').then(t => t.replace(/last updated|updated/gi, ''))), 'no "1Money", cost basis or update link');
+  ok(!/1Money|cost basis/i.test(await page.textContent('#dashContent')), 'no "1Money" or cost basis');
   ok(await page.evaluate(() => typeof editInvestmentSettings === 'undefined'), 'the typed cost basis / return editor is gone');
   const chartData = () => page.evaluate(() => wealthCharts.map(c => ({ labels: c.config.data.labels, ds: c.config.data.datasets.map(d => ({ label: d.label, data: d.data, stepped: d.stepped, spanGaps: d.spanGaps })) })));
   const y = await chartData();
@@ -2218,12 +2246,115 @@ async function wealthView(browser) {
   const combined2 = await txt('#wealthCombined');
   ok(combined2 === combined, 'with the switch on the combined card is unchanged');
   const mc = await page.$$eval('.wealth-card', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  ok(mc.length === 3 && /Managed for others/.test(mc[2]) && /7\.777/.test(mc[2]), `with the switch on the managed account is its own card (${mc.length})`);
+  ok(mc.length === 2 && /Managed for others/.test(mc[1]) && /7\.777/.test(mc[1]) && /Update value/.test(mc[1]), `with the switch on the managed investment is its own card (${mc.length})`);
+  const msv = await txt('#wealthManagedSavings');
+  ok(/Managed for others/.test(msv) && /3\.333/.test(msv) && !/3\.333/.test(await txt('#wealthSavings')) && !/3\.333/.test(await txt('#wealthCombined')), `managed savings are their own box, never in the Savings total (${msv})`);
+  await page.click('#wealthManagedSavings');
+  ok(/MgdSav|Managed Savings/.test(await txt('#wealthManagedSavingsList')), 'the managed box opens its list');
   ok(await page.$$eval('#wealthAcct option', o => o.some(x => /managed/.test(x.textContent))), 'and appears in the chart / table account select');
   await page.selectOption('#wealthAcct', 'a-mgd');
   const mrows = await page.$$eval('#wealthTable tbody tr', r => r.map(x => x.children[0].textContent.trim().slice(0, 4)));
   ok(mrows[0] === '2022' && (await page.textContent('#wealthT3')).includes('Managed'), 'its table and charts show the managed account alone');
   ok((await page.textContent('.hero-value')).trim() === heroBefore, 'net worth hero unchanged with the switch on');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors[0] : ''));
+  await ctx.close();
+}
+// ── "Update value" for investments + the 6-week reminder (docs/dashboard-plan.md item 17) ──
+function seedValueUpdate(db) {
+  seedWealth(db);
+  const broker = db.accounts.find(a => a.id === 'a-brk'); broker.last_updated = '2026-09-20';       // 76 days before NOW_WV: over 6 weeks
+  db.accounts.find(a => a.id === 'a-mgd').last_updated = '2026-08-01';                              // the managed fund: older still
+  db.transactions.push({ id: 'vu-in', date: '2026-11-10', type: 'Transfer', account_id: 'a-deb1', to_account_id: 'a-brk', amount: 300, category: 'Broker', sub_category: null, notes: null, tags: null,
+    amount2: null, currency2: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z', month_year: 'Nov-26', currency: 'EUR', from_account: 'x' });   // money in after the last value
+}
+async function valueUpdate(browser) {
+  console.log('\n— Update value + 6-week reminder');
+  const { page, ctx, errors, rest } = await newPage(browser, { now: NOW_WV, seed: seedValueUpdate, deviceScaleFactor: 2 });
+  const txt = async sel => (await page.textContent(sel)).replace(/\s+/g, ' ').trim();
+  const brk = () => rest.db.accounts.find(a => a.id === 'a-brk'), mgd = () => rest.db.accounts.find(a => a.id === 'a-mgd');
+  const vals = id => rest.db.account_history.filter(h => h.account_id === id && h.kind === 'value');
+  const vuRows = id => rest.db.transactions.filter(t => t.account_id === id && t.notes === 'Value update');
+  const sheet = async (card, value, date) => {
+    await page.click(`.wealth-card[data-acct="${card}"] .wh-upd`); await page.waitForSelector('#valueSheet #vuVal');
+    if (date) await page.fill('#vuDate', date);
+    await page.fill('#vuVal', value);
+  };
+  const confirm = async () => { await page.click('#vuSave'); await page.waitForSelector('#undoBar.show'); await page.waitForFunction(() => !document.getElementById('valueSheet')); await page.waitForTimeout(250); };
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
+  // reminder on the Dashboard (all three views), one muted line under the hero
+  for (const v of ['month', 'year', 'wealth']) {
+    await page.evaluate(x => setDashView(x), v); await page.waitForSelector('#valueReminder');
+    ok(/Investment values last updated 10 weeks ago/.test(await txt('#valueReminder')), `${v}: one line "Investment values last updated 10 weeks ago · Update" (${await txt('#valueReminder')})`);
+  }
+  ok(await page.$$eval('#valueReminder', e => e.length === 1), 'one line only');
+  await page.evaluate(() => setDashView('month')); await page.waitForSelector('#valueReminder');
+  await page.evaluate(() => scrollTo(0, 0)); await page.screenshot({ path: path.join(OUT, 'wealth-reminder.png'), clip: { x: 0, y: 0, width: 390, height: 420 } }).catch(() => {});
+  const hts = await page.evaluate(() => [document.getElementById('valueReminder').getBoundingClientRect().height, document.querySelector('#valueReminder button').getBoundingClientRect().height]);
+  ok(hts[0] < 40 && hts[1] >= 44, `the line is one muted line with a tappable Update (${hts.map(h => Math.round(h)).join(' / ')} px)`);
+  await page.click('#valueReminder button'); await page.waitForSelector('#wealthCombined');
+  ok(await page.$eval('.wealth-card[data-acct="a-brk"] .wh-late', e => /over 6 weeks ago/.test(e.textContent)) && await page.$eval('.wealth-card[data-acct="a-brk"] .wh-upd', e => e.classList.contains('due')), 'Update opens the Wealth view; the card\'s as-of date is amber and the button emphasised');
+  ok(await page.$$eval('.wealth-card[data-acct="a-mgd"]', e => e.length === 0), 'the managed account is hidden and gives no reminder while the switch is off');
+  // preview in words: 5.000 at 20 Sep, 300 moved in on 10 Nov, new value 5.400 → market change +100
+  await sheet('a-brk', '5400');
+  const prev = await txt('#vuPrev');
+  ok(/Market change since 2026-09-20: \+100,00/.test(prev) && /money in in between: 300,00/.test(prev) && /Valuacion/.test(prev), `preview: market change = 5.400 − 5.000 − 300 in (${prev})`);
+  ok(await page.$eval('#vuDate', e => e.value === '2026-12-05'), 'date defaults to today');
+  ok((await fitsPhone(page)).length === 0, 'the sheet fits the phone');
+  await page.screenshot({ path: path.join(OUT, 'wealth-update-sheet.png') });
+  await page.fill('#vuDate', '2026-09-01');
+  ok(/cannot be before/.test(await txt('#vuPrev')) && await page.$eval('#vuSave', b => b.disabled), 'a date before the last value is refused');
+  await page.fill('#vuDate', '2026-12-05'); await page.fill('#vuVal', '');
+  ok(await page.$eval('#vuSave', b => b.disabled), 'no value, no Save');
+  await page.fill('#vuVal', '5.400,00');
+  // confirm
+  await confirm();
+  ok(+brk().balance === 5400 && brk().last_updated === '2026-12-05', `balance and last_updated are set (${brk().balance}, ${brk().last_updated})`);
+  const e1 = vuRows('a-brk');
+  ok(e1.length === 1 && e1[0].type === 'Income' && e1[0].category === 'Valuacion' && +e1[0].amount === 100 && e1[0].date === '2026-12-05' && e1[0].status === 'confirmed', `one Valuacion income entry of 100 (${JSON.stringify(e1.map(x => [x.type, x.category, x.amount]))})`);
+  ok(vals('a-brk').some(h => h.date === '2026-12-05' && +h.amount === 5400), 'an account_history value row for the date');
+  ok(rest.violations.length === 0, 'no from_account / month_year / currency sent' + (rest.violations.length ? ': ' + rest.violations.join(', ') : ''));
+  await page.waitForSelector('#wealthCombined'); await page.waitForTimeout(200);
+  ok(await page.$$eval('#valueReminder', e => e.length === 0), 'the reminder disappears after the update');
+  ok(await page.$eval('.wealth-card[data-acct="a-brk"] .wh-upd', e => !e.classList.contains('due')) && await page.$$eval('.wealth-card[data-acct="a-brk"] .wh-late', e => e.length === 0), 'and the card is no longer amber');
+  // Undo restores everything
+  await page.click('#undoBar button'); await page.waitForFunction(() => +document.querySelector('.wealth-card[data-acct="a-brk"] .big, .wealth-card[data-acct="a-brk"] div:nth-child(2)') !== 0).catch(() => {});
+  await page.waitForSelector('#valueReminder');
+  ok(+brk().balance === 5000 && brk().last_updated === '2026-09-20' && vuRows('a-brk').length === 0 && !vals('a-brk').some(h => h.date === '2026-12-05'), 'Undo removes the entry and the history row and restores balance and date');
+  // same-day replacement: two updates on one day leave one value row; the second compares with the first
+  await sheet('a-brk', '5400'); await confirm();
+  await page.waitForSelector('.wealth-card[data-acct="a-brk"] .wh-upd'); await page.evaluate(() => hideUndo());
+  await sheet('a-brk', '5350');
+  ok(/Market change since 2026-12-05: −50,00/.test(await txt('#vuPrev')) && !/money/.test(await txt('#vuPrev')), `second update the same day compares with the first (${await txt('#vuPrev')})`);
+  await confirm();
+  ok(vals('a-brk').filter(h => h.date === '2026-12-05').length === 1 && +vals('a-brk').find(h => h.date === '2026-12-05').amount === 5350, 'one value row per day: the newer replaces the older');
+  ok(vuRows('a-brk').map(x => x.type + x.amount).join() === 'Income100,Expense50', 'a loss is an Expense entry of the absolute amount');
+  await page.click('#undoBar button'); await page.waitForTimeout(400);
+  ok(+vals('a-brk').find(h => h.date === '2026-12-05').amount === 5400 && +brk().balance === 5400, 'Undo of the second restores the first day value row');
+  // a value equal to the last one: no entry, only the balance / history row
+  await page.evaluate(() => hideUndo());
+  await sheet('a-brk', '5400');
+  ok(/no entry needed/.test(await txt('#vuPrev')), `X = 0 says no entry is needed (${await txt('#vuPrev')})`);
+  await confirm(); await page.evaluate(() => hideUndo());
+  ok(vuRows('a-brk').length === 1, 'X = 0 creates no entry');
+  // the managed account: reminder only with the switch on; never a transaction
+  ok(await page.$$eval('#valueReminder', e => e.length === 0), 'switch off: the stale managed fund gives no reminder');
+  await page.evaluate(() => { localStorage.setItem('fin.showManaged', '1'); }); await page.evaluate(() => loadDashboard()); await page.waitForSelector('.wealth-card[data-acct="a-mgd"]');
+  await page.waitForSelector('#valueReminder');
+  ok(/last updated 18 weeks ago/.test(await txt('#valueReminder')), `switch on: the managed fund (1 Aug) reminds (${await txt('#valueReminder')})`);
+  const txBefore = rest.db.transactions.filter(t => t.account_id === 'a-mgd').length, nBefore = rest.db.transactions.length;
+  await sheet('a-mgd', '8777');
+  ok(/managed account: no entry is created/.test(await txt('#vuPrev')) && /\+1\.000,00/.test(await txt('#vuPrev')), `managed preview says no entry is created (${await txt('#vuPrev')})`);
+  await confirm();
+  ok(rest.db.transactions.length === nBefore && rest.db.transactions.filter(t => t.account_id === 'a-mgd').length === txBefore, 'a managed account gets no transaction');
+  ok(+mgd().balance === 8777 && mgd().last_updated === '2026-12-05' && vals('a-mgd').some(h => h.date === '2026-12-05' && +h.amount === 8777), 'only the balance, last_updated and the history value row');
+  await page.waitForSelector('#wealthCombined'); await page.waitForTimeout(200);
+  ok(await page.$$eval('#valueReminder', e => e.length === 0), 'the reminder is gone once the managed fund is updated');
+  await page.click('#undoBar button'); await page.waitForTimeout(400);
+  ok(+mgd().balance === 7777 && mgd().last_updated === '2026-08-01' && !vals('a-mgd').some(h => h.date === '2026-12-05'), 'Undo restores the managed account too');
+  await page.click('.nav-btn[data-tab="dashboard"]');
+  await page.evaluate(() => { localStorage.removeItem('fin.showManaged'); setDashView('wealth'); }); await page.waitForSelector('.wealth-card');
+  ok(!/8\.777/.test(await page.textContent('#dashContent')), 'the managed value never reaches a total (hero, breakdown, combined card)');
+  ok((await fitsPhone(page)).length === 0, 'the Wealth view with the reminder fits the phone');
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors[0] : ''));
   await ctx.close();
 }
@@ -2406,7 +2537,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, flexGroups, budgetPlan, yearTables, wealthView, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, flexGroups, budgetPlan, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
 const get = n => { const m = html.match(new RegExp(`// <${n}>([\\s\\S]*?)// </${n}>`)); if (!m) { console.error(n + ' block not found'); process.exit(1); } return m[1]; };
-const W = new Function(get('inc-pure') + get('wealth-pure') + '; return { whEntries, whFlows, whPutIn, whValues, whAccount, whYearTable, whMarketYear, whSeries, whBars, whCombined, whCounts, whNextYm, whRange, whEom };')();
+const W = new Function(get('inc-pure') + get('wealth-pure') + '; return { whEntries, whFlows, whPutIn, whValues, whAccount, whYearTable, whMarketYear, whSeries, whBars, whCombined, whCounts, whNextYm, whRange, whEom, whPeriodReturn, whAnnualised, whReturns, whBack, whUpdatePreview, whStale, whValueAt };')();
 let failed = 0, passed = 0;
 function t(name, fn) { try { fn(); passed++; console.log('PASS  ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); } }
 const eq = assert.strictEqual, near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
@@ -60,11 +60,13 @@ t('year-end table: value 31 Dec, money put in, growth; the current year is "so f
   eq(r25.value, 9000); eq(r25.putIn, 7500); eq(r25.growth, 1500);
   eq(r26.value, 12000); eq(r26.soFar, true); eq(r26.putIn, 8200); eq(r26.growth, 3800);
 });
-t('return that year: (end − previous end − money in/out) ÷ previous end; the first year divides by the money put in', () => {
+t('return that year = the period return (Modified Dietz, midpoint); the first year starts from 0 when nothing came before', () => {
   const [r24, r25, r26] = b.table;
-  near(r24.ret, (6300 - 6000) / 6000);                       // first year: no previous value, divide by money put in during the year
-  near(r25.ret, (9000 - 6300 - 1500) / 6300);
-  near(r26.ret, (12000 - 9000 - 700) / 9000);
+  near(r24.ret, (6300 - 6000) / (0 + 6000 / 2));              // first year: start 0, 6.000 in during the year
+  near(r25.ret, (9000 - 6300 - 1500) / (6300 + 1500 / 2));
+  near(r26.ret, (12000 - 9000 - 700) / (9000 + 700 / 2));
+  [2024, 2025].forEach((y, i) => near(b.table[i].ret, W.whPeriodReturn(b, (y - 1) + '-12-31', y + '-12-31', true)));   // table and cards share one function
+  near(r26.ret, W.whPeriodReturn(b, '2025-12-31', b.asOf, true));
 });
 t('missing values show as null ("—"): no value, no growth, no return', () => {
   const b2 = W.whAccount(X, [H('flow', '2022-05-01', 100), H('value', '2023-12-31', 120)], [], NOW);
@@ -74,6 +76,97 @@ t('missing values show as null ("—"): no value, no growth, no return', () => {
   eq(r[1].value, 120); eq(r[1].ret, null);                    // 2022 end unknown → no return for 2023
   eq(r[2].ret, null);                                         // 2024 end unknown
   eq(r[4].value, 12000); eq(r[4].ret, null);                  // previous year end unknown
+});
+// ── period returns (item 17) ──
+const asOfB = (extra, histX, txX, now) => W.whAccount({ ...X, ...extra }, histX || hist, txX || txs, now || NOW);
+t('period return: a deposit in the middle of the period counts for half', () => {
+  const bb = asOfB({ balance: 1200, last_updated: '2026-12-05' }, [H('flow', '2025-12-01', 1000), H('value', '2025-12-31', 1000), H('flow', '2026-06-15', 100)], []);
+  near(W.whPeriodReturn(bb, '2025-12-31', '2026-12-05'), (1200 - 1000 - 100) / (1000 + 50));
+});
+t('period return: a withdrawal lowers the base and the market change adds it back', () => {
+  const bb = asOfB({ balance: 800 }, [H('flow', '2025-12-01', 1000), H('value', '2025-12-31', 1000), H('flow', '2026-06-15', -400)], []);
+  near(W.whPeriodReturn(bb, '2025-12-31', '2026-12-05'), (800 - 1000 + 400) / (1000 - 200));
+});
+t('period return: a loss is negative', () => {
+  const bb = asOfB({ balance: 900 }, [H('flow', '2025-12-01', 1000), H('value', '2025-12-31', 1000)], []);
+  near(W.whPeriodReturn(bb, '2025-12-31', '2026-12-05'), -0.1);
+});
+t('period return: an unknown start is null, never guessed; so is a start after the end', () => {
+  const bb = asOfB({ balance: 1200 }, [H('flow', '2024-01-01', 1000), H('value', '2024-12-31', 1000)], []);
+  eq(W.whPeriodReturn(bb, '2025-12-31', '2026-12-05'), null); eq(W.whPeriodReturn(bb, '2026-12-05', '2026-12-05'), null);
+  eq(W.whPeriodReturn(asOfB({ balance: 1200 }, [H('flow', '2026-03-01', 1000)], []), '2025-11-30', '2026-12-05'), null);   // a fixed-length period before the account existed is not a return
+});
+t('transfers count as money moved, like history flows', () => {
+  const bb = asOfB({ balance: 2000 }, [H('flow', '2025-12-01', 1000), H('value', '2025-12-31', 1000)],
+    [tx('2026-07-01', 'Transfer', { account_id: 'deb', to_account_id: 'x', amount: 500 })]);
+  near(W.whPeriodReturn(bb, '2025-12-31', '2026-12-05'), (2000 - 1000 - 500) / (1000 + 250));
+});
+t('period starts: the month-end on or before the as-of date minus n months', () => {
+  eq(W.whBack('2026-12-05', 12), '2025-11-30'); eq(W.whBack('2026-12-31', 12), '2025-12-31'); eq(W.whBack('2026-12-05', 6), '2026-05-31');
+  eq(W.whBack('2026-03-31', 1), '2026-02-28'); eq(W.whBack('2026-12-05', 36), '2023-11-30');
+});
+t('whReturns: this year, last 12 months, 6 months, 3 years; a period whose start is unknown is null', () => {
+  const r = W.whReturns(b);
+  near(r.ytd, (12000 - 9000 - 700) / (9000 + 350)); eq(r.asOf, '2026-12-05');
+  eq(r.l12, null); eq(r.y3, null);                          // no value for 30 Nov 2025 / 30 Nov 2023
+  near(r.m6, (12000 - 12260 + 300) / (12260 - 300 / 2));    // 31 May 2026 is known from the entries (walk back); the August withdrawal counts for half
+});
+t('whReturns with month-end history: last 12 months and 6 months use the month-end before', () => {
+  const rows = [H('flow', '2025-06-01', 1000), H('value', '2025-11-30', 1000), H('value', '2025-12-31', 1100), H('value', '2026-05-31', 1200)];
+  const bb = asOfB({ balance: 1500 }, rows, []);
+  near(bb && W.whReturns(bb).l12, (1500 - 1000) / 1000); near(W.whReturns(bb).m6, (1500 - 1200) / 1200); near(W.whReturns(bb).ytd, (1500 - 1100) / 1100);
+});
+t('annualised since the start: the yearly returns chained, then ^(1/years)', () => {
+  const rows = [H('flow', '2024-01-01', 1000), H('value', '2024-12-31', 1100), H('value', '2025-12-31', 1210)];
+  const bb = asOfB({ balance: 1331, last_updated: '2026-12-31' }, rows, [], '2026-12-31');
+  const a = W.whAnnualised(bb);
+  near(a.total, 1.2 * 1.1 * 1.1 - 1);                     // first year: start 0, 1.000 in → (1.100 − 1.000) ÷ 500
+  near(a.ret, Math.pow(1.452, 1 / a.years) - 1); assert.ok(a.years > 2.99 && a.years < 3.01, 'years ' + a.years);
+  near(W.whReturns(bb).ann.ret, a.ret);
+});
+t('annualised: null when a year in between is unknown, or when under a year has passed', () => {
+  const gap = asOfB({ balance: 1331, last_updated: '2026-12-31' }, [H('flow', '2024-01-01', 1000), H('value', '2024-12-31', 1100)], [], '2026-12-31');
+  eq(W.whAnnualised(gap), null);                          // 2025 end unknown
+  const young = asOfB({ balance: 1100, last_updated: '2026-12-05' }, [H('flow', '2026-06-01', 1000)], [], '2026-12-05');
+  eq(W.whAnnualised(young), null); assert.ok(W.whPeriodReturn(young, '2025-12-31', '2026-12-05', true) !== null, 'but this year has a return');
+  eq(W.whAnnualised(asOfB({}, [], [])), null);            // nothing known
+});
+// ── "Update value" preview and the 6-week reminder ──
+const upd = (extra, histX, txX) => W.whAccount({ ...X, balance: 10000, last_updated: '2026-10-01', ...extra }, histX || [], txX || [], NOW);
+t('update preview: a gain since the last value', () => {
+  const p = W.whUpdatePreview(upd(), 10450, '2026-12-05');
+  eq(p.x, 450); eq(p.prevValue, 10000); eq(p.prevDate, '2026-10-01'); eq(p.flows, 0);
+});
+t('update preview: a loss is negative', () => eq(W.whUpdatePreview(upd(), 9700, '2026-12-05').x, -300));
+t('update preview: money moved in between is not market change (transfer in and out)', () => {
+  const inb = upd({}, [], [tx('2026-11-01', 'Transfer', { account_id: 'deb', to_account_id: 'x', amount: 500 })]);
+  eq(W.whUpdatePreview(inb, 10450, '2026-12-05').x, -50); eq(W.whUpdatePreview(inb, 10450, '2026-12-05').flows, 500);
+  const out = upd({}, [], [tx('2026-11-01', 'Transfer', { amount: 200, to_account_id: 'deb' })]);
+  eq(W.whUpdatePreview(out, 10100, '2026-12-05').x, 300);
+  eq(W.whUpdatePreview(inb, 10450, '2026-10-01').x, 450);   // same day as the last value: nothing in between
+});
+t('update preview: a transfer on or before the last value date is already in that value', () => {
+  const o = upd({}, [], [tx('2026-10-01', 'Transfer', { account_id: 'deb', to_account_id: 'x', amount: 500 }), tx('2026-09-01', 'Transfer', { account_id: 'deb', to_account_id: 'x', amount: 700 })]);
+  eq(W.whUpdatePreview(o, 10200, '2026-12-05').x, 200);
+});
+t('update preview: same day twice → compares with the balance of that day; a value row later than last_updated is the previous value', () => {
+  eq(W.whUpdatePreview(upd({ last_updated: '2026-12-05' }), 10010, '2026-12-05').x, 10);
+  const p = W.whUpdatePreview(upd({ last_updated: '2026-06-01' }, [H('value', '2026-09-30', 9000)]), 9400, '2026-12-05');
+  eq(p.prevValue, 9000); eq(p.prevDate, '2026-09-30'); eq(p.x, 400);
+});
+t('update preview: before the last value date is refused; no previous value gives no change', () => {
+  eq(W.whUpdatePreview(upd(), 10000, '2026-09-01').error, 'older');
+  eq(W.whUpdatePreview(upd({ balance: null, last_updated: null }), 500, '2026-12-05').x, null);
+});
+t('reminder: more than 6 weeks old; managed only when shown; weeks of the oldest; archived and non-investments never', () => {
+  const A = (id, d, extra) => ({ id, type: 'investment', last_updated: d, in_net_worth: true, archived: false, ...extra });
+  eq(W.whStale([A('a', '2026-10-24')], '2026-12-05', false).ids.length, 0);   // 42 days exactly is not more than 6 weeks
+  eq(W.whStale([A('a', '2026-10-25')], '2026-12-05', false).ids.length, 0);
+  eq(W.whStale([A('a', '2026-10-23')], '2026-12-05', false).ids.length, 1);
+  const s = W.whStale([A('a', '2026-09-20'), A('b', '2026-11-20'), A('m', '2026-08-01', { in_net_worth: false })], '2026-12-05', false);
+  eq(s.ids.join(), 'a'); eq(s.weeks, 10);
+  eq(W.whStale([A('m', '2026-08-01', { in_net_worth: false })], '2026-12-05', true).ids.join(), 'm');
+  eq(W.whStale([A('s', '2026-01-01', { type: 'savings' }), A('r', '2026-01-01', { archived: true }), A('n', null)], '2026-12-05', true).ids.length, 0);
 });
 t('an account with no history and no entries: empty table, value only for today', () => {
   const b3 = W.whAccount({ ...X, id: 'z', balance: 50 }, hist, txs, NOW);
