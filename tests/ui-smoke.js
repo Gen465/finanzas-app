@@ -2016,6 +2016,66 @@ async function yearSources(browser) {
   await ctx.close();
 }
 
+// ── Dashboard Month view (docs/dashboard-plan.md item 11) ──
+const NOW_MV = new Date(2026, 10, 20, 10, 0, 0);
+function seedMonthView(db) {
+  const { syncTx } = require('./fake-rest');
+  const add = (date, type, account_id, amount, category) => db.transactions.push(syncTx(db, { id: require('crypto').randomUUID(), date, type, account_id, amount, category,
+    sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null,
+    recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z' }));
+  add('2026-11-10', 'Expense', 'a-deb1', 400, 'Super');          // Super 445,20 against a budget of 300: +145 over
+  add('2026-11-12', 'Income', 'a-pot', 12, 'Intereses');
+  add('2026-11-13', 'Income', 'a-brk', 50, 'Valuacion');
+}
+async function monthView(browser) {
+  console.log('\n— Dashboard Month view: banner, five tiles, folded rows');
+  const { page, ctx, errors } = await newPage(browser, { now: NOW_MV, seed: seedMonthView, deviceScaleFactor: 2 });
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
+  await page.evaluate(() => setDashView('month')); await page.waitForSelector('#mvBanner');
+  const expRate = await page.evaluate(() => pct(savingsRate(2500, 45.2 + 30 + 12.5 + 400 + 1000)));
+  ok(expRate === '40.5%' && (await page.textContent('#mvSav')).trim() === expRate, `banner: savings rate equals savingsRate(cash, spending + mortgage) (${expRate})`);
+  const bud = (await page.textContent('#mvBanner .mv-bud')).replace(/\s+/g, ' ');
+  ok(/Over budget in:/.test(bud) && /Super \+145 €/.test(bud) && !/Comida|Otros|Transporte/.test(bud), `banner: Super is over by 145 (${bud.trim()})`);
+  const tiles = await page.$$eval('.mv-tiles .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  ok(tiles.length === 5, `five tiles (${tiles.length})`);
+  ok(/^Cash income ?2\.500/.test(tiles[0]), `Cash income (${tiles[0]})`);
+  ok(/^Spent ?488 € ?1\.488 € with mortgage$/.test(tiles[1]), `Spent big = without mortgage, small line = with mortgage (${tiles[1]})`);
+  ok(/^Interest ?12 /.test(tiles[3]) && /^Market ?50 /.test(tiles[4]), `Interest and Market from the seeded rows (${tiles[3]} | ${tiles[4]})`);
+  const folds = await page.$$eval('details[data-mvfold]', e => e.map(d => ({ sec: d.dataset.mvfold, open: d.open, sum: d.querySelector('summary').textContent.replace(/\s+/g, ' ').trim() })));
+  ok(folds.length === 2 && folds.every(f => !f.open), `Top 10 and Otros start folded (${folds.map(f => f.sum).join(' | ')})`);
+  ok(/^Top 10largest 400 €/.test(folds[0].sum) && /^Otros13 € in 1 entry/.test(folds[1].sum), 'fold summaries: largest expense, Otros total and count');
+  await shot(page, 'month-view');
+  await page.evaluate(() => { scrollTo(0, 0); document.querySelectorAll('nav').forEach(n => n.style.visibility = 'hidden'); });   // the fixed tab bar would sit on top of the tiles in a tall clip
+  await page.screenshot({ path: path.join(OUT, 'month-view-top.png'), fullPage: true, clip: await page.$eval('.month-nav', e => { const r = e.getBoundingClientRect(); return { x: 0, y: Math.max(0, r.top + scrollY - 8), width: 390, height: 640 }; }) }).catch(() => {});
+  await page.evaluate(() => document.querySelectorAll('nav').forEach(n => n.style.visibility = ''));
+  await page.click('details[data-mvfold="top10"] summary');
+  ok(await page.$eval('details[data-mvfold="top10"]', d => d.open) && await page.isVisible('details[data-mvfold="top10"] table'), 'tapping Top 10 opens it');
+  await page.click('details[data-mvfold="top10"] summary');
+  ok(!(await page.$eval('details[data-mvfold="top10"]', d => d.open)), 'tapping again folds it');
+  await page.click('details[data-mvfold="otros"] summary');
+  ok(await page.$eval('details[data-mvfold="otros"]', d => d.open), 'tapping Otros opens it');
+  await page.evaluate(() => prevMonth()); await page.waitForSelector('#mvBanner');
+  await page.evaluate(() => nextMonth()); await page.waitForSelector('#mvBanner');
+  ok(await page.$$eval('details[data-mvfold]', e => e.every(d => !d.open)), 'folds reset on month change');
+  ok((await fitsPhone(page)).length === 0, 'banner, tiles and folded rows fit the phone');
+  await page.click('.mv-over-link');
+  await page.waitForSelector('#txContent .tx-row, #txContent .card', { timeout: 5000 });
+  await page.waitForTimeout(400);
+  const f = await page.evaluate(() => ({ cat: txCatF, mo: txMonth, yr: txYear, tab: activeTab, types: txTypes.join() }));
+  ok(f.tab === 'transactions' && f.cat === 'Super' && f.mo === 10 && f.yr === 2026 && f.types === 'Expense', `tapping the category opens Activity on Super, Nov 2026 (${JSON.stringify(f)})`);
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+
+  const q = await newPage(browser, { now: NOW_MV });          // default synthetic data: nothing over budget
+  await q.page.click('.nav-btn[data-tab="dashboard"]'); await q.page.waitForSelector('.nw-row');
+  await q.page.evaluate(() => setDashView('month')); await q.page.waitForSelector('#mvBanner');
+  ok(/All within budget ✓/.test(await q.page.textContent('#mvBanner')), 'nothing over: "All within budget ✓"');
+  await q.page.evaluate(() => { dashMonth = 0; loadDashboard(); }); await q.page.waitForSelector('.month-nav');
+  ok(/No data for/.test(await q.page.textContent('#dashContent')), 'an empty month still renders (no banner, no JS error)');
+  ok(q.errors.length === 0, 'no JS errors (within budget)' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
+  await q.ctx.close();
+}
+
 // ── Dashboard Year view: the three tables (cash flow, net worth change, walk back) ──
 function seedYearTables(db) {
   seedYearSources(db);
@@ -2218,7 +2278,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, yearTables, wealthView, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, yearTables, wealthView, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
