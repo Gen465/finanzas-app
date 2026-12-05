@@ -2820,10 +2820,11 @@ async function loadTransactions() {
     // KPI totals (EUR rows only; pesos rows are listed but never summed into EUR)
     const baseTxs      = allTxs.filter(r => r.currency === BASE_CCY);
     const incomeAll    = baseTxs.filter(r => r.type === 'Income');
-    const incA         = incSplit(incomeAll);
-    const cashIncomeTx = incA.cash;
-    const valIncomeTx  = incA.interest + incA.market;
-    const expense      = baseTxs.filter(r => r.type === 'Expense').reduce((s, r) => s + +r.amount, 0);
+    // Same rules as the Dashboard (nwMonthFlow): a Valuacion / Intereses expense is a market / interest loss, not spending
+    const flowA        = nwMonthFlow(incomeAll, baseTxs.filter(r => r.type === 'Expense'));
+    const cashIncomeTx = flowA.cash;
+    const valIncomeTx  = flowA.interest + flowA.market;
+    const expense      = flowA.spend + flowA.mortgage;
     const net          = cashIncomeTx - expense;
 
     // ── Month stripe — oldest→newest, anchored at curMk, progressive left expansion ──

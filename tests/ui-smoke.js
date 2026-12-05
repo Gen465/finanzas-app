@@ -2064,6 +2064,8 @@ async function monthView(browser) {
   await page.waitForTimeout(400);
   const f = await page.evaluate(() => ({ cat: txCatF, mo: txMonth, yr: txYear, tab: activeTab, types: txTypes.join() }));
   ok(f.tab === 'transactions' && f.cat === '' && f.mo === 10 && f.yr === 2026 && f.types === 'Expense', `tapping the red group opens Activity on the month, type Expense (${JSON.stringify(f)})`);
+  const actK = (await page.$$eval('#txContent .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()))).join(' | ');
+  ok(!/Expenses ?1\.558/.test(actK) && /Val & Interest ?-?8 €/.test(actK), `Activity totals: the Valuacion expense is not an expense; Val & Interest = 12 + 50 − 70 (${actK})`);
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 
