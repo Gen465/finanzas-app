@@ -272,7 +272,7 @@ async function step3(browser) {
 
   await page.click('.nav-btn[data-tab="settings"]');
   await openAccounts(page);
-  ok((await page.$$('#acctEditor .bk-acct > .ae-row')).length === 10, 'editor lists every account, archived included');
+  ok((await page.$$('#acctEditor .bk-acct > .ae-row')).length === 11, 'editor lists every account, archived included');
   await page.click('#acctEditor [data-edit="a-pot"]');
   ok(await page.$eval('#aeName', e => e.value === 'Pot Holiday') && await page.isVisible('.acct-back'), 'tapping an account opens its own page');
   await page.fill('#aeName', 'Second Debit');
@@ -668,7 +668,7 @@ async function neverCounted(browser) {
       await x.page.click(`.nav-btn[data-tab="${t}"]`);
       await x.page.waitForTimeout(1100);
       out[t] = (await x.page.evaluate(t => document.getElementById('tab-' + t).innerText, t)).replace(/\s+/g, ' ');
-      out[t + ':charts'] = await x.page.evaluate(() => JSON.stringify([monthChart, nwChart, cumChart, dailyChart, runwayChart, rwActualChart, wealthChart1, wealthChart2]
+      out[t + ':charts'] = await x.page.evaluate(() => JSON.stringify([monthChart, nwChart, cumChart, dailyChart, runwayChart, rwActualChart, ...wealthCharts]
         .map(c => c ? c.config.data : null)));
     }
     return out;
@@ -719,8 +719,8 @@ async function bankAccounts(browser) {
   const heads = await page.$$eval('#acctEditor .ae-grp', e => e.map(x => x.textContent));
   ok(heads[0] === 'Debit' && heads[heads.length - 1] === 'Archived' && heads.includes('Savings (apartado)') && heads.includes('Mortgage'), `the list is split by kind, archived last (${heads.join(', ')})`);
   const ids = await page.$$eval('#acctEditor .bk-acct', els => els.map(e => e.dataset.id));
-  ok(ids.join() === 'a-deb1,a-deb2,a-card,a-mxc,a-pot,a-mxn,a-brk,a-mtg,a-house,a-old', `one row per account (archived last), grouped by kind in the type order (${ids.length})`);
-  ok(new Set(ids).size === ids.length && ids.length === 10, 'each account appears exactly once in Settings');
+  ok(ids.join() === 'a-deb1,a-deb2,a-card,a-mxc,a-pot,a-mxn,a-brk,a-mgd,a-mtg,a-house,a-old', `one row per account (archived last), grouped by kind in the type order (${ids.length})`);
+  ok(new Set(ids).size === ids.length && ids.length === 11, 'each account appears exactly once in Settings');
   ok(!(await page.$('#bank' + 'Editor')) && !(await page.$$eval('.section-label', e => e.some(x => /Bank accounts/.test(x.textContent)))), 'no separate Bank accounts section');
   const metaOf = id => page.$eval(`.bk-acct[data-id="${id}"] .ae-meta`, e => e.textContent);
   ok(/^EUR$/.test(await metaOf('a-deb1')) && /^EUR$/.test(await metaOf('a-old')) && /MXN/.test(await metaOf('a-mxn')), 'row meta is short: currency, then identifiers and opening balance only when there are some (the kind is the group heading); (was: row meta combines type, currency, identifiers and opening balance (archived: the flag only)');
@@ -1491,7 +1491,7 @@ async function proposalsNeverCount(browser) {
     for (const t of ['add', 'dashboard', 'budget', 'balances', 'runway', 'mortgage']) {
       await x.page.click(`.nav-btn[data-tab="${t}"]`); await x.page.waitForTimeout(1000);
       out[t] = (await x.page.evaluate(t => document.getElementById('tab-' + t).innerText, t)).replace(/\s+/g, ' ');
-      out[t + ':charts'] = await x.page.evaluate(() => JSON.stringify([monthChart, nwChart, cumChart, dailyChart, runwayChart, rwActualChart, wealthChart1, wealthChart2].map(c => c ? c.config.data : null)));
+      out[t + ':charts'] = await x.page.evaluate(() => JSON.stringify([monthChart, nwChart, cumChart, dailyChart, runwayChart, rwActualChart, ...wealthCharts].map(c => c ? c.config.data : null)));
     }
     return out;
   };
@@ -1951,7 +1951,7 @@ async function accountPage(browser) {
   ok(await page.isVisible('#aeName') && await page.isVisible('#aeShort') && await page.isVisible('#aeInst') && await page.isVisible('.bk-panel'), 'name, short name, bank and bank details are on the page');
   ok(/Bank/.test(await page.textContent('label:has(#aeInst)')), 'bank accounts say "Bank"');
   await page.goBack();
-  ok(!(await page.$('.acct-back')) && await page.isVisible('#secCard') && (await page.$$('#acctEditor .bk-acct')).length === 10, "the phone's back button returns to the list");
+  ok(!(await page.$('.acct-back')) && await page.isVisible('#secCard') && (await page.$$('#acctEditor .bk-acct')).length === 11, "the phone's back button returns to the list");
   await page.click('#acctEditor [data-edit="a-deb1"]'); await page.click('.acct-back');
   await page.waitForFunction(() => !document.querySelector('.acct-back'));
   ok(await page.isVisible('#acctEditor [data-edit="a-deb1"]'), 'the Back link returns to the list too');
@@ -2082,6 +2082,117 @@ async function yearTables(browser) {
   await ctx.close();
 }
 
+// ── Wealth view + accounts managed for others (docs/dashboard-plan.md items 7–10) ──
+const NOW_WV = new Date(2026, 11, 5, 10, 0, 0);
+function seedWealth(db) {
+  const H = (account_id, kind, date, amount, note) => db.account_history.push({ id: 'h' + db.account_history.length, account_id, kind, date, amount, note: note || null, created_at: '2026-01-01T00:00:00Z' });
+  // synthetic investment account (Broker): flows before the app, two year-end values (2024 an estimate); 2023 has a flow but no value
+  H('a-brk', 'flow', '2023-05-01', 200); H('a-brk', 'flow', '2024-03-10', 3000); H('a-brk', 'flow', '2025-06-01', 1000);
+  H('a-brk', 'value', '2024-12-31', 3300, '≈ estimate'); H('a-brk', 'value', '2025-12-31', 4100);
+  // the managed account: values and flows too (must stay out of every total)
+  H('a-mgd', 'flow', '2022-01-01', 5000); H('a-mgd', 'value', '2025-12-31', 7000);
+  const T = (date, type, account_id, amount, category, extra = {}) => db.transactions.push({ id: 'wv' + db.transactions.length, date, type, account_id, amount, category, sub_category: null,
+    notes: null, tags: null, to_account_id: null, amount2: null, currency2: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null,
+    created_at: '2026-01-01T00:00:00Z', month_year: ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][+date.slice(5, 7) - 1] + '-' + date.slice(2, 4),
+    currency: 'EUR', from_account: 'x', ...extra });
+  T('2026-04-01', 'Transfer', 'a-deb1', 500, 'Broker', { to_account_id: 'a-brk' });
+  T('2026-06-30', 'Income', 'a-brk', 50, 'Valuacion');
+  T('2026-09-30', 'Expense', 'a-brk', 20, 'Valuacion');
+  T('2026-10-15', 'Income', 'a-pot', 5, 'Intereses');
+  T('2026-11-02', 'Income', 'a-mgd', 900, 'Valuacion');                     // market gain on the managed account: in no total
+  const cfg = db.app_settings.find(s => s.key === 'account_config'); const c = JSON.parse(cfg.value); c.liquid_pool.push('Managed Fund'); cfg.value = JSON.stringify(c);   // even a pool entry cannot bring it into Runway
+}
+async function wealthView(browser) {
+  console.log('\n— Dashboard Wealth view');
+  const { page, ctx, errors } = await newPage(browser, { now: NOW_WV, seed: seedWealth, deviceScaleFactor: 2 });
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
+  const heroBefore = (await page.textContent('.hero-value')).trim();
+  await page.evaluate(() => setDashView('wealth')); await page.waitForSelector('#wealthCombined');
+  const txt = sel => page.$eval(sel, e => e.textContent.replace(/\s+/g, ' ').trim());
+  const combined = await txt('#wealthCombined');
+  ok(/6\.200/.test(combined) && !/7\.777|13\.9/.test(combined), `combined card = investment + savings that count (${combined})`);
+  ok(/Money put in \(investments\) ?4\.700/.test(combined) && /Growth \(investments\) ?300/.test(combined), 'money put in = history flows + transfers (200 + 3.000 + 1.000 + 500); growth = value − put in');
+  const cards = await page.$$eval('.wealth-card', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  ok(cards.length === 2 && /Broker/.test(cards[0]) && /Pot|Holiday/.test(cards[1]), `one card per investment account and per savings account (${cards.length})`);
+  ok(/Return ?6\.4%/.test(cards[0]) && /as of/.test(cards[0]), `investment card: value, as-of, put in, growth, return = growth ÷ put in (${cards[0]})`);
+  ok(/Interest 2026 ?5,00/.test(cards[1]) && /since the start ?5,00/.test(cards[1]), `savings card: interest this year and since the start (${cards[1]})`);
+  ok(await page.$$eval('.wealth-card .nw-blur-val', e => e.length >= 7), 'values carry nw-blur-val (the eye button hides them)');
+  ok(!/Managed/i.test(await page.textContent('#dashContent')), 'a managed account is hidden by default');
+  const rows = await page.$$eval('#wealthTable tbody tr', r => r.map(x => [...x.children].map(c => c.textContent.replace(/\s+/g, ' ').trim())));
+  ok(rows.map(r => r[0].slice(0, 4)).join() === '2023,2024,2025,2026', `year-end table: a row per year from the first history year (${rows.map(r => r[0]).join(' | ')})`);
+  ok(rows[0][2] === '—' && rows[0][3] === '—' && rows[0][4] === '—', 'a missing year-end value shows "—" (value, growth, return)');
+  ok(/^≈/.test(rows[1][2]) && /3\.300/.test(rows[1][2]), `an estimate shows "≈" (${rows[1][2]})`);
+  ok(/so far/.test(rows[3][0]) && /5\.000/.test(rows[3][2]), 'the current year is "so far" with today\'s value');
+  ok(rows[1][4] === '—' && rows[2][4] === '−6.1%', `return that year: needs the previous year-end value (2024 → —, 2025 = (4.100 − 3.300 − 1.000) ÷ 3.300 (${rows[1][4]}, ${rows[2][4]})`);
+  ok(/Add year-end values to fill the gaps/.test(await page.textContent('#wealthTable')), 'a note explains the gaps');
+  ok(!/1Money|cost basis|update/i.test(await page.textContent('#dashContent').then(t => t.replace(/last updated|updated/gi, ''))), 'no "1Money", cost basis or update link');
+  ok(await page.evaluate(() => typeof editInvestmentSettings === 'undefined'), 'the typed cost basis / return editor is gone');
+  const chartData = () => page.evaluate(() => wealthCharts.map(c => ({ labels: c.config.data.labels, ds: c.config.data.datasets.map(d => ({ label: d.label, data: d.data, stepped: d.stepped, spanGaps: d.spanGaps })) })));
+  const y = await chartData();
+  ok(y.length === 3 && y[0].labels.length === 12 && y[0].ds[0].stepped === true && y[0].ds[1].spanGaps === false && y[0].ds[0].spanGaps === false, 'chart 1: money put in stepped, value a line, gaps stay gaps (This year, month by month)');
+  ok(y[1].labels.length === 12 && y[1].ds[0].data[9] === 5 && y[1].ds[0].data[0] === 0 && y[2].ds[0].data[8] === -20 && y[2].ds[0].data[5] === 50, 'This year: interest and market per month (market can be negative)');
+  await page.click('#wealthRange [data-range="all"]');
+  const a = await chartData();
+  ok(a[0].labels.length !== 12 && a[0].labels[a[0].labels.length - 1] === 'Now' && a[1].labels.join() === '2023,2024,2025,2026' && a[2].labels.join() === a[1].labels.join(), `All time: both charts' data switch (points ${a[0].labels.length}, years ${a[1].labels.join('/')})`);
+  ok(a[2].ds[0].data[0] === null && a[2].ds[0].data[3] === 30, `market per year: years without both year ends are empty, 2026 from entries (${a[2].ds[0].data.join(',')})`);
+  ok((await fitsPhone(page)).length === 0, 'the Wealth view fits the phone');
+  await page.click('#wealthRange [data-range="year"]');
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.screenshot({ path: path.join(OUT, 'wealth-cards.png'), fullPage: true, clip: await page.$eval('.view-toggle', e => { const r = e.getBoundingClientRect(); return { x: 0, y: Math.max(0, r.top + scrollY - 8), width: 390, height: 700 }; }) }).catch(() => {});
+  await page.$eval('#wealthTable', e => e.scrollIntoView());
+  await page.screenshot({ path: path.join(OUT, 'wealth-table.png') });
+  // switch on: the managed account gets its own card, is selectable, and is still in no total
+  await page.evaluate(() => { localStorage.setItem('fin.showManaged', '1'); });
+  await page.evaluate(() => loadDashboard()); await page.waitForSelector('#wealthCombined');
+  const combined2 = await txt('#wealthCombined');
+  ok(combined2 === combined, 'with the switch on the combined card is unchanged');
+  const mc = await page.$$eval('.wealth-card', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  ok(mc.length === 3 && /Managed for others/.test(mc[2]) && /7\.777/.test(mc[2]), `with the switch on the managed account is its own card (${mc.length})`);
+  ok(await page.$$eval('#wealthAcct option', o => o.some(x => /managed/.test(x.textContent))), 'and appears in the chart / table account select');
+  await page.selectOption('#wealthAcct', 'a-mgd');
+  const mrows = await page.$$eval('#wealthTable tbody tr', r => r.map(x => x.children[0].textContent.trim().slice(0, 4)));
+  ok(mrows[0] === '2022' && (await page.textContent('#wealthT3')).includes('Managed'), 'its table and charts show the managed account alone');
+  ok((await page.textContent('.hero-value')).trim() === heroBefore, 'net worth hero unchanged with the switch on');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors[0] : ''));
+  await ctx.close();
+}
+async function managedAccounts(browser) {
+  console.log('\n— Accounts managed for others: in no total');
+  const { page, ctx, errors, rest } = await newPage(browser, { now: NOW_WV, seed: seedWealth });
+  const hero = async () => (await page.textContent('.hero-value')).trim();
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
+  ok(/107\.780/.test(await hero()), `net worth ignores the managed account (${await hero()})`);
+  ok(!(await page.$$eval('.nw-row', r => r.some(x => /7\.777/.test(x.textContent)))), 'Breakdown has no managed value');
+  await page.evaluate(() => setDashView('year')); await page.waitForSelector('.yr-src');
+  const yearMarket = (await page.$$eval('.yr-src-row .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim())))[2];
+  ok(!/900/.test(yearMarket), `Year tiles leave out the managed account's Valuacion entry (${yearMarket})`);
+  ok(await page.evaluate(async () => (await loadAccounts()).every(a => a.in_net_worth !== false)), 'loadAccounts() (what every total reads) holds no managed account');
+  await page.click('.nav-btn[data-tab="balances"]'); await page.waitForSelector('.ov-card');
+  ok(/107\.780/.test(await hero()) && !(await page.$$eval('.ov-head', h => h.some(x => /Managed/.test(x.textContent)))), 'Balances: total unchanged, no managed card by default');
+  await page.click('.nav-btn[data-tab="runway"]'); await page.waitForSelector('#runwayContent .kpi-row');
+  const rwText = await page.textContent('#runwayContent');
+  ok(!/7\.777|8\.777/.test(rwText), 'Runway: the liquid pool does not take it, even listed in the pool config');
+  await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#managedToggle');
+  ok(!(await page.$eval('#managedToggle', c => c.checked)), 'Settings → Appearance: "Show accounts I manage for others" is off by default');
+  await page.check('#managedToggle');
+  ok(await page.evaluate(() => localStorage.getItem('fin.showManaged') === '1'), "the switch is kept on this phone ('fin.showManaged')");
+  await page.click('.nav-btn[data-tab="balances"]'); await page.waitForSelector('.ov-card');
+  const heads = await page.$$eval('.ov-head', h => h.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  ok(heads[heads.length - 1].startsWith('Managed for others') && /7\.777/.test(heads[heads.length - 1]) && /Peso/.test(heads[heads.length - 2]), `Balances: own card "Managed for others" with its own total, after Pesos (${heads.slice(-2).join(' | ')})`);
+  ok(/107\.780/.test(await hero()), 'Balances: the hero net worth is still unchanged');
+  ok(await page.evaluate(() => !liveAccounts().some(a => a.id === 'a-mgd')), 'the Add sheet / transfer pickers do not offer it');
+  // account page → More → "Counts in my net worth"
+  await page.click('.nav-btn[data-tab="settings"]'); await openAccounts(page);
+  await page.click('.bk-acct[data-id="a-deb2"] > .ae-row'); await page.waitForSelector('#aeNw', { state: 'attached' });
+  ok(await page.$eval('#aeNw', c => c.checked), 'account page: "Counts in my net worth" is on for a normal account');
+  await page.click('.ae-more summary'); await page.uncheck('#aeNw'); await page.click('#aeSave');
+  await page.waitForFunction(() => !document.querySelector('#aeNw'), null, { timeout: 5000 }).catch(() => {});
+  ok(rest.db.accounts.find(a => a.id === 'a-deb2').in_net_worth === false, 'saving PATCHes in_net_worth = false');
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.evaluate(() => setDashView('month')); await page.waitForSelector('.hero-value');
+  ok(/107\.470/.test(await hero()), `turning it off removes that account from net worth at once (${await hero()})`);
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors[0] : ''));
+  await ctx.close();
+}
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -2097,7 +2208,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, yearTables, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, yearTables, wealthView, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
