@@ -44,11 +44,12 @@ function fixtures(now = new Date()) {
   }
   T(0, 9, 'Transfer', 'a-deb1', 100, null, { to_account_id: 'a-mxn', amount2: 2000 });
   const yr = now.getFullYear();
-  const budget = ['Super','Comida Fuera','Otros','Transporte'].map((c, i) => ({ id: 'b' + i, year: yr, category: c, monthly_budget: [300, 150, 80, 60][i] }));
+  const budget = ['Super','Comida Fuera','Otros','Transporte'].map((c, i) => ({ id: 'b' + i, year: yr, category: c, monthly_budget: [300, 150, 80, 60][i], period: 'month' }));
+  budget.push({ id: 'b-yr', year: yr, category: 'Hobbies', monthly_budget: 600, period: 'year' });   // a yearly line: 600 for the whole year
   const db = {
     accounts, categories: cats, transactions: [],
     budget_targets: budget,
-    budget_history: budget.map((b, i) => ({ id: i + 1, year: yr, category: b.category, monthly_budget: b.monthly_budget, effective_from: `${yr}-01-01` })),
+    budget_history: budget.slice(0, 4).map((b, i) => ({ id: i + 1, year: yr, category: b.category, monthly_budget: b.monthly_budget, effective_from: `${yr}-01-01` })),
     app_settings: [
       { key: 'account_config', value: JSON.stringify({ investment: { account: 'Broker', label: 'Broker' },
           savings: { account: 'Pot Holiday', label: 'Holiday pot', rate: 0.02 }, liquid_pool: ['Everyday Debit', 'Second Debit', 'Pot Holiday'] }) },

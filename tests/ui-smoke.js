@@ -2264,6 +2264,88 @@ async function managedAccounts(browser) {
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors[0] : ''));
   await ctx.close();
 }
+// ── Budget periods: Month | Year, yearly lines, new-year carry-over (docs/dashboard-plan.md item 12a) ──
+function seedBudgetPlan(db) {
+  const { syncTx } = require('./fake-rest');
+  const add = (date, amount, category) => db.transactions.push(syncTx(db, { id: require('crypto').randomUUID(), date, type: 'Expense', account_id: 'a-deb1', amount, category,
+    sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null,
+    recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z' }));
+  add('2026-10-10', 250, 'Hobbies');          // a yearly line (600 for the year): 250 used
+  add('2026-11-10', 400, 'Super');            // Super 445,20 in November against 300 a month
+}
+async function budgetPlan(browser) {
+  console.log('\n— Budget: Month | Year switch, yearly lines, edit period, new-year carry-over');
+  const { page, ctx, errors, rest } = await newPage(browser, { now: NOW_MV, seed: seedBudgetPlan, deviceScaleFactor: 2 });
+  const txt = async sel => (await page.textContent(sel)).replace(/\s+/g, ' ').trim();
+  await page.click('.nav-btn[data-tab="budget"]'); await page.waitForSelector('.bud-grp-spent');
+  ok(await page.$eval('#budSwitch [data-bv="month"]', b => b.classList.contains('active')), 'Month is the default');
+  const yl = await txt('#budYearly');
+  ok(/Yearly budgets/.test(yl) && /Hobbies/.test(yl) && /250 .* of 600 .* used this year/.test(yl), `Month: "Yearly budgets" lists Hobbies as 250 of 600 used this year (${yl})`);
+  ok(!(await page.$$eval('#budContent .card:not(#budYearly)', c => c.map(x => x.textContent).some(t => /Hobbies/.test(t)))), 'Month: the yearly line is not among the monthly lines');
+  ok(/^Budget\/mo ?590 /.test(await txt('#budContent .kpi-row .kpi')) , `Month: Budget/mo counts monthly lines only (${await txt('#budContent .kpi-row .kpi')})`);
+  ok((await fitsPhone(page)).length === 0, 'Month fits the phone');
+  await shot(page, 'budget-month');
+  await page.evaluate(() => document.getElementById('budYearly').scrollIntoView({ block: 'center' })); await shot(page, 'budget-month-yearly');
+  await page.evaluate(() => scrollTo(0, 0));
+  // Year
+  await page.click('#budSwitch [data-bv="year"]'); await page.waitForSelector('#budYearLabel');
+  const yv = await txt('#budContent');
+  ok(/2026 plan · to November/.test(yv), 'Year: header names the year and the month it runs to');
+  ok(/under plan/.test(await txt('#budYearVerdict')), `Year: forecast verdict "≈ X under plan" (${await txt('#budYearVerdict')})`);
+  const hob = (await page.$$eval('.bud-yr-line', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()))).find(t => /^Hobbies/.test(t)) || '';
+  ok(/250 .* of 600 .*\(yearly\)/.test(hob) && /Forecast to year end 600 /.test(hob), `Year: Hobbies line shows spent, yearly target and forecast (${hob})`);
+  const sup = (await page.$$eval('.bud-yr-line', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()))).find(t => /^Super/.test(t)) || '';
+  ok(/536 .* of 3\.300 .* to date/.test(sup) && /under plan/.test(sup) && /Forecast to year end 836 /.test(sup), `Year: Super = spent 536 of 3.300 to date, forecast 836 (${sup})`);
+  ok((await fitsPhone(page)).length === 0, 'Year fits the phone');
+  await shot(page, 'budget-year');
+  await page.click('#budSwitch [data-bv="month"]'); await page.waitForSelector('.bud-grp-spent');
+  // Edit Super to Yearly 3600: it leaves the monthly lines and joins "Yearly budgets"; the Dashboard banner ignores it
+  await page.click('#budContent [data-edit="Super"]'); await page.waitForSelector('#budEdSave');
+  await page.click('#budEdit [data-period="year"]'); await page.fill('#budEdAmt', '3600'); await page.click('#budEdSave');
+  await page.waitForFunction(() => /Super/.test(document.getElementById('budYearly')?.textContent || ''));
+  const row = rest.db.budget_targets.find(r => r.category === 'Super' && r.year === 2026);
+  ok(row.period === 'year' && row.monthly_budget === 3600, `saving PATCHes period=year and the yearly amount (${row.period} ${row.monthly_budget})`);
+  ok(rest.db.budget_history.some(h => h.category === 'Super' && h.monthly_budget === 3600), 'the change is logged in budget_history');
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
+  await page.evaluate(() => setDashView('month')); await page.waitForSelector('#mvBanner');
+  let bud = await txt('#mvBanner .mv-bud');
+  ok(!/Super/.test(bud), `Dashboard banner: yearly Super is not over (536 of 3.600 this year) (${bud})`);
+  // Edit Super to Yearly 400: its year so far (536) is over → it shows up
+  await page.click('.nav-btn[data-tab="budget"]'); await page.waitForSelector('#budYearly');
+  await page.click('#budYearly [data-edit="Super"]'); await page.waitForSelector('#budEdit');
+  await page.fill('#budEdAmt', '400'); await page.click('#budEdSave');
+  await page.waitForFunction(() => /of 400\s/.test(document.getElementById('budYearly')?.textContent || ''));
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('#mvBanner');
+  await page.evaluate(() => loadDashboard()); await page.waitForSelector('#mvBanner');
+  bud = await txt('#mvBanner .mv-bud');
+  ok(/Super \+136/.test(bud), `Dashboard banner: a yearly line shows once its year so far is over (${bud})`);
+  const vs = await txt('.mv-tiles .kpi:nth-child(3)');
+  ok(!/Super/.test(vs) && /vs Budget/.test(vs), 'vs Budget tile still reads');
+  // back to monthly through the same dialog
+  await page.click('.nav-btn[data-tab="budget"]'); await page.waitForSelector('#budYearly');
+  await page.click('#budYearly [data-edit="Super"]'); await page.waitForSelector('#budEdit');
+  await page.click('#budEdit [data-period="month"]'); await page.fill('#budEdAmt', '300'); await page.click('#budEdSave');
+  await page.waitForFunction(() => !/Super/.test(document.getElementById('budYearly')?.textContent || ''));
+  ok(rest.db.budget_targets.find(r => r.category === 'Super').period === 'month', 'an edit can put a line back to monthly');
+  // new-year carry-over
+  ok(!(await page.$('#budCarry')), '2026 has lines: no carry-over card');
+  await page.evaluate(() => { activeYear = 2027; loadBudget(); }); await page.waitForSelector('#budCarry');
+  const cc = await txt('#budCarry');
+  ok(/Start 2027 from 2026's budget/.test(cc), `card: "${cc.slice(0, 50)}…"`);
+  ok(rest.db.budget_targets.filter(r => r.year === 2027).length === 0, 'nothing is copied before the tap');
+  page.once('dialog', d => d.dismiss());
+  await page.click('#budCarryBtn'); await page.waitForTimeout(400);
+  ok(rest.db.budget_targets.filter(r => r.year === 2027).length === 0, 'declining the confirm copies nothing');
+  page.once('dialog', d => d.accept());
+  await page.click('#budCarryBtn'); await page.waitForFunction(() => !document.getElementById('budCarry'));
+  const n27 = rest.db.budget_targets.filter(r => r.year === 2027), n26 = rest.db.budget_targets.filter(r => r.year === 2026);
+  ok(n27.length === n26.length && n27.length === 5, `accepting copies every line (${n27.length} of ${n26.length})`);
+  ok(n27.find(r => r.category === 'Hobbies').period === 'year' && n27.find(r => r.category === 'Super').period === 'month' && n27.find(r => r.category === 'Super').monthly_budget === 300, 'amounts and periods are copied as they were');
+  ok(!(await page.$('#budCarry')), 'the card is gone once the year has lines');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -2279,7 +2361,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, yearTables, wealthView, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, budgetPlan, yearTables, wealthView, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

@@ -1609,7 +1609,7 @@ async function loadDashboard() {
 
     const [accounts, budgets] = await Promise.all([
       loadAccounts(),
-      dbGet('budget_targets', `?year=eq.${activeYear}&select=category,monthly_budget`)
+      dbGet('budget_targets', `?year=eq.${activeYear}&select=category,monthly_budget,period`)
     ]);
 
     const acctMap = {};
@@ -1617,8 +1617,9 @@ async function loadDashboard() {
     const netWorth = baseTotal(accounts);   // EUR only; pesos shown on their own row
     const asOf = accounts.map(a => a.last_updated).filter(Boolean).sort().pop() || null;
 
-    const budgetMap = {};
-    budgets.forEach(b => { budgetMap[b.category] = +b.monthly_budget; });
+    // Monthly lines only (+ group envelopes); yearly lines are checked on the year so far (budOverList, Budget tab)
+    const budLn = budLines(budgets);
+    const budgetMap = budLn.monthly;
 
     const nwRows = NW_GROUPS.map(g => {
       const own   = g.currency !== BASE_CCY;
@@ -1653,9 +1654,10 @@ async function loadDashboard() {
       </div>`;
 
     if (dashView === 'month') {
-      const [txIncRaw, txExpRaw] = await Promise.all([
+      const [txIncRaw, txExpRaw, txYearExp] = await Promise.all([
         txGet(`?type=eq.Income&month_year=eq.${mk}&select=amount,category,sub_category`),
-        txGet(`?type=eq.Expense&month_year=eq.${mk}&select=amount,category,sub_category,date,notes&order=amount.desc`)
+        txGet(`?type=eq.Expense&month_year=eq.${mk}&select=amount,category,sub_category,date,notes&order=amount.desc`),
+        Object.keys(budLn.yearly).length ? txGet(`?type=eq.Expense&month_year=like.*-${yr}&select=amount,category,month_year`) : Promise.resolve([])
       ]);
 
       const MTG_CATS = new Set(['Mortgage Principal','Mortgage Interest']);
@@ -1685,7 +1687,6 @@ async function loadDashboard() {
         const catSum = g.cats.reduce((cs, c) => cs + (budgetMap[c] || 0), 0);
         return s + (catSum > 0 ? catSum : (budgetMap[`_grp_${g.label}`] || 0));
       }, 0);
-      const vsBudget    = totalBudget > 0 ? totalExpExclMtg / totalBudget : null;
 
       const catActual = {}, subCatActual = {};
       txExpNonMtg.forEach(r => {
@@ -1695,6 +1696,9 @@ async function loadDashboard() {
           subCatActual[r.category][r.sub_category] = (subCatActual[r.category][r.sub_category] || 0) + +r.amount;
         }
       });
+
+      const yearlyMonthSpent = Object.keys(budLn.yearly).reduce((s, c) => s + (catActual[c] || 0), 0);   // yearly lines are not checked against the month
+      const vsBudget    = totalBudget > 0 ? (totalExpExclMtg - yearlyMonthSpent) / totalBudget : null;
 
       const mtgSub = {};
       txExpMtg.forEach(r => { mtgSub[r.category] = (mtgSub[r.category] || 0) + +r.amount; });
@@ -1723,14 +1727,10 @@ async function loadDashboard() {
       const savColor = savRate === null ? 'var(--muted)' : savRate >= 0 ? 'var(--green)' : 'var(--red)';
       const vsBdgtC  = vsBudget === null ? '' : vsBudget > 1 ? 'var(--red)' : vsBudget > 0.8 ? 'var(--yellow)' : 'var(--green)';
       // Over-budget banner: same budgets and thresholds as the Category Summary (category budget; a group with no category budgets uses its envelope)
-      const overList = [];
-      CAT_GROUPS.forEach(g => {
-        const catSum = g.cats.reduce((cs, c) => cs + (budgetMap[c] || 0), 0);
-        if (catSum > 0) g.cats.forEach(c => { const bd = budgetMap[c] || 0, sp = catActual[c] || 0; if (bd > 0 && sp > bd) overList.push({ name: c, over: sp - bd, cat: c }); });
-        else { const env = budgetMap[`_grp_${g.label}`] || 0, sp = g.cats.reduce((cs, c) => cs + (catActual[c] || 0), 0); if (env > 0 && sp > env) overList.push({ name: g.label, over: sp - env, cat: null }); }
-      });
-      overList.sort((x, y) => y.over - x.over);
-      const hasBudgets = totalBudget > 0;
+      const yearSpentBy = {};   // year so far, up to the month being viewed (yearly lines only)
+      txYearExp.forEach(r => { const mi = MONTHS_ES.indexOf((r.month_year || '').split('-')[0]); if (mi >= 0 && mi <= dashMonth) yearSpentBy[r.category] = (yearSpentBy[r.category] || 0) + +r.amount; });
+      const overList = budOverList(budLn, CAT_GROUPS, catActual, yearSpentBy);
+      const hasBudgets = totalBudget > 0 || Object.keys(budLn.yearly).length > 0;
       const overLink = o => `<button type="button" class="mv-over-link" data-mvcat="${o.cat ? escHtml(o.cat) : ''}">${escHtml(o.name)} <b>+${fmt(o.over, 0)}</b></button>`;
       const overHtml = !hasBudgets ? '<div class="mv-none muted">No budgets set</div>'
         : !overList.length ? '<div class="mv-none ok">All within budget ✓</div>'
@@ -1780,11 +1780,11 @@ async function loadDashboard() {
 
       // Category summary
       const catSummaryGroups = CAT_GROUPS.map(group => {
-        let groupTotal = 0;
+        let groupTotal = 0, groupMonthlyTotal = 0;
         const catRows = group.cats.map(cat => {
           const actual = catActual[cat] || 0;
           if (!actual && !budgetMap[cat]) return '';
-          groupTotal += actual;
+          groupTotal += actual; if (!(cat in budLn.yearly)) groupMonthlyTotal += actual;
           const budget  = budgetMap[cat] || 0;
           const vsCat   = budget > 0 ? actual / budget : null;
           const pctTot  = totalExpExclMtg > 0 ? actual / totalExpExclMtg : 0;
@@ -1807,7 +1807,7 @@ async function loadDashboard() {
         }).filter(Boolean).join('');
         if (!catRows) return '';
         const totBdgt  = group.cats.reduce((s,c) => s + (budgetMap[c]||0), 0) || (budgetMap[`_grp_${group.label}`] || 0);
-        const totVsB   = totBdgt > 0 ? groupTotal / totBdgt : null;
+        const totVsB   = totBdgt > 0 ? groupMonthlyTotal / totBdgt : null;
         const totColor = totVsB === null ? '' : totVsB > 1 ? 'var(--red)' : totVsB > 0.8 ? 'var(--yellow)' : 'var(--green)';
         return `<tr style="background:var(--bg)">
             <td style="padding:6px 8px;font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);border-bottom:1px solid var(--border);${STKY};background:var(--bg)">${group.label}</td>
@@ -2135,7 +2135,7 @@ async function loadDashboard() {
           }, 0);
 
           const effectiveBudget = endDate => {
-            const rel = budgetHistory.filter(r => r.effective_from <= endDate);
+            const rel = budgetHistory.filter(r => r.effective_from <= endDate && !(r.category in budLn.yearly));   // history has no period: yearly lines (by today's setting) are not a monthly cap
             if (!rel.length) return currentTotalBudget;
             const catLatest = {};
             rel.forEach(r => {
@@ -3021,133 +3021,343 @@ function budGroupStats(cats, bMap, envelope, spentBy) {
 }
 function budStatus(ratio) { return ratio === null ? 'none' : ratio > 1 ? 'over' : ratio > 0.8 ? 'warn' : 'ok'; }
 // </bud-pure>
+// <budget-pure>
+// Budget periods (docs/dashboard-plan.md item 12a). A budget_targets row is monthly (default) or yearly; for a yearly line
+// monthly_budget holds the whole-year amount. `_grp_<label>` rows are group envelopes and always monthly.
+// Shared by the Budget tab and the Dashboard so they never disagree.
+function budLines(rows) {
+  const monthly = {}, yearly = {};              // monthly also holds the _grp_ envelopes, so it can stand in for the old budgetMap
+  (rows || []).forEach(r => {
+    const amt = r ? +r.monthly_budget : NaN;
+    if (!r || !r.category || isNaN(amt)) return;
+    if (r.period === 'year' && !String(r.category).startsWith('_grp_')) yearly[r.category] = amt; else monthly[r.category] = amt;
+  });
+  return { monthly, yearly };
+}
+const BUD_MONTHS = 12;
+// Monthly lines only. groups = [{label, cats}]; spentBy = { category: spent this month }.
+function budMonthCheck(lines, allSpentBy, groups) {
+  const spentBy = {};   // a yearly line's spending is not the month's business
+  Object.keys(allSpentBy).forEach(c => { if (!(c in lines.yearly)) spentBy[c] = allSpentBy[c]; });
+  const lineStats = Object.keys(lines.monthly).filter(c => !c.startsWith('_grp_')).map(cat => {
+    const budget = lines.monthly[cat], spent = spentBy[cat] || 0, ratio = budget > 0 ? spent / budget : null;
+    return { cat, budget, spent, left: budget > 0 ? budget - spent : null, ratio, status: budStatus(ratio) };
+  });
+  const groupStats = (groups || []).map(g => {
+    const gs = budGroupStats(g.cats, lines.monthly, lines.monthly['_grp_' + g.label] || 0, spentBy);
+    return { label: g.label, ...gs, status: budStatus(gs.ratio) };
+  });
+  const cap = groupStats.reduce((s, g) => s + g.cap, 0), spent = groupStats.reduce((s, g) => s + g.spent, 0);
+  return { lines: lineStats, groups: groupStats, total: { cap, spent, left: cap > 0 ? cap - spent : null, ratio: cap > 0 ? spent / cap : null } };
+}
+// The categories "over budget" for the Dashboard banner: monthly lines checked on the month, a group with no monthly
+// category lines on its envelope, a yearly line only when its year so far is over. yearSpentBy = spent per category so far this year.
+function budOverList(lines, groups, monthSpentBy, yearSpentBy) {
+  const out = [];
+  groups.forEach(g => {
+    const catSum = g.cats.reduce((s, c) => s + (lines.monthly[c] || 0), 0);
+    if (catSum > 0) g.cats.forEach(c => { const bd = lines.monthly[c] || 0, sp = monthSpentBy[c] || 0; if (bd > 0 && sp > bd) out.push({ name: c, over: sp - bd, cat: c }); });
+    else { const env = lines.monthly['_grp_' + g.label] || 0, sp = g.cats.reduce((s, c) => s + (c in lines.yearly ? 0 : (monthSpentBy[c] || 0)), 0); if (env > 0 && sp > env) out.push({ name: g.label, over: sp - env, cat: null }); }
+  });
+  Object.keys(lines.yearly).forEach(c => { const bd = lines.yearly[c], sp = (yearSpentBy || {})[c] || 0; if (bd > 0 && sp > bd) out.push({ name: c, over: sp - bd, cat: c }); });
+  return out.sort((a, b) => b.over - a.over);
+}
+// Year plan. spentByCatMonth = { category: [12 monthly amounts] }; elapsed = months elapsed (0..12, as monthsElapsed()).
+// Plan to date: monthly × elapsed, yearly = the full amount. Forecast to year end: spent + monthly × remaining months
+// + for each yearly line max(target, spent). diff = year plan − forecast (positive = under plan, negative = over).
+function budYearPlan(lines, spentByCatMonth, elapsed, groups) {
+  const el = Math.max(0, Math.min(BUD_MONTHS, elapsed)), rem = BUD_MONTHS - el;
+  const toDate = c => (spentByCatMonth[c] || []).slice(0, el).reduce((s, v) => s + (+v || 0), 0);
+  const mk = (cat, period, target) => {
+    const spent = toDate(cat), plan = period === 'year' ? target : target * el, yearPlan = period === 'year' ? target : target * BUD_MONTHS;
+    const forecast = period === 'year' ? Math.max(target, spent) : spent + target * rem;
+    return { cat, period, target, plan, yearPlan, spent, left: plan - spent, forecast, diff: yearPlan - forecast };
+  };
+  const lineStats = [
+    ...Object.keys(lines.monthly).filter(c => !c.startsWith('_grp_')).map(c => mk(c, 'month', lines.monthly[c])),
+    ...Object.keys(lines.yearly).map(c => mk(c, 'year', lines.yearly[c]))
+  ];
+  const groupStats = (groups || []).map(g => {
+    const mLines = lineStats.filter(l => l.period === 'month' && g.cats.includes(l.cat));
+    const yLines = lineStats.filter(l => l.period === 'year' && g.cats.includes(l.cat));
+    const monthlyCap = mLines.reduce((s, l) => s + l.target, 0) || (lines.monthly['_grp_' + g.label] || 0);   // envelope only when no monthly category lines
+    const yearlyCap = yLines.reduce((s, l) => s + l.target, 0);
+    const spent = g.cats.reduce((s, c) => s + toDate(c), 0);
+    const plan = monthlyCap * el + yearlyCap, yearPlan = monthlyCap * BUD_MONTHS + yearlyCap;
+    const forecast = spent + monthlyCap * rem + yLines.reduce((s, l) => s + Math.max(0, l.target - l.spent), 0);
+    return { label: g.label, cats: g.cats, monthlyCap, yearlyCap, plan, yearPlan, spent, left: plan - spent, forecast, diff: yearPlan - forecast };
+  });
+  const sum = k => groupStats.reduce((s, g) => s + g[k], 0);
+  return { lines: lineStats, groups: groupStats, total: { plan: sum('plan'), yearPlan: sum('yearPlan'), spent: sum('spent'), left: sum('plan') - sum('spent'), forecast: sum('forecast'), diff: sum('yearPlan') - sum('forecast') } };
+}
+// New-year carry-over: only offered when the year has no budget lines and the year before has. Returns the rows to insert (never written without the owner's tap).
+function budCarryOver(thisYearRows, prevYearRows, year) {
+  if ((thisYearRows || []).length || !(prevYearRows || []).length) return [];
+  return prevYearRows.filter(r => r && r.category && !isNaN(+r.monthly_budget))
+    .map(r => ({ year, category: r.category, monthly_budget: +r.monthly_budget, period: r.period === 'year' ? 'year' : 'month' }));
+}
+// </budget-pure>
 let budMonth = new Date().getMonth();
+let budView = 'month';   // 'month' | 'year'
 function budPrev() { if (budMonth > 0)  { budMonth--; loadBudget(); } }
 function budNext() { if (budMonth < 11) { budMonth++; loadBudget(); } }
+function setBudView(v) { budView = v === 'year' ? 'year' : 'month'; loadBudget(); }
 const BUD_COLOR = { over: 'var(--red)', warn: 'var(--yellow)', ok: 'var(--green)', none: 'var(--muted)' };
+const BUD_BTN = 'background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:var(--fs-xs);padding:4px 8px;min-height:36px;font-family:var(--font);white-space:nowrap';
+const budQ = c => c.replace(/'/g, "\\'");
+const budBar = (ratio, col) => `<div style="margin-top:4px;background:var(--border);border-radius:3px;height:4px;overflow:hidden"><div style="width:${Math.min(Math.max(ratio, 0), 1) * 100}%;height:100%;background:${col}"></div></div>`;
+const budDiffText = d => d >= 0 ? `≈ ${fmt(d, 0)} under plan` : `≈ ${fmt(-d, 0)} over plan`;
 async function loadBudget() {
   const el = document.getElementById('budContent');
   if (!el) return;
   el.innerHTML = '<div class="spinner"></div>';
   try {
-    const bmk = monthKey(budMonth, activeYear);
-    const [budgets, spentRows] = await Promise.all([
-      dbGet('budget_targets', `?year=eq.${activeYear}&select=category,monthly_budget`),
-      txGet(`?type=eq.Expense&month_year=eq.${bmk}&select=amount,category`)   // EUR, confirmed only (as the Dashboard)
+    const yr = yy(activeYear);
+    const [budgets, yearRows, prevRows] = await Promise.all([
+      dbGet('budget_targets', `?year=eq.${activeYear}&select=category,monthly_budget,period`),
+      txGet(`?type=eq.Expense&month_year=like.*-${yr}&select=amount,category,month_year`),   // EUR, confirmed only (as the Dashboard)
+      dbGet('budget_targets', `?year=eq.${activeYear - 1}&select=category,monthly_budget,period`).catch(() => [])
     ]);
-    const bMap = {};
-    budgets.forEach(b => { bMap[b.category] = +b.monthly_budget; });
-    const spentBy = {};
-    spentRows.forEach(r => { const c = (r.category || '').trim(); spentBy[c] = (spentBy[c] || 0) + +r.amount; });
-
-    let totalCatBudget = 0, totalSpent = 0;
-
-    const groupHTML = CAT_GROUPS.map(group => {
-      const grpKey      = `_grp_${group.label}`;
-      const envelope    = bMap[grpKey] || 0;
-      const catAlloc    = group.cats.reduce((s, c) => s + (bMap[c] || 0), 0);
-      totalCatBudget   += catAlloc || envelope; // envelope-only groups (e.g. Discretionary)
-      const gs          = budGroupStats(group.cats, bMap, envelope, spentBy);
-      totalSpent       += gs.spent;
-      const gsCol       = BUD_COLOR[budStatus(gs.ratio)];
-      const overAlloc   = envelope > 0 && catAlloc > envelope;
-      const underAlloc  = envelope > 0 && catAlloc < envelope;
-      const allocPct    = envelope > 0 ? Math.min(catAlloc / envelope, 1) : 0;
-      const allocColor  = overAlloc ? 'var(--red)' : underAlloc && catAlloc > 0 ? 'var(--yellow)' : 'var(--green)';
-      const unallocated = envelope - catAlloc;
-
-      const envHeader = `
-        <div style="display:flex;align-items:center;gap:10px;padding:12px 16px 8px">
-          <div style="flex:1">
-            <div style="display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap">
-              <span style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">${group.label} Envelope</span>
-              ${envelope > 0
-                ? `<span style="font-size:var(--fs-sm);font-weight:700;color:var(--text);font-variant-numeric:tabular-nums">${fmt(envelope,0)}/mo</span>`
-                : `<span style="font-size:var(--fs-xs);color:var(--muted);font-style:italic">not set</span>`}
-            </div>
-            ${envelope > 0 ? `
-            <div style="margin-top:6px;background:var(--border);border-radius:4px;height:5px;overflow:hidden">
-              <div style="width:${(allocPct*100).toFixed(1)}%;height:100%;background:${allocColor};border-radius:4px;transition:width 0.3s"></div>
-            </div>
-            <div style="font-size:var(--fs-2xs);color:${allocColor};margin-top:3px">
-              ${fmt(catAlloc,0)} allocated${overAlloc ? ` · <b>${fmt(catAlloc-envelope,0)} over</b>` : underAlloc ? ` · ${fmt(unallocated,0)} free` : ' · fully allocated'}
-            </div>` : ''}
-            <div class="bud-grp-spent" style="font-size:var(--fs-xs);margin-top:5px;color:${gsCol};font-variant-numeric:tabular-nums">
-              ${fmt(gs.spent,0)} spent${gs.cap > 0 ? ` of ${fmt(gs.cap,0)} · ${gs.left >= 0 ? `${fmt(gs.left,0)} left` : `<b>${fmt(-gs.left,0)} over</b>`}` : ''}
-            </div>
-          </div>
-          <button onclick="editGroupBudget('${group.label.replace(/'/g, "\\'")}')"
-            style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:var(--fs-xs);padding:5px 10px;min-height:36px;font-family:var(--font);white-space:nowrap">
-            ${envelope > 0 ? 'Edit' : 'Set envelope'}
-          </button>
-        </div>`;
-
-      const catRows = group.cats.map(cat => {
-        const monthly = bMap[cat] || 0;
-        const shareOfEnv = envelope > 0 && monthly > 0 ? (monthly / envelope * 100).toFixed(0) : null;
-        const spent = spentBy[cat] || 0;
-        const ratio = monthly > 0 ? spent / monthly : null;
-        const col   = BUD_COLOR[budStatus(ratio)];
-        const spentLine = (spent || monthly)
-          ? `<div class="bud-cat-spent" style="font-size:var(--fs-2xs);margin-top:2px;color:${col};font-variant-numeric:tabular-nums">${fmt(spent,0)} spent${monthly ? ` · ${spent <= monthly ? `${fmt(monthly-spent,0)} left` : `<b>${fmt(spent-monthly,0)} over</b>`}` : ' · no target'}</div>`
-          : '';
-        const bar = monthly > 0 ? `<div style="margin-top:4px;background:var(--border);border-radius:3px;height:4px;overflow:hidden"><div style="width:${Math.min(ratio,1)*100}%;height:100%;background:${col}"></div></div>` : '';
-        return `<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 16px;border-top:1px solid var(--border)">
-          <div style="flex:1;padding-right:10px">
-            <div style="font-size:var(--fs-sm);font-weight:500;color:var(--text)">${cat}</div>
-            ${shareOfEnv ? `<div style="font-size:var(--fs-2xs);color:var(--muted)">${shareOfEnv}% of envelope</div>` : ''}
-            ${spentLine}${bar}
-          </div>
-          <div style="display:flex;align-items:center;gap:8px">
-            <div style="text-align:right">
-              <div style="font-size:var(--fs-base);font-weight:700;font-variant-numeric:tabular-nums;color:${monthly ? 'var(--text)' : 'var(--muted)'}">${monthly ? fmt(monthly,0) : '—'}</div>
-              ${monthly ? `<div style="font-size:var(--fs-2xs);color:var(--muted)">${fmt(monthly*12,0)}/yr</div>` : ''}
-            </div>
-            <button onclick="editBudget('${cat.replace(/'/g, "\\'")}')"
-              style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:var(--fs-xs);padding:4px 8px;font-family:var(--font)">Edit</button>
-          </div>
-        </div>`;
-      }).join('');
-
-      return `<div class="card" style="padding:0;margin-bottom:12px;overflow:hidden">
-        ${envHeader}
-        ${catRows}
+    const lines = budLines(budgets);
+    const bmk = monthKey(budMonth, activeYear);
+    const spentBy = {}, byCatMonth = {}, yearBy = {};
+    yearRows.forEach(r => {
+      const c = (r.category || '').trim(), mi = MONTHS_ES.indexOf((r.month_year || '').split('-')[0]), a = +r.amount;
+      if (mi < 0) return;
+      (byCatMonth[c] = byCatMonth[c] || Array(12).fill(0))[mi] += a;
+      yearBy[c] = (yearBy[c] || 0) + a;
+      if (r.month_year === bmk) spentBy[c] = (spentBy[c] || 0) + a;
+    });
+    const carry = budCarryOver(budgets, prevRows, activeYear);
+    const carryCard = carry.length ? `
+      <div class="card" id="budCarry" style="margin-bottom:12px;padding:14px 16px">
+        <div style="font-weight:700;font-size:var(--fs-base)">Start ${activeYear} from ${activeYear - 1}'s budget</div>
+        <div style="font-size:var(--fs-xs);color:var(--muted);margin:4px 0 10px">${activeYear} has no budget yet. This copies ${carry.length} line${carry.length === 1 ? '' : 's'} (monthly and yearly, same amounts) so you can adjust them. Nothing is copied until you tap.</div>
+        <button id="budCarryBtn" onclick="budCarryApply()" style="${BUD_BTN};color:var(--accent-text);min-height:44px;padding:8px 14px">Copy ${activeYear - 1}'s budget</button>
+      </div>` : '';
+    const switcher = `
+      <div class="view-toggle" id="budSwitch" style="margin-bottom:12px">
+        <button class="view-btn${budView === 'month' ? ' active' : ''}" data-bv="month" onclick="setBudView('month')">Month</button>
+        <button class="view-btn${budView === 'year' ? ' active' : ''}" data-bv="year" onclick="setBudView('year')">Year</button>
       </div>`;
-    }).join('');
-
-    const totRatio = totalCatBudget > 0 ? totalSpent / totalCatBudget : null;
-    el.innerHTML = `
-      <div class="month-nav" style="display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:12px">
-        <button onclick="budPrev()" ${budMonth === 0  ? 'disabled' : ''} aria-label="Previous month" style="min-width:44px;min-height:44px">←</button>
-        <span id="budMonthLabel" style="font-weight:700">${MONTHS_FULL[budMonth]} ${activeYear}</span>
-        <button onclick="budNext()" ${budMonth === 11 ? 'disabled' : ''} aria-label="Next month" style="min-width:44px;min-height:44px">→</button>
-      </div>
-      <div class="kpi-row" style="margin-bottom:14px">
-        <div class="kpi"><div class="kpi-label">Budget/mo</div><div class="kpi-value">${fmt(totalCatBudget,0)}</div></div>
-        <div class="kpi"><div class="kpi-label">Spent</div><div class="kpi-value" style="color:${BUD_COLOR[budStatus(totRatio)]}">${fmt(totalSpent,0)}</div></div>
-        <div class="kpi"><div class="kpi-label">${totalCatBudget - totalSpent >= 0 ? 'Left' : 'Over'}</div><div class="kpi-value">${totalCatBudget > 0 ? fmt(Math.abs(totalCatBudget - totalSpent),0) : '—'}</div></div>
-      </div>
-      <div style="font-size:var(--fs-2xs);color:var(--muted);margin-bottom:10px;padding:0 2px">
-        Each group has an <b>envelope</b> (total cap). Category budgets are allocations from that envelope. Spent is this month's confirmed euro expenses (mortgage excluded, as on the Dashboard); the yearly budget is Budget/mo × 12.
-      </div>
-      ${groupHTML}`;
+    el.innerHTML = switcher + carryCard + (budView === 'year' ? budYearHTML(lines, byCatMonth) : budMonthHTML(lines, spentBy, yearBy));
   } catch(e) {
     el.innerHTML = dbErrCard(e);
   }
 }
 
+function budMonthHTML(lines, spentBy, yearBy) {
+  const chk = budMonthCheck(lines, spentBy, CAT_GROUPS);
+  const bMap = lines.monthly;
+  const groupHTML = CAT_GROUPS.map((group, gi) => {
+    const grpKey      = `_grp_${group.label}`;
+    const envelope    = bMap[grpKey] || 0;
+    const catAlloc    = group.cats.reduce((s, c) => s + (bMap[c] || 0), 0);
+    const gs          = chk.groups[gi];
+    const gsCol       = BUD_COLOR[gs.status];
+    const overAlloc   = envelope > 0 && catAlloc > envelope;
+    const underAlloc  = envelope > 0 && catAlloc < envelope;
+    const allocPct    = envelope > 0 ? Math.min(catAlloc / envelope, 1) : 0;
+    const allocColor  = overAlloc ? 'var(--red)' : underAlloc && catAlloc > 0 ? 'var(--yellow)' : 'var(--green)';
+    const unallocated = envelope - catAlloc;
+
+    const envHeader = `
+      <div style="display:flex;align-items:center;gap:10px;padding:12px 16px 8px">
+        <div style="flex:1">
+          <div style="display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap">
+            <span style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">${group.label} Envelope</span>
+            ${envelope > 0
+              ? `<span style="font-size:var(--fs-sm);font-weight:700;color:var(--text);font-variant-numeric:tabular-nums">${fmt(envelope,0)}/mo</span>`
+              : `<span style="font-size:var(--fs-xs);color:var(--muted);font-style:italic">not set</span>`}
+          </div>
+          ${envelope > 0 ? `
+          <div style="margin-top:6px;background:var(--border);border-radius:4px;height:5px;overflow:hidden">
+            <div style="width:${(allocPct*100).toFixed(1)}%;height:100%;background:${allocColor};border-radius:4px;transition:width 0.3s"></div>
+          </div>
+          <div style="font-size:var(--fs-2xs);color:${allocColor};margin-top:3px">
+            ${fmt(catAlloc,0)} allocated${overAlloc ? ` · <b>${fmt(catAlloc-envelope,0)} over</b>` : underAlloc ? ` · ${fmt(unallocated,0)} free` : ' · fully allocated'}
+          </div>` : ''}
+          <div class="bud-grp-spent" style="font-size:var(--fs-xs);margin-top:5px;color:${gsCol};font-variant-numeric:tabular-nums">
+            ${fmt(gs.spent,0)} spent${gs.cap > 0 ? ` of ${fmt(gs.cap,0)} · ${gs.left >= 0 ? `${fmt(gs.left,0)} left` : `<b>${fmt(-gs.left,0)} over</b>`}` : ''}
+          </div>
+        </div>
+        <button onclick="editGroupBudget('${budQ(group.label)}')" style="${BUD_BTN}">${envelope > 0 ? 'Edit' : 'Set envelope'}</button>
+      </div>`;
+
+    const catRows = group.cats.filter(cat => !(cat in lines.yearly)).map(cat => {
+      const monthly = bMap[cat] || 0;
+      const shareOfEnv = envelope > 0 && monthly > 0 ? (monthly / envelope * 100).toFixed(0) : null;
+      const spent = spentBy[cat] || 0;
+      const ratio = monthly > 0 ? spent / monthly : null;
+      const col   = BUD_COLOR[budStatus(ratio)];
+      const spentLine = (spent || monthly)
+        ? `<div class="bud-cat-spent" style="font-size:var(--fs-2xs);margin-top:2px;color:${col};font-variant-numeric:tabular-nums">${fmt(spent,0)} spent${monthly ? ` · ${spent <= monthly ? `${fmt(monthly-spent,0)} left` : `<b>${fmt(spent-monthly,0)} over</b>`}` : ' · no target'}</div>`
+        : '';
+      const bar = monthly > 0 ? budBar(ratio, col) : '';
+      return `<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 16px;border-top:1px solid var(--border)">
+        <div style="flex:1;padding-right:10px">
+          <div style="font-size:var(--fs-sm);font-weight:500;color:var(--text)">${cat}</div>
+          ${shareOfEnv ? `<div style="font-size:var(--fs-2xs);color:var(--muted)">${shareOfEnv}% of envelope</div>` : ''}
+          ${spentLine}${bar}
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <div style="text-align:right">
+            <div style="font-size:var(--fs-base);font-weight:700;font-variant-numeric:tabular-nums;color:${monthly ? 'var(--text)' : 'var(--muted)'}">${monthly ? fmt(monthly,0) : '—'}</div>
+            ${monthly ? `<div style="font-size:var(--fs-2xs);color:var(--muted)">${fmt(monthly*12,0)}/yr</div>` : ''}
+          </div>
+          <button data-edit="${escHtml(cat)}" onclick="editBudget('${budQ(cat)}')" style="${BUD_BTN}">Edit</button>
+        </div>
+      </div>`;
+    }).join('');
+
+    return `<div class="card" style="padding:0;margin-bottom:12px;overflow:hidden">${envHeader}${catRows}</div>`;
+  }).join('');
+
+  const yCats = Object.keys(lines.yearly);
+  const yearlyHTML = yCats.length ? `
+    <div class="card" id="budYearly" style="padding:0;margin-bottom:12px;overflow:hidden">
+      <div style="padding:12px 16px 8px;font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">Yearly budgets</div>
+      ${yCats.map(cat => {
+        const target = lines.yearly[cat], used = yearBy[cat] || 0, ratio = target > 0 ? used / target : null, col = BUD_COLOR[budStatus(ratio)];
+        return `<div class="bud-yearly-row" style="display:flex;align-items:center;justify-content:space-between;padding:9px 16px;border-top:1px solid var(--border)">
+          <div style="flex:1;padding-right:10px">
+            <div style="font-size:var(--fs-sm);font-weight:500;color:var(--text)">${cat}</div>
+            <div class="bud-yearly-used" style="font-size:var(--fs-2xs);margin-top:2px;color:${col};font-variant-numeric:tabular-nums">${fmt(used,0)} of ${fmt(target,0)} used this year${used > target ? ` · <b>${fmt(used-target,0)} over</b>` : ''}</div>
+            ${budBar(ratio ?? 0, col)}
+          </div>
+          <button data-edit="${escHtml(cat)}" onclick="editBudget('${budQ(cat)}')" style="${BUD_BTN}">Edit</button>
+        </div>`;
+      }).join('')}
+    </div>` : '';
+
+  const t = chk.total;
+  return `
+    <div class="month-nav" style="display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:12px">
+      <button onclick="budPrev()" ${budMonth === 0  ? 'disabled' : ''} aria-label="Previous month" style="min-width:44px;min-height:44px">←</button>
+      <span id="budMonthLabel" style="font-weight:700">${MONTHS_FULL[budMonth]} ${activeYear}</span>
+      <button onclick="budNext()" ${budMonth === 11 ? 'disabled' : ''} aria-label="Next month" style="min-width:44px;min-height:44px">→</button>
+    </div>
+    <div class="kpi-row" style="margin-bottom:14px">
+      <div class="kpi"><div class="kpi-label">Budget/mo</div><div class="kpi-value">${fmt(t.cap,0)}</div></div>
+      <div class="kpi"><div class="kpi-label">Spent</div><div class="kpi-value" style="color:${BUD_COLOR[budStatus(t.ratio)]}">${fmt(t.spent,0)}</div></div>
+      <div class="kpi"><div class="kpi-label">${t.cap - t.spent >= 0 ? 'Left' : 'Over'}</div><div class="kpi-value">${t.cap > 0 ? fmt(Math.abs(t.cap - t.spent),0) : '—'}</div></div>
+    </div>
+    <div style="font-size:var(--fs-2xs);color:var(--muted);margin-bottom:10px;padding:0 2px">
+      Each group has an <b>envelope</b> (total cap). Category budgets are allocations from that envelope. Spent is this month's confirmed euro expenses (mortgage excluded, as on the Dashboard). Yearly lines are checked on the year, below.
+    </div>
+    ${groupHTML}${yearlyHTML}`;
+}
+
+function budYearHTML(lines, byCatMonth) {
+  const el = monthsElapsed(activeYear, new Date());
+  const yp = budYearPlan(lines, byCatMonth, el, CAT_GROUPS);
+  const T = yp.total;
+  const tCol = T.diff >= 0 ? 'var(--green)' : 'var(--red)';
+  const lineRow = l => {
+    const ratio = l.plan > 0 ? l.spent / l.plan : null, col = BUD_COLOR[budStatus(ratio)];
+    const what = l.period === 'year'
+      ? `${fmt(l.spent,0)} of ${fmt(l.target,0)} (yearly)`
+      : `${fmt(l.spent,0)} of ${fmt(l.plan,0)} to date · ${fmt(l.target,0)}/mo`;
+    return `<div class="bud-yr-line" style="padding:9px 16px;border-top:1px solid var(--border)">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline">
+        <span style="font-size:var(--fs-sm);font-weight:500">${l.cat}${l.period === 'year' ? ' <span style="font-size:var(--fs-2xs);color:var(--muted)">yearly</span>' : ''}</span>
+        <span style="font-size:var(--fs-xs);font-weight:700;color:${l.diff >= 0 ? 'var(--green)' : 'var(--red)'};font-variant-numeric:tabular-nums;white-space:nowrap">${budDiffText(l.diff)}</span>
+      </div>
+      <div style="font-size:var(--fs-2xs);margin-top:2px;color:${col};font-variant-numeric:tabular-nums">${what}</div>
+      ${budBar(ratio ?? 0, col)}
+      <div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums">Forecast to year end ${fmt(l.forecast,0)} · plan ${fmt(l.yearPlan,0)}</div>
+    </div>`;
+  };
+  const groupHTML = yp.groups.map(g => {
+    const rows = yp.lines.filter(l => g.cats.includes(l.cat));
+    if (!rows.length && !g.spent && !g.monthlyCap) return '';
+    const ratio = g.plan > 0 ? g.spent / g.plan : null, col = BUD_COLOR[budStatus(ratio)];
+    return `<div class="card bud-yr-group" style="padding:0;margin-bottom:12px;overflow:hidden">
+      <div style="padding:12px 16px 8px">
+        <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap">
+          <span style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">${g.label}</span>
+          <span class="bud-yr-fc" style="font-size:var(--fs-sm);font-weight:700;color:${g.diff >= 0 ? 'var(--green)' : 'var(--red)'};font-variant-numeric:tabular-nums">${g.plan || g.forecast ? budDiffText(g.diff) : ''}</span>
+        </div>
+        <div style="font-size:var(--fs-xs);margin-top:4px;color:${col};font-variant-numeric:tabular-nums">${fmt(g.spent,0)} spent of ${fmt(g.plan,0)} planned to date</div>
+        ${budBar(ratio ?? 0, col)}
+        <div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums">Forecast to year end ${fmt(g.forecast,0)} · year plan ${fmt(g.yearPlan,0)}</div>
+      </div>
+      ${rows.map(lineRow).join('')}
+    </div>`;
+  }).join('');
+  const none = !yp.lines.length && !yp.groups.some(g => g.monthlyCap);
+  return `
+    <div style="text-align:center;font-weight:700;margin-bottom:12px" id="budYearLabel">${activeYear} plan${el > 0 && el < 12 ? ` · to ${MONTHS_FULL[el - 1]}` : ''}</div>
+    <div class="kpi-row" style="margin-bottom:14px">
+      <div class="kpi"><div class="kpi-label">Plan to date</div><div class="kpi-value">${fmt(T.plan,0)}</div></div>
+      <div class="kpi"><div class="kpi-label">Spent</div><div class="kpi-value">${fmt(T.spent,0)}</div></div>
+      <div class="kpi"><div class="kpi-label">Forecast</div><div class="kpi-value">${fmt(T.forecast,0)}</div></div>
+    </div>
+    <div id="budYearVerdict" style="text-align:center;font-weight:700;color:${tCol};margin-bottom:10px">${none ? '' : budDiffText(T.diff)}</div>
+    <div style="font-size:var(--fs-2xs);color:var(--muted);margin-bottom:10px;padding:0 2px">
+      Plan to date = monthly lines × months so far, yearly lines in full. Forecast = spent so far + monthly lines for the months left + each yearly line at its target (or what is spent, if more). Mortgage excluded.
+    </div>
+    ${none ? '<div class="card" style="padding:16px;color:var(--muted);font-size:var(--fs-sm)">No budget lines for ' + activeYear + ' yet.</div>' : groupHTML}`;
+}
+
+async function budCarryApply() {
+  try {
+    const [cur, prev] = await Promise.all([
+      dbGet('budget_targets', `?year=eq.${activeYear}&select=category,monthly_budget,period`),
+      dbGet('budget_targets', `?year=eq.${activeYear - 1}&select=category,monthly_budget,period`)
+    ]);
+    const rows = budCarryOver(cur, prev, activeYear);
+    if (!rows.length) { toast('Nothing to copy'); loadBudget(); return; }
+    if (!window.confirm(`Copy ${rows.length} budget line${rows.length === 1 ? '' : 's'} from ${activeYear - 1} to ${activeYear}?`)) return;
+    await dbPost('budget_targets', rows);
+    const today = new Date().toISOString().split('T')[0];
+    await dbPost('budget_history', rows.map(r => ({ year: r.year, category: r.category, monthly_budget: r.monthly_budget, effective_from: today }))).catch(() => {});
+    toast(`${activeYear} budget started ✓`);
+    loadBudget();
+  } catch(e) { toast('Error: ' + dbErrText(e)); }
+}
+
+// Small dialog: amount + Monthly / Yearly. Resolves { amount, period } or null.
+function budAsk(category, current, period) {
+  return new Promise(resolve => {
+    const d = document.createElement('dialog');
+    d.id = 'budEdit';
+    d.style.cssText = 'border:1px solid var(--border);border-radius:16px;background:var(--card);color:var(--text);padding:18px;width:min(92vw,360px);font-family:var(--font)';
+    let per = period;
+    d.innerHTML = `<form method="dialog" style="display:flex;flex-direction:column;gap:12px">
+      <div style="font-weight:700">${escHtml(category)} · ${activeYear}</div>
+      <div class="seg" role="tablist"><button type="button" data-period="month" class="${per === 'month' ? 'on' : ''}">Monthly</button><button type="button" data-period="year" class="${per === 'year' ? 'on' : ''}">Yearly</button></div>
+      <label style="font-size:var(--fs-xs);color:var(--muted)" id="budEdLabel"></label>
+      <input id="budEdAmt" type="text" inputmode="decimal" value="${current || ''}" style="min-height:44px;font-size:16px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text)">
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" id="budEdCancel" style="${BUD_BTN};min-height:44px">Cancel</button>
+        <button type="button" id="budEdSave" style="${BUD_BTN};min-height:44px;color:var(--accent-text);font-weight:700">Save</button>
+      </div></form>`;
+    const lab = () => { d.querySelector('#budEdLabel').textContent = per === 'year' ? 'Amount for the whole year (€)' : 'Amount per month (€)'; };
+    lab();
+    d.querySelectorAll('[data-period]').forEach(b => b.addEventListener('click', () => { per = b.dataset.period; d.querySelectorAll('[data-period]').forEach(x => x.classList.toggle('on', x === b)); lab(); }));
+    const done = v => { try { d.close(); } catch (e) {} d.remove(); resolve(v); };
+    d.querySelector('#budEdCancel').addEventListener('click', () => done(null));
+    d.querySelector('#budEdSave').addEventListener('click', () => done({ raw: d.querySelector('#budEdAmt').value, period: per }));
+    d.addEventListener('cancel', e => { e.preventDefault(); done(null); });
+    document.body.appendChild(d); d.showModal();
+  });
+}
+
 async function editBudget(category) {
   try {
-    const existing = await dbGet('budget_targets', `?year=eq.${activeYear}&category=eq.${encodeURIComponent(category)}&select=monthly_budget`);
+    const existing = await dbGet('budget_targets', `?year=eq.${activeYear}&category=eq.${encodeURIComponent(category)}&select=monthly_budget,period`);
     const current  = existing.length ? existing[0].monthly_budget : 0;
-    const input    = window.prompt(`Monthly budget for "${category}" (${activeYear}):`, current);
-    if (input === null) return;
-    const num = parseFloat(input.replace(',', '.'));
+    const was      = existing.length && existing[0].period === 'year' ? 'year' : 'month';
+    const ans      = await budAsk(category, current, was);
+    if (!ans) return;
+    const num = parseFloat(String(ans.raw).replace(',', '.'));
     if (isNaN(num) || num < 0) { toast('Invalid amount'); return; }
+    const row = { monthly_budget: num, period: ans.period };
     if (existing.length) {
-      await dbPatch('budget_targets', `?year=eq.${activeYear}&category=eq.${encodeURIComponent(category)}`, { monthly_budget: num });
+      await dbPatch('budget_targets', `?year=eq.${activeYear}&category=eq.${encodeURIComponent(category)}`, row);
     } else {
-      await dbPost('budget_targets', [{ year: activeYear, category, monthly_budget: num }]);
+      await dbPost('budget_targets', [{ year: activeYear, category, ...row }]);
     }
     const today = new Date().toISOString().split('T')[0];
     await dbPost('budget_history', [{ year: activeYear, category, monthly_budget: num, effective_from: today }]).catch(() => {});
