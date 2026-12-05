@@ -10,7 +10,7 @@ function fixtures(now = new Date()) {
   const day = (mOff, d) => iso(new Date(now.getFullYear(), now.getMonth() + mOff, Math.min(d, 28)));
   const A = (id, name, type, currency, sort, balance, extra = {}) => ({ id, name, type, currency, sort, balance,
     institution: extra.institution ?? 'Test Bank', short_name: extra.short_name ?? null, archived: !!extra.archived,
-    last_updated: extra.last_updated ?? day(0, 1), created_at: '2026-01-01T00:00:00Z' });
+    last_updated: extra.last_updated ?? day(0, 1), created_at: '2026-01-01T00:00:00Z', in_net_worth: extra.in_net_worth ?? true });
   const accounts = [
     A('a-deb1', 'Everyday Debit', 'debit', 'EUR', 1, 1520.40, { short_name: 'Debit', institution: 'Bank A' }),
     A('a-deb2', 'Second Debit', 'debit', 'EUR', 2, 310, { institution: 'Bank B' }),
@@ -22,6 +22,7 @@ function fixtures(now = new Date()) {
     A('a-house', 'House', 'property', 'EUR', 8, 300000, { institution: null }),
     A('a-mtg', 'Mortgage Principal', 'mortgage', 'EUR', 9, -200000, { institution: 'Lender Z' }),
     A('a-old', 'Old Account', 'debit', 'EUR', 10, 0, { archived: true }),
+    A('a-mgd', 'Managed Fund', 'investment', 'EUR', 11, 7777, { institution: 'Fund Co', short_name: 'Managed', in_net_worth: false }),   // managed for someone else: in no total
   ];
   const cats = [['Super','Mercado'],['Super','Tienda'],['Comida Fuera',null],['Cafe / Antojos',null],['Otros',null],
     ['Transporte','Gasolina'],['Transporte','Bus'],['Fiesta',null],['Salario',null],['House Expenses',null],['Mortgage Interest',null]]
@@ -59,6 +60,7 @@ function fixtures(now = new Date()) {
       { id: 2, type: 'rate', value: 3.5, effective_from: `${yr - 2}-01-01`, payment: 1000, notes: null },
     ],
     mortgage_payments: [],
+    account_history: [],
     recurring_rules: [],
     account_identifiers: [], balance_anchors: [], balance_checks: [], inbox_files: [], bank_statements: [], bank_lines: [], recon_proposals: [],
     recon_rules: [
