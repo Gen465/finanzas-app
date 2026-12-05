@@ -248,10 +248,10 @@
       font-weight: 700;
       font-variant-numeric: tabular-nums;
     }
-    .mv-banner { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:12px; margin-bottom:10px; align-items:start; }
+    .mv-banner { margin-bottom:10px; padding:12px 14px; }
     .mv-lab { font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted); margin-bottom:4px; }
     .mv-big { font-size:var(--fs-xl); font-weight:700; font-variant-numeric:tabular-nums; }
-    .mv-bud { min-width:0; border-left:1px solid var(--border); padding-left:12px; }
+    .mv-bud { min-width:0; }
     .mv-over { display:flex; flex-wrap:wrap; gap:2px 10px; font-size:var(--fs-sm); }
     .mv-over-link { background:none; border:0; padding:4px 0; min-height:32px; font:inherit; color:var(--red); cursor:pointer; text-align:left; -webkit-tap-highlight-color:transparent; }
     .mv-more, .mv-none.muted { color:var(--muted); font-size:var(--fs-sm); padding:4px 0; }
@@ -1737,15 +1737,15 @@ async function loadDashboard() {
         : `<div class="mv-over">${overList.slice(0, 3).map(overLink).join('')}${overList.length > 3 ? `<span class="mv-more">+${overList.length - 3} more</span>` : ''}</div>`;
       const statsBar = `
         <div class="card mv-banner" id="mvBanner">
-          <div class="mv-sav"><div class="mv-lab">Savings rate</div><div class="mv-big" id="mvSav" style="color:${savColor}">${savRate !== null ? pct(savRate) : '—'}</div></div>
           <div class="mv-bud"><div class="mv-lab">Over budget in:</div>${overHtml}</div>
         </div>
         <div class="mv-tiles">
           <div class="kpi mv-t"><div class="kpi-label">Cash income</div><div class="kpi-value green">${fmt(cashIncome,0)}</div></div>
           <div class="kpi mv-t"><div class="kpi-label">Spent</div><div class="kpi-value red">${fmt(totalExpExclMtg,0)}</div><div class="mv-sub">${fmt(totalExpAll,0)} with mortgage</div></div>
           <div class="kpi mv-t"><div class="kpi-label">vs Budget</div><div class="kpi-value" style="color:${vsBdgtC}">${vsBudget !== null ? pct(vsBudget) : '—'}</div></div>
-          <div class="kpi mv-t mv-w"><div class="kpi-label">Interest</div><div class="kpi-value" style="color:${mFlow.interest < 0 ? 'var(--red)' : 'var(--teal)'}">${mFlow.interest ? fmt(mFlow.interest,0) : '—'}</div></div>
-          <div class="kpi mv-t mv-w"><div class="kpi-label">Market</div><div class="kpi-value" style="color:${mktNet < 0 ? 'var(--red)' : 'var(--teal)'}">${mktNet ? fmt(mktNet,0) : '—'}</div></div>
+          <div class="kpi mv-t"><div class="kpi-label">Savings rate</div><div class="kpi-value" id="mvSav" style="color:${savColor}">${savRate !== null ? pct(savRate) : '—'}</div></div>
+          <div class="kpi mv-t"><div class="kpi-label">Interest</div><div class="kpi-value" style="color:${mFlow.interest < 0 ? 'var(--red)' : 'var(--teal)'}">${mFlow.interest ? fmt(mFlow.interest,0) : '—'}</div></div>
+          <div class="kpi mv-t"><div class="kpi-label">Market</div><div class="kpi-value" style="color:${mktNet < 0 ? 'var(--red)' : 'var(--teal)'}">${mktNet ? fmt(mktNet,0) : '—'}</div></div>
         </div>`;
 
       // Top 10
