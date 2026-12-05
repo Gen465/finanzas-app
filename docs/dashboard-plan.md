@@ -29,7 +29,8 @@ Valuacion, a one-off house adjustment category.
 | 8 | Wealth: gain and return worked out, never typed; "+-€" sign bug; edit box shows saved values. Cost basis moves to the account page (`docs/p3b-accounts-plan.md`). | built: money put in comes from history + transfers, merged 2026-12-05 |
 | 9 | Wealth: "money put in" line steps up with each deposit instead of a flat line; chart as money in + growth on top. | built, merged 2026-12-05 |
 | 10 | Wealth: interest and market gains as two separate charts; follow the selected year with an "All time" switch; drop the "1Money" hint. | built, merged 2026-12-05 |
-| 12 | **Budget: one yearly plan in monthly slices** (owner agreed 2026-12-05). Spec 12a below. | spec ready; migration applied 2026-12-05 (owner OK); build after the Month view merge |
+| 12 | **Budget: one yearly plan in monthly slices** (owner agreed 2026-12-05). Spec 12a below. | built (Sonnet), reviewed, merged 2026-12-05; follow-up 12b (flexible groups) |
+| 12b | **Flexible groups** (owner, 2026-12-05: option B): the group total is the limit, categories are guides shown amber when above, also on the Dashboard; no envelope boxes. Spec 12b below. | spec ready |
 | 15 | **Planned yearly bills + "Coming up"** (owner agreed 2026-12-05). Spec 15 below; after 12a. | spec ready |
 | 16 | **Unpaid VvE tracked as a debt** (owner, 2026-12-05): account "VvE owed" (credit-card type, opening 0 at end of October), entries for November and December, a monthly recurring entry from January; its balance follows its entries once item 15 is built (until then it is set by hand). Paying it = a transfer into it. | data done; balance rule in item 15 |
 | 17 | **Update investment values from the phone + reminder; one Savings box; period returns** (owner agreed 2026-12-05: b + c; a = values sent to Claude stays possible). Spec 17 below; after 12a and 15. | spec ready |
@@ -365,3 +366,25 @@ is replaced by:
 - The € lines stay: Money put in, Value, Growth (value − money put in).
 - Pure functions in `<wealth-pure>` (`whPeriodReturn(b, fromDate, toDate)`, `whAnnualised(b)`), unit-tested with a deposit in
   the middle of a period, a withdrawal, a loss, an unknown start, and agreement with the year-end table.
+
+## Spec: item 12b, Flexible groups (categories are guides, the group is the limit)
+
+Owner's choice (2026-12-05, option B): moving money between categories of the same group is fine while the group holds.
+Budget tab and Dashboard, shared logic in `<budget-pure>`. No schema change.
+- **Group limit** = sum of its monthly category lines (yearly lines are not part of the monthly group limit). A `_grp_`
+  envelope counts only when the group has no monthly category lines (kept for old data); the envelope box / "Set
+  envelope" button is **hidden** when the group has monthly category lines.
+- **Status:** group over its limit → **red** (over). A category above its line while its group is within → **amber**
+  ("above guide, covered by the group"). Category above its line and group over → red. Thresholds for "nearly" (>80%)
+  stay as today for the group only.
+- **Month view banner (Dashboard):** right side lists **red** groups first ("Discretionary +€X", tap opens Activity on the
+  month filtered to that group's categories if Activity can filter several categories, otherwise to the month with
+  type Expense), then **amber** lines "Above guide: <Category> +€X (covered)" (tap opens Activity on that category and
+  month); at most 3 rows + "+N more". No red group → first line "✓ All groups within budget" (green); with no budgets "No
+  budgets set". A yearly line appears (red) only when its year so far is over, as in 12a.
+- **Category Summary (Dashboard Month view)** and the **Budget tab Month view**: category rows use the same red / amber /
+  green; group header rows red / green.
+- **vs Budget tile**: unchanged (total monthly spending ÷ total monthly lines).
+- Unit tests (`tests/budget-plan.test.js`): amber when covered, red when the group is over, envelope only without category
+  lines, yearly categories outside the group limit. ui-smoke: extend `budgetPlan` / `monthView` (amber line on the banner,
+  red group, no envelope box when lines exist). Whole suite passes.
