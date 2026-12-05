@@ -2676,6 +2676,8 @@ async function activityTab(browser) {
   ok(/^Spent ?588 € ?1\.588/.test(at[1]) && /^Net ?912/.test(at[2]), `adding a 100 entry moves the tiles (${at.join(' | ')})`);
   await page.evaluate(() => { txTypes = ['Expense']; txCatF = 'Super'; loadTransactions(); }); await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(OUT, 'activity-selection.png') });
+  const other = (await page.$$eval('.tx-sel-other', e => e.map(x => x.textContent.trim()))).join(' | ');
+  ok(/−350,00 MX\$ in MXN, not in the EUR total|−MX\$350,00 in MXN, not in the EUR total|350.*MXN, not in the EUR total/.test(other), `Selection says the pesos entry is not in the € total (${other})`);
   await page.evaluate(() => { txTypes = []; txCatF = ''; loadTransactions(); }); await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(OUT, 'activity-nofilter.png'), fullPage: true });
   ok((await fitsPhone(page)).length === 0, 'tiles, filters and Selection card fit the phone');
