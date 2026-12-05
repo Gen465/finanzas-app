@@ -340,6 +340,8 @@ One phase (or one sub-task) per session; start fresh sessions instead of one lon
 
 ## Status
 
+Dashboard improvements (2026-12-05): list kept in `docs/dashboard-plan.md`, discussed one item at a time. Found: interest is stored as the category `Intereses`, but the code checks the sub-category, so interest is counted as cash income today. Nothing built yet.
+
 | Phase | State | Notes |
 |---|---|---|
 | Design skills installed | done | `.claude/skills/` (apple-design, hallmark, impeccable text-only); see `.claude/skills/SOURCES.md` |
