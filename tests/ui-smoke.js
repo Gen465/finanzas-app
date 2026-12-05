@@ -894,7 +894,12 @@ async function inbox(browser) {
   ok(/No files yet/.test(await page.textContent('#ibList')) && await page.isVisible('#ibDrop [data-act="pick"]'), 'Inbox shows the upload area and an empty list');
   const upload = async (name, body, mimeType) => {
     await page.setInputFiles('#ibInput', { name, mimeType, buffer: Buffer.isBuffer(body) ? body : Buffer.from(body) });
-    await page.waitForFunction(() => { const b = document.querySelector('#ibDrop [data-act="pick"]'); return b && !b.disabled && document.querySelectorAll('.ib-note').length > 0; });
+    // Done = upload finished (pick enabled, notes shown) AND the reconcile run that a parse starts has made its last write:
+    // ibUploadAll redraws the inbox, then runs rqRun, whose bcSettled POSTs balance_checks; .rq-run is enabled again only after that.
+    await page.waitForFunction(() => {
+      const b = document.querySelector('#ibDrop [data-act="pick"]'), r = document.querySelector('#rqBox .rq-run');
+      return b && !b.disabled && document.querySelectorAll('.ib-note').length > 0 && r && !r.disabled;
+    });
     return page.$$eval('.ib-note', e => e.map(x => x.textContent.replace(/\s+/g, ' ')));
   };
   const db = rest.db;
@@ -1028,7 +1033,12 @@ async function inboxAbn(browser) {
   const db = rest.db;
   const upload = async (name, body, mimeType) => {
     await page.setInputFiles('#ibInput', { name, mimeType, buffer: Buffer.from(body) });
-    await page.waitForFunction(() => { const b = document.querySelector('#ibDrop [data-act="pick"]'); return b && !b.disabled && document.querySelectorAll('.ib-note').length > 0; });
+    // Done = upload finished (pick enabled, notes shown) AND the reconcile run that a parse starts has made its last write:
+    // ibUploadAll redraws the inbox, then runs rqRun, whose bcSettled POSTs balance_checks; .rq-run is enabled again only after that.
+    await page.waitForFunction(() => {
+      const b = document.querySelector('#ibDrop [data-act="pick"]'), r = document.querySelector('#rqBox .rq-run');
+      return b && !b.disabled && document.querySelectorAll('.ib-note').length > 0 && r && !r.disabled;
+    });
     return page.$$eval('.ib-note', e => e.map(x => x.textContent.replace(/\s+/g, ' ')));
   };
   let notes = await upload('abn-export.tsv', file, 'text/tab-separated-values');
