@@ -483,3 +483,10 @@ Tests: unit tests for the simulation (cash first then withdrawals, buffer + fixe
 growth before withdrawal, haircut, cap, managed accounts excluded, card / debt balances subtracted, request date with
 10 working days skipping weekends); ui-smoke step `runwayV2` (the 2 × 2 grid, next withdrawal line, toggles, fits the
 phone, no JS errors).
+
+### Item 15 data (2026-12-05, owner OK, live database)
+The owner's 8 planned bills are yearly recurring rules (amounts = 2026 estimates, editable in Settings → Recurring), each
+with its own sub-category so a payment is recognised: Fixed / Income Tax; House / Municipal Taxes, Water, Energy Settlement
+("amount unknown"; its own sub-category so the monthly energy payment is not taken for it); Suscripciones / NFL Game Pass,
+Privium, Microsoft 365, Cookidoo (the matching 2026 entries got the same sub-categories). Start dates are their 2027 dates
+(no back-filled expected entries). "VvE owed" is listed in `account_config.debt_trackers`.
