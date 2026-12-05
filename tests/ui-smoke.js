@@ -1994,7 +1994,7 @@ async function yearSources(browser) {
   ok(/Savings Rate ?57\.1%/.test(top[2]), `Savings rate = (cash − all expenses incl. mortgage) ÷ cash (${top[2]})`);
   const ret = (await page.textContent('#yrMoneyReturn')).replace(/\s+/g, ' ');
   ok(/11 € a month/.test(ret) && /2\.1% a year on 6\.200 €/.test(ret), `money earned per month and a year on EUR savings + investments (${ret.trim()})`);
-  const sr = await page.$$eval('tr', rows => (rows.find(r => /^Cash Income/.test(r.textContent.trim())) || {}).textContent || '');
+  const sr = await page.$$eval('tr', rows => (rows.find(r => /^Cash income/.test(r.textContent.trim())) || {}).textContent || '');
   ok(/2\.500/.test(sr) && /2\.600/.test(sr) && !/2\.510/.test(sr), 'table: Cash Income per month leaves interest out');
   ok((await fitsPhone(page)).length === 0, 'the new tiles fit the phone');
   await page.screenshot({ path: path.join(OUT, 'year-sources.png'), fullPage: false, clip: await page.$eval('.view-toggle', e => { const r = e.getBoundingClientRect(); return { x: 0, y: Math.max(0, r.top + scrollY - 8), width: 390, height: 520 }; }) }).catch(() => shot(page, 'year-sources'));
@@ -2002,6 +2002,68 @@ async function yearSources(browser) {
   const mon = (await page.textContent('#dashContent')).replace(/\s+/g, ' ');
   ok(/Cash Income 2\.500/.test(mon), 'Month view: interest is no longer counted as cash income');
   await page.click('.nav-btn[data-tab="transactions"]'); await page.waitForTimeout(400);
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+// ── Dashboard Year view: the three tables (cash flow, net worth change, walk back) ──
+function seedYearTables(db) {
+  seedYearSources(db);
+  const { syncTx } = require('./fake-rest');
+  const add = (date, type, account_id, amount, category) => db.transactions.push(syncTx(db, { id: require('crypto').randomUUID(), date, type, account_id, amount, category,
+    sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null,
+    recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z' }));
+  add('2025-11-10', 'Income', 'a-deb1', 2000, 'Salario'); add('2025-12-10', 'Income', 'a-deb1', 2000, 'Salario');
+  add('2025-11-12', 'Expense', 'a-deb1', 300, 'Super'); add('2025-12-12', 'Expense', 'a-deb1', 500, 'Super');
+  add('2025-12-15', 'Expense', 'a-deb1', 400, 'Mortgage Principal'); add('2025-12-15', 'Expense', 'a-deb1', 200, 'Mortgage Interest');
+  add('2026-10-20', 'Expense', 'a-deb1', 40, 'Valuacion');      // a market loss, entered as an expense
+  add('2026-11-05', 'Expense', 'a-deb1', 600, 'Mortgage Principal'); add('2026-11-05', 'Expense', 'a-deb1', 250, 'Mortgage Interest');
+  db.mortgage_events.push({ id: 9, type: 'house_value', value: 310000, effective_from: '2026-10-01', payment: null, notes: null });   // +10.000 in Oct-26
+}
+async function yearTables(browser) {
+  console.log('\n— Dashboard Year view: three tables');
+  const { page, ctx, errors } = await newPage(browser, { now: NOW_YS, seed: seedYearTables, deviceScaleFactor: 2 });
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
+  const num = t => { const x = t.replace(/[^\d,−-]/g, '').replace(',', '.').replace('−', '-'); return x === '' || x === '-' ? 0 : +x; };
+  const grab = async () => page.evaluate(() => {
+    const cards = [...document.querySelectorAll('#dashContent .card')].filter(c => c.querySelector('table'));
+    return cards.map(c => ({ title: c.querySelector('.card-title').textContent.replace(/\s+/g, ' ').trim(),
+      rows: [...c.querySelectorAll('tbody tr')].map(r => [...r.children].map(x => x.textContent.replace(/\s+/g, ' ').trim())) }));
+  });
+  const rowOf = (card, re) => (card.rows.find(r => re.test(r[0])) || []).slice(1);
+  const check = async label => {
+    const cards = (await grab()).filter(c => /Category Breakdown|Cash flow|Net worth change/.test(c.title));
+    ok(cards.length === 3 && /Category Breakdown/.test(cards[0].title) && /Cash flow/.test(cards[1].title) && /Net worth change/.test(cards[2].title), `${label}: the three cards exist, in order`);
+    const [t1, t2, t3] = cards;
+    ok(!t1.rows.some(r => /^(Net|Cash Income|Savings Rate|Net Worth)/i.test(r[0])) && t1.rows.some(r => /^Total \(excl\. mtg\)/.test(r[0])), `${label}: table 1 ends at Total (excl. mtg), no Net / Cash Income / Net Worth rows`);
+    const cash = rowOf(t2, /^Cash income/).map(num), sp = rowOf(t2, /^− Spending/).map(num), mt = rowOf(t2, /^− Mortgage/).map(num), net = rowOf(t2, /^= Net/).map(num);
+    ok(cash.length > 0 && cash.every((c, i) => c - sp[i] - mt[i] === net[i]), `${label}: cash income − spending − mortgage = net in every column`);
+    ok(rowOf(t2, /^− Spending/).join() === rowOf(t1, /^Total \(excl\. mtg\)/).join(), `${label}: table 2 spending = table 1 total`);
+    const parts = ['Net \\(cash', '\\+ Principal', '\\+ Interest', '\\+ Market', '\\+ House'].map(k => rowOf(t3, new RegExp('^' + k)).map(num));
+    const chg = rowOf(t3, /^= Change/).map(num);
+    ok(chg.length > 0 && chg.every((c, i) => parts.reduce((s, r) => s + r[i], 0) === c), `${label}: table 3 rows add up to the change`);
+    return { t3, chg, nw: rowOf(t3, /^Net worth \(end/).map(num) };
+  };
+  await page.evaluate(() => setDashView('year')); await page.waitForSelector('#yrNwChange');
+  const hero = num(await page.textContent('#nwHeroVal'));
+  const y26 = await check('2026');
+  ok(y26.nw[y26.nw.length - 1] === hero, `2026: the last column's net worth is the hero net worth (${y26.nw[y26.nw.length - 1]} = ${hero})`);
+  const hdr = (await page.$$eval('#yrNwChange thead th', e => e.map(x => x.textContent.trim()))).slice(1);
+  ok(hdr.join() === 'Sep,Oct,Nov', `2026: columns are the months with data (${hdr})`);
+  ok(JSON.stringify(rowOf(y26.t3, /^\+ House/).map(num)) === '[0,10000,0]', '2026: house value change shows in October');
+  ok((await page.$$('#yrNwChange .nw-blur-val')).length > 0, 'table 3 values hide with the eye button');
+  ok((await fitsPhone(page)).length === 0, 'the tables fit the phone');
+  await page.evaluate(() => document.getElementById('yrCashFlow').scrollIntoView());
+  await page.screenshot({ path: path.join(OUT, 'year-tables.png'), clip: await page.$eval('#yrCashFlow', e => { const r = e.getBoundingClientRect(); return { x: 0, y: Math.max(0, r.top - 4), width: 390, height: 640 }; }) }).catch(() => shot(page, 'year-tables'));
+  // previous year: December is today's net worth minus every change since
+  await page.evaluate(() => selectYear(2025)); await page.waitForFunction(() => /2025/.test((document.querySelector('#yrNwChange .card-title') || {}).textContent || ''));
+  const y25 = await check('2025');
+  const hdr25 = (await page.$$eval('#yrNwChange thead th', e => e.map(x => x.textContent.trim()))).slice(1);
+  const iDec = hdr25.indexOf('Dic');
+  const since = y26.chg.reduce((s, c) => s + c, 0);   // Jan–Aug 2026 have no entries, so the 2026 table holds every change since December
+  ok(iDec >= 0 && Math.abs(y25.nw[iDec] - (hero - since)) <= 2,   // cells are whole euros, so sums of rounded cells can be off by 1
+     `2025: December = today's net worth − the changes since (${y25.nw[iDec]} = ${hero} − ${since})`);
+  ok(Math.abs(y25.nw[hdr25.indexOf('Nov')] - (y25.nw[iDec] - y25.chg[iDec])) <= 1, "2025: November = December − December's change");
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 }
@@ -2021,7 +2083,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, yearTables, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
