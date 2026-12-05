@@ -340,7 +340,7 @@ One phase (or one sub-task) per session; start fresh sessions instead of one lon
 
 ## Status
 
-Dashboard improvements (2026-12-05): list kept in `docs/dashboard-plan.md`, discussed one item at a time. Found: interest is stored as the category `Intereses`, but the code checks the sub-category, so interest is counted as cash income today. Nothing built yet.
+Dashboard improvements (2026-12-05): list kept in `docs/dashboard-plan.md`, discussed one item at a time. Items 1–2 built on `master` (Year view: income by source + money earned; one savings-rate rule; interest is the category `Intereses`, now fixed in Dashboard and Activity). Pure `<inc-pure>`; tests `tests/income-split.test.js` (12), `ui-smoke` step `yearSources`. Waiting for the owner's look on the phone. Runway still counts interest as cash income on purpose (it is real money). Known flaky: `ui-smoke` inbox "duplicate file refused" failed once in ~9 runs, with and without this change.
 
 | Phase | State | Notes |
 |---|---|---|

@@ -248,6 +248,16 @@
       font-weight: 700;
       font-variant-numeric: tabular-nums;
     }
+    .yr-src { margin: -2px 0 14px; }
+    .yr-src-label { font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 2px 6px; }
+    .yr-src-row { gap: 6px; margin-bottom: 6px; }
+    .yr-src-row .kpi { padding: 9px 4px; }
+    .yr-src-row .kpi-value { font-size: var(--fs-sm); }
+    .yr-src-note { font-size: var(--fs-2xs); color: var(--muted); margin-top: 2px; }
+    .yr-ret { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+    .yr-ret-label { font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .yr-ret-val { font-size: var(--fs-sm); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--teal); }
+    .yr-ret-sub { flex-basis: 100%; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
     .green { color: var(--green); }
     .red   { color: var(--red); }
     .blue  { color: var(--accent-2); }
@@ -1116,6 +1126,38 @@ function homeEquity(accts, ccy) {
   return { value, debt, equity: value - debt, ltv: value > 0 ? debt / value : null, house, debts, has: house.length + debts.length > 0 };
 }
 // </equity-pure>
+
+// <inc-pure>
+// Where income came from. Interest is the category 'Intereses' (the sub-category test stays for older rows);
+// market = 'Valuacion' (paper gains on investments). Everything else is cash income (salary, refunds, other).
+function incKind(r) {
+  if (!r) return 'cash';
+  if (r.category === 'Valuacion') return 'market';
+  if (r.category === 'Intereses' || r.sub_category === 'Intereses') return 'interest';
+  return 'cash';
+}
+function incSplit(rows) {
+  const o = { cash: 0, interest: 0, market: 0 };
+  (rows || []).forEach(r => { o[incKind(r)] += +r.amount || 0; });
+  return o;
+}
+// Savings rate (owner, 2026-12-05): (cash income − all expenses, the whole mortgage payment included) ÷ cash income.
+// Interest and market gains are never income here; principal is not counted as saving (it is not liquid).
+function savingsRate(cash, expenses) { return cash > 0 ? (cash - expenses) / cash : null; }
+// Calendar months of `year` that have started by `now`: 12 for a past year, 0 for a future one.
+function monthsElapsed(year, now) {
+  const y = now.getFullYear();
+  return year < y ? 12 : year > y ? 0 : now.getMonth() + 1;
+}
+// What the money earned: (interest + market) per month, and that × 12 as a share of today's capital
+// (EUR savings + investment balances). An estimate: the capital at the start of the year is not stored.
+function moneyReturn(earned, months, capital) {
+  const perMonth = months > 0 ? earned / months : null;
+  const pctYear  = perMonth !== null && capital > 0 ? perMonth * 12 / capital : null;
+  return { perMonth, pctYear };
+}
+const isCapitalAcct = a => a && !a.archived && a.currency === BASE_CCY && (a.type === 'savings' || a.type === 'investment');
+// </inc-pure>
 const ACCT_SELECT = 'id,name,type,currency,institution,sort,short_name,archived,balance,last_updated';
 
 // Fetch accounts (fresh balances) and rebuild the lookups and groups.
@@ -1410,12 +1452,9 @@ async function loadDashboard() {
 
       const MTG_CATS = new Set(['Mortgage Principal','Mortgage Interest']);
 
-      const cashIncome = txIncRaw
-        .filter(r => r.category !== 'Valuacion' && r.sub_category !== 'Intereses')
-        .reduce((s, r) => s + +r.amount, 0);
-      const valIncome = txIncRaw
-        .filter(r => r.category === 'Valuacion' || r.sub_category === 'Intereses')
-        .reduce((s, r) => s + +r.amount, 0);
+      const incM       = incSplit(txIncRaw);
+      const cashIncome = incM.cash;
+      const valIncome  = incM.interest + incM.market;
 
       const txExpNonMtg     = txExpRaw.filter(r => !MTG_CATS.has(r.category));
       const txExpMtg        = txExpRaw.filter(r =>  MTG_CATS.has(r.category));
@@ -1469,7 +1508,7 @@ async function loadDashboard() {
 
       // Stats bar
       const totalExpAll = totalExpExclMtg + mortgageTotal;
-      const savRate  = cashIncome > 0 ? (cashIncome - totalExpAll) / cashIncome : null;
+      const savRate  = savingsRate(cashIncome, totalExpAll);
       const savColor = savRate === null ? 'var(--muted)' : savRate >= 0 ? 'var(--green)' : 'var(--red)';
       const vsBdgtC  = vsBudget === null ? '' : vsBudget > 1 ? 'var(--red)' : vsBudget > 0.8 ? 'var(--yellow)' : 'var(--green)';
       const statsBar = `
@@ -1688,9 +1727,11 @@ async function loadDashboard() {
 
       const totalInc = txInc.reduce((s, r) => s + +r.amount, 0);
       const totalExp = txExp.reduce((s, r) => s + +r.amount, 0);
-      const netSav   = totalInc - totalExp;
-      const savRate  = totalInc > 0 ? netSav / totalInc : null;
+      const incY     = incSplit(txInc);
+      const savRate  = savingsRate(incY.cash, totalExp);
       const isEmpty  = totalInc === 0 && totalExp === 0;
+      const capital  = accounts.filter(isCapitalAcct).reduce((s, a) => s + +a.balance, 0);
+      const ret      = moneyReturn(incY.interest + incY.market, monthsElapsed(activeYear, new Date()), capital);
 
       // Monthly buckets
       const mInc = {}, mExp = {};
@@ -1702,8 +1743,7 @@ async function loadDashboard() {
       const mIncCash = {};
       MONTHS_ES.forEach(m => { mIncCash[`${m}-${yr}`] = 0; });
       txInc.forEach(r => {
-        if (r.category === 'Valuacion') return;
-        if (r.sub_category === 'Intereses') return;
+        if (incKind(r) !== 'cash') return;
         if (r.month_year in mIncCash) mIncCash[r.month_year] += +r.amount;
       });
 
@@ -1811,7 +1851,7 @@ async function loadDashboard() {
         return `<td style="${TD};font-weight:700;font-size:var(--fs-sm);color:${n>=0?'var(--green)':'var(--red)'};font-variant-numeric:tabular-nums">${fmt(n,0)}</td>`;
       }).join('');
       const savRateCells = activeMonths.map(mk => {
-        const r = mIncCash[mk] > 0 ? (mIncCash[mk] - mExp[mk]) / mIncCash[mk] : null;
+        const r = savingsRate(mIncCash[mk], mExp[mk]);
         const color = r === null ? 'var(--muted)' : r >= 0 ? 'var(--green)' : 'var(--red)';
         return `<td style="${TD};font-weight:700;font-size:var(--fs-sm);color:${color};font-variant-numeric:tabular-nums">${r !== null ? pct(r) : '—'}</td>`;
       }).join('');
@@ -1823,6 +1863,19 @@ async function loadDashboard() {
           <div class="kpi"><div class="kpi-label">Income YTD</div><div class="kpi-value green">${fmt(totalInc)}</div></div>
           <div class="kpi"><div class="kpi-label">Expenses YTD</div><div class="kpi-value red">${fmt(totalExp)}</div></div>
           <div class="kpi"><div class="kpi-label">Savings Rate</div><div class="kpi-value ${savRate===null?'':savRate>=0?'green':'red'}">${pct(savRate)}</div></div>
+        </div>
+        <div class="yr-src">
+          <div class="yr-src-label">Income YTD came from</div>
+          <div class="kpi-row yr-src-row">
+            <div class="kpi"><div class="kpi-label">Cash</div><div class="kpi-value green">${fmt(incY.cash)}</div><div class="yr-src-note">salary &amp; other</div></div>
+            <div class="kpi"><div class="kpi-label">Interest</div><div class="kpi-value" style="color:var(--teal)">${incY.interest ? fmt(incY.interest) : '—'}</div><div class="yr-src-note">paid to you</div></div>
+            <div class="kpi"><div class="kpi-label">Market</div><div class="kpi-value" style="color:${incY.market < 0 ? 'var(--red)' : 'var(--teal)'}">${incY.market ? fmt(incY.market) : '—'}</div><div class="yr-src-note">on paper</div></div>
+          </div>
+          <div class="yr-ret" id="yrMoneyReturn">
+            <span class="yr-ret-label">Your money earned</span>
+            <span class="yr-ret-val">${ret.perMonth !== null ? fmt(ret.perMonth) + ' a month' : '—'}</span>
+            ${ret.pctYear !== null ? `<span class="yr-ret-sub nw-blur-val">≈ ${pct(ret.pctYear)} a year on ${fmt(capital)} in savings &amp; investments</span>` : ''}
+          </div>
         </div>
 
         ${!isEmpty ? `
@@ -2561,8 +2614,9 @@ async function loadTransactions() {
     // KPI totals (EUR rows only; pesos rows are listed but never summed into EUR)
     const baseTxs      = allTxs.filter(r => r.currency === BASE_CCY);
     const incomeAll    = baseTxs.filter(r => r.type === 'Income');
-    const cashIncomeTx = incomeAll.filter(r => r.category !== 'Valuacion' && r.sub_category !== 'Intereses').reduce((s, r) => s + +r.amount, 0);
-    const valIncomeTx  = incomeAll.filter(r => r.category === 'Valuacion'  || r.sub_category === 'Intereses').reduce((s, r) => s + +r.amount, 0);
+    const incA         = incSplit(incomeAll);
+    const cashIncomeTx = incA.cash;
+    const valIncomeTx  = incA.interest + incA.market;
     const expense      = baseTxs.filter(r => r.type === 'Expense').reduce((s, r) => s + +r.amount, 0);
     const net          = cashIncomeTx - expense;
 

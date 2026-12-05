@@ -1969,6 +1969,43 @@ async function accountPage(browser) {
   await ctx.close();
 }
 
+// ── Dashboard Year view: where income came from (fixed clock 20 Nov 2026; fixtures fill Sep–Nov) ──
+const NOW_YS = new Date(2026, 10, 20, 10, 0, 0);
+function seedYearSources(db) {
+  const { syncTx } = require('./fake-rest');
+  const add = (date, account_id, amount, category) => db.transactions.push(syncTx(db, { id: require('crypto').randomUUID(), date, type: 'Income', account_id, amount, category,
+    sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null,
+    recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z' }));
+  ['2026-09-30', '2026-10-31', '2026-11-15'].forEach(d => add(d, 'a-pot', 10, 'Intereses'));   // interest as stored in the data: a category
+  add('2026-09-12', 'a-brk', 90, 'Valuacion');
+  add('2026-10-04', 'a-deb1', 100, 'Otros');
+}
+async function yearSources(browser) {
+  console.log('\n— Dashboard Year view: income by source, savings rate, money earned');
+  const { page, ctx, errors } = await newPage(browser, { now: NOW_YS, seed: seedYearSources, deviceScaleFactor: 2 });
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
+  await page.evaluate(() => setDashView('year')); await page.waitForSelector('.yr-src');
+  const tiles = await page.$$eval('.yr-src-row .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  ok(/^Cash ?7\.600/.test(tiles[0]), `Cash = salary + other, without interest or market (${tiles[0]})`);
+  ok(/^Interest ?30 /.test(tiles[1]), `Interest = the Intereses category (${tiles[1]})`);
+  ok(/^Market ?90 /.test(tiles[2]), `Market = Valuacion (${tiles[2]})`);
+  const top = await page.$$eval('.kpi-row:not(.yr-src-row) .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  ok(/Income YTD ?7\.720/.test(top[0]), `Income YTD is still all income, and equals the three tiles (${top[0]})`);
+  ok(/Savings Rate ?57\.1%/.test(top[2]), `Savings rate = (cash − all expenses incl. mortgage) ÷ cash (${top[2]})`);
+  const ret = (await page.textContent('#yrMoneyReturn')).replace(/\s+/g, ' ');
+  ok(/11 € a month/.test(ret) && /2\.1% a year on 6\.200 €/.test(ret), `money earned per month and a year on EUR savings + investments (${ret.trim()})`);
+  const sr = await page.$$eval('tr', rows => (rows.find(r => /^Cash Income/.test(r.textContent.trim())) || {}).textContent || '');
+  ok(/2\.500/.test(sr) && /2\.600/.test(sr) && !/2\.510/.test(sr), 'table: Cash Income per month leaves interest out');
+  ok((await fitsPhone(page)).length === 0, 'the new tiles fit the phone');
+  await page.screenshot({ path: path.join(OUT, 'year-sources.png'), fullPage: false, clip: await page.$eval('.view-toggle', e => { const r = e.getBoundingClientRect(); return { x: 0, y: Math.max(0, r.top + scrollY - 8), width: 390, height: 520 }; }) }).catch(() => shot(page, 'year-sources'));
+  await page.evaluate(() => setDashView('month')); await page.waitForSelector('.kpi');
+  const mon = (await page.textContent('#dashContent')).replace(/\s+/g, ' ');
+  ok(/Cash Income 2\.500/.test(mon), 'Month view: interest is no longer counted as cash income');
+  await page.click('.nav-btn[data-tab="transactions"]'); await page.waitForTimeout(400);
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -1984,7 +2021,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

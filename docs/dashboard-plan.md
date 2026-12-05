@@ -19,8 +19,8 @@ Valuacion, a one-off house adjustment category.
 
 | # | Item | Status |
 |---|---|---|
-| 1 | **Year view: income split.** Under Income YTD / Expenses YTD, add tiles: *Cash income*, *Interest*, *Market*, and a 4th tile on how capital worked (return). Fix the interest test (category, not sub-category) everywhere at the same time. | discussing |
-| 2 | **Savings rate, one rule everywhere.** Cash income only on top; mortgage principal counted as saving, not spending (owner to decide). Same rule in the tiles, the table and the Month view. | discussing |
+| 1 | **Year view: income split.** Row "Income YTD came from": *Cash* (salary + other, one tile), *Interest* (category Intereses), *Market* (Valuacion entries, as they are until the investment documents are loaded; entries cannot be negative, so losses do not show yet), then a slim line "Your money earned €X a month · ≈ Y% a year on €Z in savings & investments" (estimate: today's EUR savings + investment balances). Interest test fixed everywhere (Dashboard, Activity). | built 2026-12-05, waiting for the owner's look on the phone |
+| 2 | **Savings rate, one rule everywhere** (owner, 2026-12-05): (cash income − all expenses, whole mortgage payment included) ÷ cash income. Interest and market are not income here; principal is **not** counted as saving (not liquid; avoids mental-accounting bias). Year tile, Year table and Month view use `savingsRate`. | built 2026-12-05 |
 | 3 | Year view Net row uses the same income and expenses as the rows above it. | to do |
 | 4 | Year view net worth line: stop counting principal as a loss; for past years start from that year's end, not today. | to do |
 | 5 | Income bars and Cumulative chart: cash income only, or stacked (work / interest / market). | to do |
