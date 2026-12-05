@@ -34,6 +34,7 @@ Valuacion, a one-off house adjustment category.
 | 15 | **Planned yearly bills + "Coming up"** (owner agreed 2026-12-05). Spec 15 + additions below. Un-parked; fired after 17 is merged. | spec ready |
 | 16 | **Unpaid VvE tracked as a debt** (owner, 2026-12-05): account "VvE owed" (credit-card type, opening 0 at end of October), entries for November and December, a monthly recurring entry from January; its balance follows its entries once item 15 is built (until then it is set by hand). Paying it = a transfer into it. | data done; balance rule in item 15 |
 | 17 | **Update investment values from the phone + reminder; one Savings box; period returns** (owner agreed 2026-12-05: b + c; a = values sent to Claude stays possible). Spec 17 below; after 12a and 15. | built (Sonnet), reviewed, merged 2026-12-05; returns chained over known value points (month by month where monthly values exist); 12 m / 6 m / 3 y fall back up to 3 months to the latest known value and say so |
+| 18 | **Activity tab: tiles like the Dashboard, "Selection" card, filters that follow the type** (owner agreed 2026-12-05). Spec 18 below; build after 15 is merged (15 may touch the Expected card shown in Activity). | spec ready |
 | 14 | Known limit, owner's choice (2026-12-05): transfers between euro and pesos accounts are not in table 3 (pesos are transactional, small). House values: every change is logged in the Mortgage tab; the first one is the starting value. | accepted |
 | 13 | "Unexplained" row in the net worth table (month-end real balances vs entries). Parked by the owner 2026-12-05: the Inbox Balance check already does this per bank account; revisit after a few months of regular value updates (item 17). History values now live in `account_history`. | parked |
 | 11 | **Month view** (owner agreed 2026-12-05). Spec below. Same code as the Wealth build, so it is built after that merge. | built (Sonnet), reviewed, merged 2026-12-05 (owner moved the savings-rate banner under the first tile row; Valuacion / Intereses expenses not spending) |
@@ -403,3 +404,35 @@ Budget tab and Dashboard, shared logic in `<budget-pure>`. No schema change.
   estimates the owner can edit): income tax (Jul), municipal taxes (Mar), water (Aug), energy settlement (Jul/Aug, amount
   unknown, refund or charge), NFL Game Pass (Aug), Schiphol Privium (Aug), Microsoft 365 (Aug), Cookidoo (Nov). Not bills:
   the supplement orders, the KvK fee (one-off).
+
+## Spec: item 18, Activity tab consistency and filters
+
+Owner (2026-12-05): the Activity tab had two "Net"s that disagreed (top tiles = whole month with the Dashboard rule;
+bottom card = filtered rows, all income − all expenses), "Val & Interest" mixed two things, four tiles were cramped on
+the phone, and the category filter listed every category whatever the type. Screen: Activity only. No schema change.
+
+**A. Top tiles = the month's overview, exactly like the Dashboard Month view** (same helpers: `nwMonthFlow`,
+`savingsRate`; they count **all** confirmed EUR entries of the viewed month(s), **whatever the filters**, and update when
+an entry is added / edited / deleted):
+- One row of three: **Cash income · Spent · Net**. Spent = spending **without** the mortgage, big, with a small line
+  "€X with mortgage" (as the Dashboard tile). Net = cash income − spending − mortgage (= the Cash flow Net).
+- Under it, one small muted line "Interest €X · Market €Y" only when either is non-zero (Market red when negative).
+- Multi-month selection: the same over the selected months.
+
+**B. Bottom card → "Selection"** (only the rows the filters show): header "N entries · <context>"; lines only for what is
+present: Spending (expenses that are not Valuacion / Intereses), Mortgage, Income (cash), Interest, Market (signed),
+Transfers (amount moved, neutral); a **Net** line only when the selection has both income and spending (cash income −
+spending − mortgage, the same rule as A). One currency per card as today.
+
+**C. Category filter follows the type pills:**
+- Only **Income** selected → income categories only (those seen on Income entries).
+- Only **Expense** selected → expense categories only, grouped by `CAT_GROUPS` (Discretionary / Semi-Discretionary /
+  Fixed), then other expense categories (e.g. mortgage, Valuacion) under "Other".
+- Only **Transfer** selected → the category select is hidden (the account select stays).
+- None or several types → all categories under two headings (`<optgroup>`) "Expenses" and "Income".
+- When the type changes and the selected category does not belong to it any more, the category filter is cleared.
+
+Tests: ui-smoke step `activityTab`: tiles equal the Dashboard Month tiles for the same month and do not change when a
+filter is set; adding an entry moves them; the Selection card for a category filter shows its total and no Net; with income
++ expenses selected it shows Net by the A rule; a Valuacion expense is Market, not Spending; the category options for
+Income / Expense / Transfer / none; switching type clears a category that does not fit; fits the phone; no JS errors.
