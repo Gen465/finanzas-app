@@ -3,8 +3,8 @@
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
 const get = tag => { const m = html.match(new RegExp(`// <${tag}>([\\s\\S]*?)// </${tag}>`)); if (!m) { console.error(tag + ' block not found in index.html'); process.exit(1); } return m[1]; };
-const { budLines, budMonthCheck, budOverList, budYearPlan, budCarryOver } =
-  new Function(get('bud-pure') + get('budget-pure') + '; return { budLines, budMonthCheck, budOverList, budYearPlan, budCarryOver };')();
+const { budLines, budMonthCheck, budOverList, budYearPlan, budCarryOver, budCatStatus } =
+  new Function(get('bud-pure') + get('budget-pure') + '; return { budLines, budMonthCheck, budOverList, budYearPlan, budCarryOver, budCatStatus };')();
 let failed = 0, passed = 0;
 function t(name, fn) { try { fn(); passed++; console.log('PASS  ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); } }
 const eq = assert.strictEqual, deq = assert.deepStrictEqual;
@@ -25,7 +25,7 @@ t('budLines splits monthly and yearly; envelopes stay monthly; a missing period 
 t('month check: monthly lines only, a yearly line\'s spending is ignored', () => {
   const c = budMonthCheck(L, { A: 90, Hob: 500, F: 60, Tax: 900 }, G);
   deq(c.lines.map(l => l.cat), ['A', 'F']);
-  eq(c.lines[0].status, 'warn'); eq(c.lines[0].left, 10); eq(c.lines[1].status, 'over'); eq(c.lines[1].left, -10);
+  eq(c.lines[0].status, 'ok'); eq(c.lines[0].left, 10); eq(c.lines[1].status, 'over'); eq(c.lines[1].left, -10);
   eq(c.groups[0].cap, 100); eq(c.groups[0].spent, 90);                        // Disc: category lines (100) win over the envelope (400); Hob spend not counted
   eq(c.total.cap, 150); eq(c.total.spent, 150); eq(c.total.left, 0);
 });
@@ -33,17 +33,45 @@ t('envelope fallback: a group with no monthly category line is capped by its env
   const c = budMonthCheck(budLines([{ category: '_grp_Disc', monthly_budget: 400 }, { category: 'Hob', monthly_budget: 600, period: 'year' }]), { A: 330, Hob: 999 }, G);
   eq(c.groups[0].cap, 400); eq(c.groups[0].spent, 330); eq(c.groups[0].status, 'warn');
 });
-t('same status thresholds as before (>80% warn, >100% over)', () => {
-  const s = v => budMonthCheck(budLines([{ category: 'A', monthly_budget: 100 }]), { A: v }, G).lines[0].status;
-  eq(s(80), 'ok'); eq(s(81), 'warn'); eq(s(100), 'warn'); eq(s(101), 'over');
+t('group thresholds as before (>80% warn, >100% over); a category within its line is ok', () => {
+  const s = v => budMonthCheck(budLines([{ category: 'A', monthly_budget: 100 }]), { A: v }, G);
+  eq(s(80).groups[0].status, 'ok'); eq(s(81).groups[0].status, 'warn'); eq(s(100).groups[0].status, 'warn'); eq(s(101).groups[0].status, 'over');
+  eq(s(100).lines[0].status, 'ok');
 });
-t('over list: monthly over on the month, yearly only when its year so far is over, envelope-only group on the envelope', () => {
+t('over list: group over is red, yearly only when its year so far is over, envelope-only group on the envelope', () => {
   const o1 = budOverList(L, G, { A: 130, F: 10, Hob: 700 }, { Hob: 599 });
-  deq(o1.map(x => [x.name, x.over]), [['A', 30]]);                         // Hob 599 of 600: not yet
+  deq(o1.map(x => [x.name, x.over, x.level]), [['Disc', 30, 'over']]);        // Disc limit 100 (A); Hob 599 of 600: not yet
   const o2 = budOverList(L, G, { A: 130 }, { Hob: 650, Tax: 1000 });
-  deq(o2.map(x => [x.name, x.over]), [['Hob', 50], ['A', 30]]);           // sorted by size
+  deq(o2.map(x => [x.name, x.over]), [['Hob', 50], ['Disc', 30]]);           // sorted by size
   const env = budOverList(budLines([{ category: '_grp_Disc', monthly_budget: 400 }, { category: 'Hob', monthly_budget: 600, period: 'year' }]), G, { A: 380, Hob: 100 }, { Hob: 100 });
   deq(env, []);                                                              // Hob's 100 is not counted against the envelope: 380 < 400
+  const env2 = budOverList(budLines([{ category: '_grp_Disc', monthly_budget: 400 }]), G, { A: 450 }, {});
+  deq(env2.map(x => [x.name, x.over, x.cat]), [['Disc', 50, null]]);
+});
+const FL = budLines([{ category: 'A', monthly_budget: 100 }, { category: 'B', monthly_budget: 200 }, { category: '_grp_Disc', monthly_budget: 999 }, { category: 'Hob', monthly_budget: 600, period: 'year' }]);
+const FG = [{ label: 'Disc', cats: ['A', 'B', 'Hob'] }];
+t('flexible group: a category above its guide is amber while the group holds, and listed as covered', () => {
+  const c = budMonthCheck(FL, { A: 140, B: 100 }, FG);
+  eq(c.groups[0].cap, 300); eq(c.groups[0].spent, 240); eq(c.groups[0].status, 'ok'); eq(c.groups[0].hasLines, true);
+  eq(c.lines.find(l => l.cat === 'A').status, 'amber'); eq(c.lines.find(l => l.cat === 'B').status, 'ok');
+  const o = budOverList(FL, FG, { A: 140, B: 100 }, {});
+  deq(o.map(x => [x.name, x.over, x.cat, x.kind, x.level]), [['A', 40, 'A', 'guide', 'amber']]);
+});
+t('flexible group: group over → red; its over-guide category is red too, and the banner shows one red group row', () => {
+  const c = budMonthCheck(FL, { A: 180, B: 150 }, FG);
+  eq(c.groups[0].status, 'over'); eq(c.lines.find(l => l.cat === 'A').status, 'over'); eq(c.lines.find(l => l.cat === 'B').status, 'ok');
+  deq(budOverList(FL, FG, { A: 180, B: 150 }, {}).map(x => [x.name, x.over, x.kind, x.level]), [['Disc', 30, 'group', 'over']]);
+});
+t('red rows come before amber rows (red group, then amber line in another group)', () => {
+  const g2 = [{ label: 'Disc', cats: ['A', 'B'] }, { label: 'Fixed', cats: ['F', 'G'] }];
+  const l2 = budLines([{ category: 'A', monthly_budget: 100 }, { category: 'B', monthly_budget: 100 }, { category: 'F', monthly_budget: 50 }, { category: 'G', monthly_budget: 150 }]);
+  deq(budOverList(l2, g2, { A: 130, B: 100, F: 80, G: 10 }, {}).map(x => [x.name, x.level]), [['Disc', 'over'], ['F', 'amber']]);
+});
+t('envelope counts only when the group has no monthly category lines; yearly categories sit outside the group limit', () => {
+  eq(budMonthCheck(FL, {}, FG).groups[0].cap, 300);                           // envelope 999 ignored
+  const e = budMonthCheck(budLines([{ category: '_grp_Disc', monthly_budget: 400 }, { category: 'Hob', monthly_budget: 600, period: 'year' }]), { A: 10, Hob: 500 }, FG);
+  eq(e.groups[0].cap, 400); eq(e.groups[0].hasLines, false); eq(e.groups[0].spent, 10);
+  eq(budCatStatus(null, false), 'none'); eq(budCatStatus(1, false), 'ok'); eq(budCatStatus(1.01, false), 'amber'); eq(budCatStatus(1.01, true), 'over');
 });
 t('year plan: monthly × months elapsed, yearly in full; spent to date; forecast', () => {
   const sp = { A: m12(100, 120, 80), Hob: m12(0, 300, 0, 400), F: m12(50, 50, 50), Tax: m12(0, 0, 0) };

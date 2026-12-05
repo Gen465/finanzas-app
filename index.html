@@ -254,6 +254,7 @@
     .mv-bud { min-width:0; border-left:1px solid var(--border); padding-left:12px; }
     .mv-over { display:flex; flex-wrap:wrap; gap:2px 10px; font-size:var(--fs-sm); }
     .mv-over-link { background:none; border:0; padding:4px 0; min-height:32px; font:inherit; color:var(--red); cursor:pointer; text-align:left; -webkit-tap-highlight-color:transparent; }
+    .mv-over-link.amber { color:var(--yellow); }
     .mv-more, .mv-none.muted { color:var(--muted); font-size:var(--fs-sm); padding:4px 0; }
     .mv-none.ok { color:var(--green); font-weight:600; font-size:var(--fs-sm); padding:4px 0; }
     .mv-tiles { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:6px; margin-bottom:12px; }
@@ -1731,10 +1732,10 @@ async function loadDashboard() {
       txYearExp.forEach(r => { const mi = MONTHS_ES.indexOf((r.month_year || '').split('-')[0]); if (mi >= 0 && mi <= dashMonth) yearSpentBy[r.category] = (yearSpentBy[r.category] || 0) + +r.amount; });
       const overList = budOverList(budLn, CAT_GROUPS, catActual, yearSpentBy);
       const hasBudgets = totalBudget > 0 || Object.keys(budLn.yearly).length > 0;
-      const overLink = o => `<button type="button" class="mv-over-link" data-mvcat="${o.cat ? escHtml(o.cat) : ''}">${escHtml(o.name)} <b>+${fmt(o.over, 0)}</b></button>`;
+      const overLink = o => `<button type="button" class="mv-over-link${o.level === 'amber' ? ' amber' : ''}" data-mvcat="${o.cat ? escHtml(o.cat) : ''}">${o.kind === 'guide' ? 'Above guide: ' : ''}${escHtml(o.name)} <b>+${fmt(o.over, 0)}</b>${o.kind === 'guide' ? ' (covered)' : ''}</button>`;
+      const hasRed = overList.some(o => o.level === 'over');
       const overHtml = !hasBudgets ? '<div class="mv-none muted">No budgets set</div>'
-        : !overList.length ? '<div class="mv-none ok">All within budget ✓</div>'
-        : `<div class="mv-over">${overList.slice(0, 3).map(overLink).join('')}${overList.length > 3 ? `<span class="mv-more">+${overList.length - 3} more</span>` : ''}</div>`;
+        : `${hasRed ? '' : '<div class="mv-none ok">✓ All groups within budget</div>'}${overList.length ? `<div class="mv-over">${overList.slice(0, 3).map(overLink).join('')}${overList.length > 3 ? `<span class="mv-more">+${overList.length - 3} more</span>` : ''}</div>` : ''}`;
       const statsBar = `
         <div class="mv-tiles">
           <div class="kpi mv-t"><div class="kpi-label">Cash income</div><div class="kpi-value green">${fmt(cashIncome,0)}</div></div>
@@ -1743,7 +1744,7 @@ async function loadDashboard() {
         </div>
         <div class="card mv-banner" id="mvBanner">
           <div class="mv-sav"><div class="mv-lab">Savings rate</div><div class="mv-big" id="mvSav" style="color:${savColor}">${savRate !== null ? pct(savRate) : '—'}</div></div>
-          <div class="mv-bud"><div class="mv-lab">Over budget in:</div>${overHtml}</div>
+          <div class="mv-bud"><div class="mv-lab">Budget</div>${overHtml}</div>
         </div>
         <div class="mv-tiles">
           <div class="kpi mv-t mv-w"><div class="kpi-label">Interest</div><div class="kpi-value" style="color:${mFlow.interest < 0 ? 'var(--red)' : 'var(--teal)'}">${mFlow.interest ? fmt(mFlow.interest,0) : '—'}</div></div>
@@ -1779,6 +1780,8 @@ async function loadDashboard() {
           </table></div>`) : '';
 
       // Category summary
+      const mvGroupCheck = budMonthCheck(budLn, catActual, CAT_GROUPS).groups;
+      const mvGrpOver = group => { const g = mvGroupCheck.find(x => x.label === group.label); return !!g && g.status === 'over'; };
       const catSummaryGroups = CAT_GROUPS.map(group => {
         let groupTotal = 0, groupMonthlyTotal = 0;
         const catRows = group.cats.map(cat => {
@@ -1788,7 +1791,7 @@ async function loadDashboard() {
           const budget  = budgetMap[cat] || 0;
           const vsCat   = budget > 0 ? actual / budget : null;
           const pctTot  = totalExpExclMtg > 0 ? actual / totalExpExclMtg : 0;
-          const vsColor = vsCat === null ? '' : vsCat > 1 ? 'var(--red)' : vsCat > 0.8 ? 'var(--yellow)' : 'var(--green)';
+          const vsColor = BUD_COLOR[budCatStatus(vsCat, mvGrpOver(group))] || '';
           const subRows = subCatActual[cat]
             ? Object.entries(subCatActual[cat]).sort((a,b) => b[1]-a[1]).map(([sub,amt]) =>
                 `<tr>
@@ -3035,32 +3038,38 @@ function budLines(rows) {
   return { monthly, yearly };
 }
 const BUD_MONTHS = 12;
+// Flexible groups (item 12b): the group total (its monthly category lines added up) is the limit; a category line is a guide.
+// A group with no monthly category lines falls back to its _grp_ envelope (old data). Yearly lines are outside the group limit.
+// Category status: 'ok' | 'amber' (above its guide, group still within: covered) | 'over' (above its guide and the group is over, or no group) | 'none'.
+function budCatStatus(ratio, groupOver) { return ratio === null ? 'none' : ratio > 1 ? (groupOver ? 'over' : 'amber') : 'ok'; }
 // Monthly lines only. groups = [{label, cats}]; spentBy = { category: spent this month }.
 function budMonthCheck(lines, allSpentBy, groups) {
   const spentBy = {};   // a yearly line's spending is not the month's business
   Object.keys(allSpentBy).forEach(c => { if (!(c in lines.yearly)) spentBy[c] = allSpentBy[c]; });
-  const lineStats = Object.keys(lines.monthly).filter(c => !c.startsWith('_grp_')).map(cat => {
-    const budget = lines.monthly[cat], spent = spentBy[cat] || 0, ratio = budget > 0 ? spent / budget : null;
-    return { cat, budget, spent, left: budget > 0 ? budget - spent : null, ratio, status: budStatus(ratio) };
-  });
   const groupStats = (groups || []).map(g => {
     const gs = budGroupStats(g.cats, lines.monthly, lines.monthly['_grp_' + g.label] || 0, spentBy);
-    return { label: g.label, ...gs, status: budStatus(gs.ratio) };
+    return { label: g.label, cats: g.cats, ...gs, hasLines: gs.catAlloc > 0, status: budStatus(gs.ratio) };
+  });
+  const lineStats = Object.keys(lines.monthly).filter(c => !c.startsWith('_grp_')).map(cat => {
+    const budget = lines.monthly[cat], spent = spentBy[cat] || 0, ratio = budget > 0 ? spent / budget : null;
+    const g = groupStats.find(x => x.cats.includes(cat));
+    return { cat, budget, spent, left: budget > 0 ? budget - spent : null, ratio, status: budCatStatus(ratio, g ? g.status === 'over' : true) };
   });
   const cap = groupStats.reduce((s, g) => s + g.cap, 0), spent = groupStats.reduce((s, g) => s + g.spent, 0);
   return { lines: lineStats, groups: groupStats, total: { cap, spent, left: cap > 0 ? cap - spent : null, ratio: cap > 0 ? spent / cap : null } };
 }
-// The categories "over budget" for the Dashboard banner: monthly lines checked on the month, a group with no monthly
-// category lines on its envelope, a yearly line only when its year so far is over. yearSpentBy = spent per category so far this year.
+// The Dashboard banner list, red first: groups over their limit and yearly lines over their year so far (kind 'group' / 'year',
+// level 'over'), then categories above their guide while the group holds (kind 'guide', level 'amber'). A group over its limit
+// is one red row; its categories are not listed again. yearSpentBy = spent per category so far this year.
 function budOverList(lines, groups, monthSpentBy, yearSpentBy) {
-  const out = [];
-  groups.forEach(g => {
-    const catSum = g.cats.reduce((s, c) => s + (lines.monthly[c] || 0), 0);
-    if (catSum > 0) g.cats.forEach(c => { const bd = lines.monthly[c] || 0, sp = monthSpentBy[c] || 0; if (bd > 0 && sp > bd) out.push({ name: c, over: sp - bd, cat: c }); });
-    else { const env = lines.monthly['_grp_' + g.label] || 0, sp = g.cats.reduce((s, c) => s + (c in lines.yearly ? 0 : (monthSpentBy[c] || 0)), 0); if (env > 0 && sp > env) out.push({ name: g.label, over: sp - env, cat: null }); }
+  const red = [], amber = [];
+  budMonthCheck(lines, monthSpentBy, groups).groups.forEach(g => {
+    if (g.cap > 0 && g.spent > g.cap) red.push({ name: g.label, over: g.spent - g.cap, cat: null, kind: 'group', level: 'over' });
+    else g.cats.forEach(c => { const bd = lines.monthly[c] || 0, sp = c in lines.yearly ? 0 : (monthSpentBy[c] || 0); if (g.hasLines && bd > 0 && sp > bd) amber.push({ name: c, over: sp - bd, cat: c, kind: 'guide', level: 'amber' }); });
   });
-  Object.keys(lines.yearly).forEach(c => { const bd = lines.yearly[c], sp = (yearSpentBy || {})[c] || 0; if (bd > 0 && sp > bd) out.push({ name: c, over: sp - bd, cat: c }); });
-  return out.sort((a, b) => b.over - a.over);
+  Object.keys(lines.yearly).forEach(c => { const bd = lines.yearly[c], sp = (yearSpentBy || {})[c] || 0; if (bd > 0 && sp > bd) red.push({ name: c, over: sp - bd, cat: c, kind: 'year', level: 'over' }); });
+  const byOver = (x, y) => y.over - x.over;
+  return [...red.sort(byOver), ...amber.sort(byOver)];
 }
 // Year plan. spentByCatMonth = { category: [12 monthly amounts] }; elapsed = months elapsed (0..12, as monthsElapsed()).
 // Plan to date: monthly × elapsed, yearly = the full amount. Forecast to year end: spent + monthly × remaining months
@@ -3102,7 +3111,7 @@ let budView = 'month';   // 'month' | 'year'
 function budPrev() { if (budMonth > 0)  { budMonth--; loadBudget(); } }
 function budNext() { if (budMonth < 11) { budMonth++; loadBudget(); } }
 function setBudView(v) { budView = v === 'year' ? 'year' : 'month'; loadBudget(); }
-const BUD_COLOR = { over: 'var(--red)', warn: 'var(--yellow)', ok: 'var(--green)', none: 'var(--muted)' };
+const BUD_COLOR = { over: 'var(--red)', amber: 'var(--yellow)', warn: 'var(--yellow)', ok: 'var(--green)', none: 'var(--muted)' };
 const BUD_BTN = 'background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:var(--fs-xs);padding:4px 8px;min-height:36px;font-family:var(--font);white-space:nowrap';
 const budQ = c => c.replace(/'/g, "\\'");
 const budBar = (ratio, col) => `<div style="margin-top:4px;background:var(--border);border-radius:3px;height:4px;overflow:hidden"><div style="width:${Math.min(Math.max(ratio, 0), 1) * 100}%;height:100%;background:${col}"></div></div>`;
@@ -3155,13 +3164,19 @@ function budMonthHTML(lines, spentBy, yearBy) {
     const catAlloc    = group.cats.reduce((s, c) => s + (bMap[c] || 0), 0);
     const gs          = chk.groups[gi];
     const gsCol       = BUD_COLOR[gs.status];
-    const overAlloc   = envelope > 0 && catAlloc > envelope;
-    const underAlloc  = envelope > 0 && catAlloc < envelope;
-    const allocPct    = envelope > 0 ? Math.min(catAlloc / envelope, 1) : 0;
-    const allocColor  = overAlloc ? 'var(--red)' : underAlloc && catAlloc > 0 ? 'var(--yellow)' : 'var(--green)';
-    const unallocated = envelope - catAlloc;
 
-    const envHeader = `
+    const flex = gs.hasLines;   // item 12b: category lines add up to the group limit; the envelope box is hidden
+    const spentLine = `<div class="bud-grp-spent" style="font-size:var(--fs-xs);margin-top:5px;color:${gsCol};font-variant-numeric:tabular-nums">
+            ${fmt(gs.spent,0)} spent${gs.cap > 0 ? ` of ${fmt(gs.cap,0)} · ${gs.left >= 0 ? `${fmt(gs.left,0)} left` : `<b>${fmt(-gs.left,0)} over</b>`}` : ''}
+          </div>`;
+    const envHeader = flex ? `
+      <div class="bud-grp-head" style="padding:12px 16px 8px">
+        <div style="display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap">
+          <span style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted)">${group.label}</span>
+          <span style="font-size:var(--fs-sm);font-weight:700;color:var(--text);font-variant-numeric:tabular-nums">${fmt(gs.cap,0)}/mo limit</span>
+        </div>
+        ${spentLine}
+      </div>` : `
       <div style="display:flex;align-items:center;gap:10px;padding:12px 16px 8px">
         <div style="flex:1">
           <div style="display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap">
@@ -3170,16 +3185,7 @@ function budMonthHTML(lines, spentBy, yearBy) {
               ? `<span style="font-size:var(--fs-sm);font-weight:700;color:var(--text);font-variant-numeric:tabular-nums">${fmt(envelope,0)}/mo</span>`
               : `<span style="font-size:var(--fs-xs);color:var(--muted);font-style:italic">not set</span>`}
           </div>
-          ${envelope > 0 ? `
-          <div style="margin-top:6px;background:var(--border);border-radius:4px;height:5px;overflow:hidden">
-            <div style="width:${(allocPct*100).toFixed(1)}%;height:100%;background:${allocColor};border-radius:4px;transition:width 0.3s"></div>
-          </div>
-          <div style="font-size:var(--fs-2xs);color:${allocColor};margin-top:3px">
-            ${fmt(catAlloc,0)} allocated${overAlloc ? ` · <b>${fmt(catAlloc-envelope,0)} over</b>` : underAlloc ? ` · ${fmt(unallocated,0)} free` : ' · fully allocated'}
-          </div>` : ''}
-          <div class="bud-grp-spent" style="font-size:var(--fs-xs);margin-top:5px;color:${gsCol};font-variant-numeric:tabular-nums">
-            ${fmt(gs.spent,0)} spent${gs.cap > 0 ? ` of ${fmt(gs.cap,0)} · ${gs.left >= 0 ? `${fmt(gs.left,0)} left` : `<b>${fmt(-gs.left,0)} over</b>`}` : ''}
-          </div>
+          ${spentLine}
         </div>
         <button onclick="editGroupBudget('${budQ(group.label)}')" style="${BUD_BTN}">${envelope > 0 ? 'Edit' : 'Set envelope'}</button>
       </div>`;
@@ -3189,15 +3195,15 @@ function budMonthHTML(lines, spentBy, yearBy) {
       const shareOfEnv = envelope > 0 && monthly > 0 ? (monthly / envelope * 100).toFixed(0) : null;
       const spent = spentBy[cat] || 0;
       const ratio = monthly > 0 ? spent / monthly : null;
-      const col   = BUD_COLOR[budStatus(ratio)];
+      const col   = BUD_COLOR[budCatStatus(ratio, gs.status === 'over')];
       const spentLine = (spent || monthly)
-        ? `<div class="bud-cat-spent" style="font-size:var(--fs-2xs);margin-top:2px;color:${col};font-variant-numeric:tabular-nums">${fmt(spent,0)} spent${monthly ? ` · ${spent <= monthly ? `${fmt(monthly-spent,0)} left` : `<b>${fmt(spent-monthly,0)} over</b>`}` : ' · no target'}</div>`
+        ? `<div class="bud-cat-spent" style="font-size:var(--fs-2xs);margin-top:2px;color:${col};font-variant-numeric:tabular-nums">${fmt(spent,0)} spent${monthly ? ` · ${spent <= monthly ? `${fmt(monthly-spent,0)} left` : `<b>${fmt(spent-monthly,0)} ${gs.status === 'over' ? 'over' : 'above guide · covered by the group'}</b>`}` : ' · no target'}</div>`
         : '';
       const bar = monthly > 0 ? budBar(ratio, col) : '';
       return `<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 16px;border-top:1px solid var(--border)">
         <div style="flex:1;padding-right:10px">
           <div style="font-size:var(--fs-sm);font-weight:500;color:var(--text)">${cat}</div>
-          ${shareOfEnv ? `<div style="font-size:var(--fs-2xs);color:var(--muted)">${shareOfEnv}% of envelope</div>` : ''}
+          ${shareOfEnv && !flex ? `<div style="font-size:var(--fs-2xs);color:var(--muted)">${shareOfEnv}% of envelope</div>` : ''}
           ${spentLine}${bar}
         </div>
         <div style="display:flex;align-items:center;gap:8px">
@@ -3243,7 +3249,7 @@ function budMonthHTML(lines, spentBy, yearBy) {
       <div class="kpi"><div class="kpi-label">${t.cap - t.spent >= 0 ? 'Left' : 'Over'}</div><div class="kpi-value">${t.cap > 0 ? fmt(Math.abs(t.cap - t.spent),0) : '—'}</div></div>
     </div>
     <div style="font-size:var(--fs-2xs);color:var(--muted);margin-bottom:10px;padding:0 2px">
-      Each group has an <b>envelope</b> (total cap). Category budgets are allocations from that envelope. Spent is this month's confirmed euro expenses (mortgage excluded, as on the Dashboard). Yearly lines are checked on the year, below.
+      The <b>group total</b> (its category lines added up) is the limit; category lines are guides. A category above its guide shows amber while the group holds, red when the group is over. A group with no category lines can use an envelope. Spent is this month's confirmed euro expenses (mortgage excluded, as on the Dashboard). Yearly lines are checked on the year, below.
     </div>
     ${groupHTML}${yearlyHTML}`;
 }

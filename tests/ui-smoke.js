@@ -2036,7 +2036,7 @@ async function monthView(browser) {
   const expRate = await page.evaluate(() => pct(savingsRate(2500, 45.2 + 30 + 12.5 + 400 + 1000)));
   ok(expRate === '40.5%' && (await page.textContent('#mvSav')).trim() === expRate, `banner: savings rate equals savingsRate(cash, spending + mortgage) (${expRate})`);
   const bud = (await page.textContent('#mvBanner .mv-bud')).replace(/\s+/g, ' ');
-  ok(/Over budget in:/.test(bud) && /Super \+145 €/.test(bud) && !/Comida|Otros|Transporte/.test(bud), `banner: Super is over by 145 (${bud.trim()})`);
+  ok(/Semi-Discretionary \+85 €/.test(bud) && !/Comida|Otros|Transporte|Above guide|All groups/.test(bud), `banner: the Semi-Discretionary group is over by 85 (Super 445 + Transporte 30 against 360) (${bud.trim()})`);
   const tiles = await page.$$eval('.mv-tiles .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
   ok(tiles.length === 5, `five tiles (${tiles.length})`);
   ok(/^Cash income ?2\.500/.test(tiles[0]), `Cash income (${tiles[0]})`);
@@ -2063,14 +2063,14 @@ async function monthView(browser) {
   await page.waitForSelector('#txContent .tx-row, #txContent .card', { timeout: 5000 });
   await page.waitForTimeout(400);
   const f = await page.evaluate(() => ({ cat: txCatF, mo: txMonth, yr: txYear, tab: activeTab, types: txTypes.join() }));
-  ok(f.tab === 'transactions' && f.cat === 'Super' && f.mo === 10 && f.yr === 2026 && f.types === 'Expense', `tapping the category opens Activity on Super, Nov 2026 (${JSON.stringify(f)})`);
+  ok(f.tab === 'transactions' && f.cat === '' && f.mo === 10 && f.yr === 2026 && f.types === 'Expense', `tapping the red group opens Activity on the month, type Expense (${JSON.stringify(f)})`);
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 
   const q = await newPage(browser, { now: NOW_MV });          // default synthetic data: nothing over budget
   await q.page.click('.nav-btn[data-tab="dashboard"]'); await q.page.waitForSelector('.nw-row');
   await q.page.evaluate(() => setDashView('month')); await q.page.waitForSelector('#mvBanner');
-  ok(/All within budget ✓/.test(await q.page.textContent('#mvBanner')), 'nothing over: "All within budget ✓"');
+  ok(/✓ All groups within budget/.test(await q.page.textContent('#mvBanner')), 'nothing over: "✓ All groups within budget"');
   await q.page.evaluate(() => { dashMonth = 0; loadDashboard(); }); await q.page.waitForSelector('.month-nav');
   ok(/No data for/.test(await q.page.textContent('#dashContent')), 'an empty month still renders (no banner, no JS error)');
   ok(q.errors.length === 0, 'no JS errors (within budget)' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
@@ -2346,6 +2346,51 @@ async function budgetPlan(browser) {
   await ctx.close();
 }
 
+function seedFlex(db) {
+  seedMonthView(db);
+  const { syncTx } = require('./fake-rest');
+  db.transactions.push(syncTx(db, { id: require('crypto').randomUUID(), date: '2026-11-15', type: 'Expense', account_id: 'a-deb1', amount: 130, category: 'Comida Fuera',
+    sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null,
+    recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z' }));   // Comida Fuera 160 against a guide of 150; Discretionary 172,50 of 230 holds
+}
+async function flexGroups(browser) {
+  console.log('\n— Flexible groups (12b): amber guide line, red group, no envelope box when category lines exist');
+  const { page, ctx, errors } = await newPage(browser, { now: NOW_MV, seed: seedFlex, deviceScaleFactor: 2 });
+  const txt = async sel => (await page.textContent(sel)).replace(/\s+/g, ' ').trim();
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
+  await page.evaluate(() => setDashView('month')); await page.waitForSelector('#mvBanner');
+  const links = await page.$$eval('.mv-over-link', e => e.map(b => ({ t: b.textContent.replace(/\s+/g, ' ').trim(), amber: b.classList.contains('amber') })));
+  ok(links.length === 2 && /^Semi-Discretionary \+85/.test(links[0].t) && !links[0].amber, `banner: the red group comes first (${links.map(l => l.t).join(' | ')})`);
+  ok(/^Above guide: Comida Fuera \+10 .*\(covered\)$/.test(links[1].t) && links[1].amber, 'banner: then the amber "Above guide … (covered)" line');
+  ok(!/All groups within budget/.test(await txt('#mvBanner')), 'a red group: no "all within budget" line');
+  ok((await fitsPhone(page)).length === 0, 'banner fits the phone');
+  await page.evaluate(() => { scrollTo(0, 0); document.querySelectorAll('nav').forEach(n => n.style.visibility = 'hidden'); });
+  await page.screenshot({ path: path.join(OUT, 'flex-banner.png'), fullPage: true, clip: await page.$eval('#mvBanner', e => { const r = e.getBoundingClientRect(); return { x: 0, y: Math.max(0, r.top + scrollY - 70), width: 390, height: 190 }; }) }).catch(() => {});
+  await page.evaluate(() => document.querySelectorAll('nav').forEach(n => n.style.visibility = ''));
+  const sty = await page.$$eval('#dashContent tr', rs => { const f = n => { const r = rs.find(x => x.querySelector('td') && x.querySelector('td').textContent.trim() === n); return r ? r.querySelectorAll('td')[3].getAttribute('style') : ''; }; return { cat: f('Comida Fuera'), grpOver: f('Semi-Discretionary'), grpOk: f('Discretionary') }; });
+  ok(/var\(--yellow\)/.test(sty.cat), 'Category Summary: Comida Fuera (above guide, group holds) is amber');
+  ok(/var\(--red\)/.test(sty.grpOver) && /var\(--green\)/.test(sty.grpOk), 'Category Summary: the over group header is red, the holding group green');
+  await page.click('.mv-over-link.amber'); await page.waitForTimeout(500);
+  const f = await page.evaluate(() => ({ cat: txCatF, mo: txMonth, tab: activeTab }));
+  ok(f.tab === 'transactions' && f.cat === 'Comida Fuera' && f.mo === 10, `tapping the amber line opens Activity on that category and month (${JSON.stringify(f)})`);
+  await page.click('.nav-btn[data-tab="budget"]'); await page.waitForSelector('.bud-grp-spent');
+  const bt = await txt('#budContent');
+  const cards = await page.$$eval('#budContent .card', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  const withLines = cards.filter(t => /^(Discretionary|Semi-Discretionary) /.test(t)), noLines = cards.find(t => /^Fixed /.test(t)) || '';
+  ok(withLines.length === 2 && withLines.every(t => !/Envelope|Set envelope/.test(t)), 'Budget tab: no envelope box or "Set envelope" in groups that have category lines');
+  ok(/^Discretionary 230 €\/mo limit/.test(withLines[0]) && /^Semi-Discretionary 360 €\/mo limit/.test(withLines[1]), `Budget tab: group header shows the summed limit (${withLines.map(t => t.slice(0, 32)).join(' | ')})`);
+  ok(/Fixed Envelope/.test(noLines) && /Set envelope/.test(noLines), 'Budget tab: a group with no category lines still offers its envelope');
+  const cf = await page.$$eval('#budContent .bud-cat-spent', e => e.map(x => ({ t: x.textContent.replace(/\s+/g, ' ').trim(), c: getComputedStyle(x).color })));
+  ok(cf.some(x => /above guide · covered by the group/.test(x.t)), `Budget tab: the amber category says it is covered (${cf.map(x => x.t).join(' | ')})`);
+  ok(cf.some(x => /145 € over/.test(x.t)), 'Budget tab: a category above its guide in an over group reads "over"');
+  const amberCol = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--yellow').trim());
+  ok(amberCol !== '', 'amber token exists');
+  ok((await fitsPhone(page)).length === 0, 'Budget month fits the phone');
+  await shot(page, 'flex-budget-month');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -2361,7 +2406,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, budgetPlan, yearTables, wealthView, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, flexGroups, budgetPlan, yearTables, wealthView, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
