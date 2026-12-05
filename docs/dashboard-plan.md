@@ -34,7 +34,7 @@ Valuacion, a one-off house adjustment category.
 | 16 | **Unpaid VvE tracked as a debt** (owner, 2026-12-05): account "VvE owed" (credit-card type, opening 0 at end of October), entries for November and December, a monthly recurring entry from January; its balance follows its entries once item 15 is built (until then it is set by hand). Paying it = a transfer into it. | data done; balance rule in item 15 |
 | 14 | Known limit, owner's choice (2026-12-05): transfers between euro and pesos accounts are not in table 3 (pesos are transactional, small). House values: every change is logged in the Mortgage tab; the first one is the starting value. | accepted |
 | 13 | Month-end balance snapshots (schema change, owner's OK needed): makes past net worth exact and allows an "Unexplained" row in table 3. | later |
-| 11 | **Month view** (owner agreed 2026-12-05). Spec below. Same code as the Wealth build, so it is built after that merge. | spec ready, next for Sonnet |
+| 11 | **Month view** (owner agreed 2026-12-05). Spec below. Same code as the Wealth build, so it is built after that merge. | built (Sonnet), reviewed, merged 2026-12-05 (owner moved the savings-rate banner under the first tile row; Valuacion / Intereses expenses not spending) |
 
 ## Spec: item 3 (with 4 and 6), Year view tables
 
