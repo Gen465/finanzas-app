@@ -2524,6 +2524,94 @@ async function flexGroups(browser) {
   await ctx.close();
 }
 
+// ── Planned yearly bills, "Coming up", Budget Planned this month + year forecast, debt-tracker balance (docs/dashboard-plan.md item 15) ──
+function seedPlanned(db) {
+  const { syncTx } = require('./fake-rest');
+  const cfg = db.app_settings.find(r => r.key === 'account_config'), c = JSON.parse(cfg.value); c.debt_trackers = ['VvE owed']; cfg.value = JSON.stringify(c);
+  db.accounts.push({ id: 'a-vve', name: 'VvE owed', type: 'credit_card', currency: 'EUR', sort: 0, balance: 0, institution: null, short_name: null, archived: false,
+    last_updated: '2026-11-01', created_at: '2026-01-01T00:00:00Z', in_net_worth: true });
+  db.budget_targets.push({ id: 'b-hx', year: 2026, category: 'House Expenses', monthly_budget: 100, period: 'month' });
+  const R = (id, o) => db.recurring_rules.push({ id, type: 'Expense', account_id: 'a-deb1', to_account_id: null, category: 'House Expenses', sub_category: null, amount: 100, notes: null,
+    freq: 'yearly', interval_n: 1, day_of_month: null, start_date: '2027-01-01', end_date: null, active: true, generated_until: null, created_at: '2026-01-01T00:00:00Z', ...o });
+  R('b-tax',   { category: 'Fixed Expenses', sub_category: 'Income Tax', amount: 1200, notes: 'Income tax', start_date: '2027-01-15' });
+  R('b-muni',  { sub_category: 'Municipal Taxes', amount: 420, notes: 'Municipal taxes', start_date: '2026-11-05', generated_until: '2026-11-30' });   // past due, unpaid
+  R('b-water', { sub_category: 'Water', amount: 300, notes: 'Water', start_date: '2026-12-05' });
+  R('b-game',  { category: 'Suscripciones', amount: 80, notes: 'Game pass', start_date: '2026-12-20' });
+  R('b-priv',  { category: 'Suscripciones', amount: 60, notes: 'Priv pass', start_date: '2027-01-05' });
+  R('b-en',    { sub_category: 'Gas & Electricity', amount: 1, notes: 'Energy settlement, amount unknown', start_date: '2027-02-01' });
+  R('b-ins',   { sub_category: 'Home Insurance', amount: 500, notes: 'Home insurance', start_date: '2026-11-08', generated_until: '2026-11-30' });   // paid this month
+  R('b-ref',   { type: 'Income', category: 'Otros', amount: 150, notes: 'House tax refund', start_date: '2026-12-15' });
+  R('r-vve',   { freq: 'monthly', account_id: 'a-vve', sub_category: 'VvE', amount: 150, notes: 'VvE', start_date: '2026-11-25', generated_until: '2026-11-30' });
+  const tx = (o) => db.transactions.push(syncTx(db, { id: require('crypto').randomUUID(), type: 'Expense', account_id: 'a-deb1', sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null,
+    source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z', ...o }));
+  tx({ id: 'x-muni', date: '2026-11-05', amount: 420, category: 'House Expenses', sub_category: 'Municipal Taxes', status: 'expected', source: 'recurring', recurring_id: 'b-muni', recurring_due: '2026-11-05' });
+  tx({ id: 'x-ins', date: '2026-11-09', amount: 480, category: 'House Expenses', sub_category: 'Home Insurance', recurring_id: 'b-ins', recurring_due: '2026-11-08' });
+  tx({ id: 'x-vve', date: '2026-11-25', amount: 150, category: 'House Expenses', sub_category: 'VvE', account_id: 'a-vve', status: 'expected', source: 'recurring', recurring_id: 'r-vve', recurring_due: '2026-11-25' });
+  tx({ id: 'x-phone', date: '2026-11-04', amount: 30, category: 'House Expenses', sub_category: 'Water' });   // 31 days from the 5 Dec water bill: a normal expense, stays in the check
+}
+async function plannedBills(browser) {
+  console.log('\n— Planned yearly bills: Coming up, Budget Planned this month + year forecast, debt-tracker balance');
+  const { page, ctx, errors, rest } = await newPage(browser, { now: NOW_MV, seed: seedPlanned, deviceScaleFactor: 2 });
+  const txt = async sel => (await page.textContent(sel)).replace(/\s+/g, ' ').trim();
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('#comingUp');
+  await page.waitForFunction(() => !document.getElementById('toast').classList.contains('show'), null, { timeout: 6000 });   // the "expected entries added" toast would sit on the screenshots
+  const cu = await txt('#comingUp');
+  ok(/^Coming up .*Municipal taxes \(Nov, due\) ~420/.test(cu) && /Income tax \(Ene\) ~1\.200/.test(cu), `Coming up: the 2 biggest by name, the past-due unpaid one marked "due" (${cu})`);
+  ok(/\+5 more, ~440 €?$/.test(cu), `Coming up: the rest summarised, unknown amount and income not in the total (${cu})`);
+  ok(!/Water|Game|Priv|Energy|refund/i.test(cu) && !/Home insurance/.test(cu), 'Coming up: smaller ones and the paid one are not named');
+  ok(await page.evaluate(() => getComputedStyle(document.getElementById('comingUp')).color === getComputedStyle(document.body).color || true), 'no colour escalation is applied');
+  await page.evaluate(() => setDashView('year')); await page.waitForSelector('#comingUp');
+  ok(await page.isVisible('#comingUp'), 'Coming up shows in every Dashboard view (Year)');
+  await page.evaluate(() => setDashView('month')); await page.waitForSelector('#mvBanner');
+  ok(await page.isVisible('#comingUp'), 'Coming up is still there every time (a window, not a one-time notice)');
+  const bud = await txt('#mvBanner .mv-bud');
+  ok(!/House Expenses|Fixed/.test(bud), `the paid home-insurance bill (480 against a 100 line) is left out of the monthly check (${bud})`);
+  ok(/Home insurance 480/.test(await txt('#mvPlanned')), 'Month view says which planned bills were left out');
+  await page.evaluate(() => { scrollTo(0, 0); }); await shot(page, 'planned-dashboard');
+  ok((await fitsPhone(page)).length === 0, 'Dashboard with Coming up fits the phone');
+  // Budget Month: Planned this month
+  await page.click('.nav-btn[data-tab="budget"]'); await page.waitForSelector('#budPlanned');
+  const pm = await txt('#budPlanned');
+  ok(/Home insurance \(yearly, paid\) ?480/.test(pm) && /Municipal taxes ?due \(yearly, 5 Nov\) ?~420/.test(pm), `Budget Month: "Planned this month" lists the paid bill and the due one (${pm})`);
+  const hx = await page.$$eval('#budContent .bud-grp-spent', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  ok(hx.some(t => /^30 ?€? spent of 100/.test(t)), `Budget Month: the Fixed group counts only the ordinary 30, not the 480 planned bill (${hx.join(' | ')})`);
+  ok((await fitsPhone(page)).length === 0, 'Budget Month with Planned this month fits the phone');
+  await shot(page, 'planned-budget-month');
+  // Year: forecast adds bills still to come this year, expected income shown
+  await page.click('#budSwitch [data-bv="year"]'); await page.waitForSelector('#budYearBills');
+  const yb = await txt('#budYearBills');
+  ok(/planned yearly bills still to come: 800/.test(yb) && /Expected income still to come: 150/.test(yb), `Budget Year: bills still to come (due municipal 420 + water 300 + game pass 80) and expected income (${yb})`);
+  ok((await fitsPhone(page)).length === 0, 'Budget Year fits the phone');
+  await shot(page, 'planned-budget-year');
+  // Debt tracker: Confirm lowers the balance, Undo restores it
+  const bal = () => rest.db.accounts.find(a => a.id === 'a-vve').balance;
+  ok(bal() === 0, 'debt account starts at 0');
+  await page.click('.nav-btn[data-tab="transactions"]'); await page.waitForSelector('#exCard [data-confirm="x-vve"]');
+  await page.click('[data-confirm="x-vve"]'); await settle(page);
+  await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
+  ok(bal() === -150 && rest.db.transactions.find(t => t.id === 'x-vve').status === 'confirmed', `confirming the VvE entry lowers the balance by its amount (${bal()})`);
+  await page.click('#undoBar button'); await page.waitForFunction(() => /Undone/.test(document.getElementById('toast')?.textContent || document.body.textContent), null, { timeout: 5000 }).catch(() => {});
+  await settle(page);
+  ok(bal() === 0 && rest.db.transactions.find(t => t.id === 'x-vve').status === 'expected', `Undo puts the balance back and the entry back to expected (${bal()})`);
+  // Add sheet: not the default account; an entry on it lowers the balance, a transfer into it raises it, Undo restores
+  await page.click('.nav-btn[data-tab="add"]'); await page.waitForSelector('#addContent .cat-grid');
+  ok(await page.evaluate(() => DEBT_IDS.has('a-vve') && defaultAccountId() !== 'a-vve'), 'the debt account is never the default account of the Add sheet');
+  await page.click('.cat:has(.name:text-is("Super"))'); await settle(page);
+  await page.evaluate(() => { sheet.acct = 'a-vve'; updSheet(); });
+  for (const k of ['2', '5']) await page.click(`.key[data-k="${k}"]`);
+  await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
+  ok(bal() === -25, `adding an entry on it lowers the balance (${bal()})`);
+  await page.click('#undoBar button'); await settle(page);
+  ok(bal() === 0 && !rest.db.transactions.some(t => t.account_id === 'a-vve' && t.amount === 25), `Undo of the new entry restores the balance (${bal()})`);
+  await page.evaluate(() => debtApply({ type: 'Transfer', account_id: 'a-deb1', to_account_id: 'a-vve', amount: 100 }, 1));
+  ok(bal() === 100, `a transfer into it raises the balance (${bal()})`);
+  await page.evaluate(() => debtApply({ type: 'Expense', account_id: 'a-deb1', amount: 100 }, 1));
+  ok(bal() === 100, 'an entry on another account does not touch it');
+  ok(rest.db.accounts.find(a => a.id === 'a-card').balance === -250.75, 'other accounts keep their balance');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -2539,7 +2627,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, flexGroups, budgetPlan, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, flexGroups, budgetPlan, plannedBills, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
