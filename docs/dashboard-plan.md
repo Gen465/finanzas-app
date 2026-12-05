@@ -193,3 +193,33 @@ guess, the "Monthly Passive Income" chart, the "1Money" hint, the single investm
 - `tests/fake-rest.js`: add `account_history: []` to the fixtures. `ui-smoke` step `wealthView`: seed a few history rows
   (flows and one value) for the synthetic investment account; check the cards, the table (a missing value shows "—"),
   the toggle switches both charts' data, no "1Money", fits the phone, no JS errors.
+
+### Additions agreed 2026-12-05 (part of the same build)
+
+**History data now in `account_history`** (live): month-end `value` rows since 2020 for the main investment account
+and for an account managed for someone else; `flow` rows for money in/out before the app. A value row whose `note`
+contains "≈" is an **estimate**: show "≈" before it in the table and in chart tooltips.
+- Month-end value rule: if a `value` row exists in that month (latest one in the month), use it; otherwise walk back
+  from the balance through the account's confirmed entries; otherwise unknown ("—").
+- Year-end table: Return that year = (value 31 Dec − value 31 Dec of the year before − money in/out during the year) ÷
+  value 31 Dec of the year before; for the first year (no previous value) divide by the money put in during that year.
+- **All time** chart = one point per quarter end + the latest value; **This year** = month by month.
+
+**Cards:** always "today" and "since the start"; they do not follow the year (owner agreed).
+
+**Accounts managed for someone else** (new column `accounts.in_net_worth`, default true, live; migration
+`20261205130000_account_in_net_worth.sql`):
+- Add `in_net_worth` to `ACCT_SELECT`. An account with `in_net_worth = false` is **never in any total**: net worth hero,
+  Breakdown, Year tables (`isCapitalAcct` etc.), Balances totals, Runway (liquid pool), the Wealth combined card. It is not
+  offered in the Add sheet / transfer pickers.
+- Settings → Appearance: switch **"Show accounts I manage for others"** (off by default, kept on the phone like the
+  Runway switch, `localStorage 'fin.showManaged'`). When on: Balances shows them in their own card "Managed for others"
+  (own total, after Pesos); the Wealth view shows each as its own card (label "Managed for others") and in the chart /
+  table account select. Never in the combined card. When off: not shown anywhere.
+- Settings → Accounts → account page → More: a switch "Counts in my net worth" (PATCH `in_net_worth`).
+- Tests: fixtures get `in_net_worth: true` on every account plus one synthetic managed account (`in_net_worth: false`,
+  with a balance): net worth / Balances totals / Runway / Year tables unchanged by it; hidden by default; shown with the
+  switch on; never in the combined card.
+
+**After the merge (done by the reviewing session, not the build):** the managed account is un-archived and given its
+current balance.

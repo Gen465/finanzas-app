@@ -22,3 +22,9 @@ select relrowsecurity from pg_class where relname = 'account_history' \gset
 \else
   \echo 'FAIL account_history: RLS off'
 \endif
+do $$ declare d text; begin
+  select column_default into d from information_schema.columns where table_schema='public' and table_name='accounts' and column_name='in_net_worth';
+  if d is null or d <> 'true' then raise exception 'in_net_worth missing or default not true (%)', d; end if;
+  if exists (select 1 from public.accounts where not in_net_worth) then raise exception 'existing accounts changed'; end if;
+  raise notice 'accounts.in_net_worth: default true, existing accounts unchanged';
+end $$;
