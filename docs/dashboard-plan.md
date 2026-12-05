@@ -31,7 +31,7 @@ Valuacion, a one-off house adjustment category.
 | 10 | Wealth: interest and market gains as two separate charts; follow the selected year with an "All time" switch; drop the "1Money" hint. | built, merged 2026-12-05 |
 | 12 | **Budget: one yearly plan in monthly slices** (owner agreed 2026-12-05). Spec 12a below. | built (Sonnet), reviewed, merged 2026-12-05; follow-up 12b (flexible groups) |
 | 12b | **Flexible groups** (owner, 2026-12-05: option B): the group total is the limit, categories are guides shown amber when above, also on the Dashboard; no envelope boxes. Spec 12b below. | built (Sonnet), reviewed, merged 2026-12-05 |
-| 15 | **Planned yearly bills + "Coming up"** (owner agreed 2026-12-05). Spec 15 below; after 12a. | parked by the owner 2026-12-05 (waiting for the bills list); add "every N months" (a supplement order comes twice a year) |
+| 15 | **Planned yearly bills + "Coming up"** (owner agreed 2026-12-05). Spec 15 + additions below. Un-parked; fired after 17 is merged. | spec ready |
 | 16 | **Unpaid VvE tracked as a debt** (owner, 2026-12-05): account "VvE owed" (credit-card type, opening 0 at end of October), entries for November and December, a monthly recurring entry from January; its balance follows its entries once item 15 is built (until then it is set by hand). Paying it = a transfer into it. | data done; balance rule in item 15 |
 | 17 | **Update investment values from the phone + reminder; one Savings box; period returns** (owner agreed 2026-12-05: b + c; a = values sent to Claude stays possible). Spec 17 below; after 12a and 15. | spec ready |
 | 14 | Known limit, owner's choice (2026-12-05): transfers between euro and pesos accounts are not in table 3 (pesos are transactional, small). House values: every change is logged in the Mortgage tab; the first one is the starting value. | accepted |
@@ -389,3 +389,17 @@ Budget tab and Dashboard, shared logic in `<budget-pure>`. No schema change.
 - Unit tests (`tests/budget-plan.test.js`): amber when covered, red when the group is over, envelope only without category
   lines, yearly categories outside the group limit. ui-smoke: extend `budgetPlan` / `monthView` (amber line on the banner,
   red group, no envelope box when lines exist). Whole suite passes.
+
+### Item 15 additions (owner, 2026-12-05)
+
+- **"Coming up" stays visible:** every planned bill whose date is within the next **90 days** is shown on the Dashboard
+  **every time** (it is a window, not a one-time notice) until its payment is matched; a bill whose date has passed and is
+  not paid yet **stays**, marked "due", until it is. No colour escalation.
+- **Line format:** the **2 biggest** bills by name ("Income tax (Jul) ~€X · Water (Aug) ~€Y"), then the rest summarised
+  ("+4 more, ~€Z"). An unknown amount shows "amount unknown" and does not count in the summary total.
+- **"Every N months" is not needed** (the twice-a-year supplement order is not a planned bill; it stays in Gym and the
+  flexible groups cover it).
+- **The owner's bills** (data, added by the reviewing session after the build as yearly recurring rules; amounts are 2026
+  estimates the owner can edit): income tax (Jul), municipal taxes (Mar), water (Aug), energy settlement (Jul/Aug, amount
+  unknown, refund or charge), NFL Game Pass (Aug), Schiphol Privium (Aug), Microsoft 365 (Aug), Cookidoo (Nov). Not bills:
+  the supplement orders, the KvK fee (one-off).
