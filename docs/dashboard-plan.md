@@ -35,6 +35,7 @@ Valuacion, a one-off house adjustment category.
 | 16 | **Unpaid VvE tracked as a debt** (owner, 2026-12-05): account "VvE owed" (credit-card type, opening 0 at end of October), entries for November and December, a monthly recurring entry from January; its balance follows its entries once item 15 is built (until then it is set by hand). Paying it = a transfer into it. | data done; balance rule in item 15 |
 | 17 | **Update investment values from the phone + reminder; one Savings box; period returns** (owner agreed 2026-12-05: b + c; a = values sent to Claude stays possible). Spec 17 below; after 12a and 15. | built (Sonnet), reviewed, merged 2026-12-05; returns chained over known value points (month by month where monthly values exist); 12 m / 6 m / 3 y fall back up to 3 months to the latest known value and say so |
 | 18 | **Activity tab: tiles like the Dashboard, "Selection" card, filters that follow the type** (owner agreed 2026-12-05). Spec 18 below; build after 15 is merged (15 may touch the Expected card shown in Activity). | spec ready |
+| 19 | **Runway rebuilt: no income, cash first, then monthly withdrawals from the investments; two scenarios** (owner agreed 2026-12-05). Spec 19 below; build after 18. | spec ready |
 | 14 | Known limit, owner's choice (2026-12-05): transfers between euro and pesos accounts are not in table 3 (pesos are transactional, small). House values: every change is logged in the Mortgage tab; the first one is the starting value. | accepted |
 | 13 | "Unexplained" row in the net worth table (month-end real balances vs entries). Parked by the owner 2026-12-05: the Inbox Balance check already does this per bank account; revisit after a few months of regular value updates (item 17). History values now live in `account_history`. | parked |
 | 11 | **Month view** (owner agreed 2026-12-05). Spec below. Same code as the Wealth build, so it is built after that merge. | built (Sonnet), reviewed, merged 2026-12-05 (owner moved the savings-rate banner under the first tile row; Valuacion / Intereses expenses not spending) |
@@ -436,3 +437,49 @@ Tests: ui-smoke step `activityTab`: tiles equal the Dashboard Month tiles for th
 filter is set; adding an entry moves them; the Selection card for a category filter shows its total and no Net; with income
 + expenses selected it shows Net by the A rule; a Valuacion expense is Market, not Spending; the category options for
 Income / Expense / Transfer / none; switching type clears a category that does not fit; fits the phone; no JS errors.
+
+## Spec: item 19, Runway rebuilt (living from cash, then from the investments)
+
+Owner's situation and choices (2026-12-05): no salary until a new job; the only regular income is the monthly
+mortgage-interest tax refund. Cash is spent first; after that the owner withdraws from the investments every month
+whatever the month needs. The question Runway answers: **"With no income, how many months can I live on my money?"**
+Money managed for others is never counted. Screen: Runway tab only (still off by default in Settings; the owner turns it
+on). Replaces the current Runway logic and its old settings (`rw_income`, `rw_incomeUntil`, `rw_target`, `rw_pace`,
+`account_config.liquid_pool`): keep reading nothing from them. No schema change (settings in `app_settings`).
+
+**Money (today):**
+- **Cash** = EUR balances of debit and savings accounts that count (`in_net_worth`), **minus** what is owed on credit
+  cards and debt trackers (credit-card-type balances, e.g. "VvE owed").
+- **Investments** = EUR investment accounts that count (`in_net_worth`).
+
+**Each month, from next month on (a pure month-by-month simulation in a `<runway-pure>` block, unit-tested):**
+- **Out** = spending + mortgage payment + the planned yearly bills due that month (item 15 rules) − nothing else.
+  Two spending lines, shown side by side:
+  - **Plan:** the budget's monthly lines + yearly lines ÷ 12 (item 12a) + the mortgage payment (the last month's
+    Mortgage Principal + Interest) + planned bills in their month.
+  - **Pace:** actual average of the **last 3 complete months** (spending + mortgage, the Cash flow rule) + planned
+    bills in their month.
+- **In** = regular income that continues: by default the yearly / monthly recurring **Income** rules (e.g. the tax refund);
+  a setting "Monthly income while not working" (default: the average of the last 3 months of the tax-refund category,
+  editable) — no salary, no interest.
+- **Cash need** each month = next month's fixed payments (mortgage on the 1st, cards on the 6th and 15th: take
+  last month's card payments as the estimate) + a buffer (**€300**, editable). While cash covers the month and keeps that
+  need, cash pays. Otherwise **withdraw** from the investments exactly the shortfall.
+- **Withdrawal timing:** request **10 working days** before the 1st of the month it is needed (editable); show the date
+  ("request by Fri 15 Jan").
+- **Investments** grow monthly at the scenario rate ((1 + r)^(1/12) − 1) before that month's withdrawal.
+- **Scenarios:** **Base** = investments at full value, **5%** a year; **Cautious** = investments **−15%** at the start,
+  **3%** a year (both editable in a small settings sheet).
+- Money **lasts** until the month the investments cannot cover the shortfall; the result is capped at 120 months ("10+ years").
+
+**Screen:**
+- Top card: a 2 × 2 grid "Money lasts": Base / Cautious × Plan / Pace, in months and "until <Mon YYYY>".
+- Line: "Cash runs out: <Mon YYYY>" and "Next withdrawal: ~€X, request by <date>" (Base · Pace), or "No withdrawal needed
+  yet" while cash covers.
+- Chart: cash and investments month by month for the selected scenario (toggle Base / Cautious, Plan / Pace).
+- A muted "Assumptions" line listing: no salary, income €X/month, spending basis, growth, haircut, buffer, 10 working days.
+- Settings sheet (gear): growth Base / Cautious, haircut, buffer, monthly income, working days.
+Tests: unit tests for the simulation (cash first then withdrawals, buffer + fixed payments, planned bill months,
+growth before withdrawal, haircut, cap, managed accounts excluded, card / debt balances subtracted, request date with
+10 working days skipping weekends); ui-smoke step `runwayV2` (the 2 × 2 grid, next withdrawal line, toggles, fits the
+phone, no JS errors).
