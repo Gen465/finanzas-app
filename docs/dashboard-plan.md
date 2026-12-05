@@ -32,6 +32,7 @@ Valuacion, a one-off house adjustment category.
 | 12 | **Budget: one yearly plan in monthly slices** (owner agreed 2026-12-05). Spec 12a below. | spec ready; migration applied 2026-12-05 (owner OK); build after the Month view merge |
 | 15 | **Planned yearly bills + "Coming up"** (owner agreed 2026-12-05). Spec 15 below; after 12a. | spec ready |
 | 16 | **Unpaid VvE tracked as a debt** (owner, 2026-12-05): account "VvE owed" (credit-card type, opening 0 at end of October), entries for November and December, a monthly recurring entry from January; its balance follows its entries once item 15 is built (until then it is set by hand). Paying it = a transfer into it. | data done; balance rule in item 15 |
+| 17 | **Update investment values from the phone + reminder** (owner agreed 2026-12-05: b + c; a = values sent to Claude stays possible). Spec 17 below; after 12a and 15. | spec ready |
 | 14 | Known limit, owner's choice (2026-12-05): transfers between euro and pesos accounts are not in table 3 (pesos are transactional, small). House values: every change is logged in the Mortgage tab; the first one is the starting value. | accepted |
 | 13 | Month-end balance snapshots (schema change, owner's OK needed): makes past net worth exact and allows an "Unexplained" row in table 3. | later |
 | 11 | **Month view** (owner agreed 2026-12-05). Spec below. Same code as the Wealth build, so it is built after that merge. | built (Sonnet), reviewed, merged 2026-12-05 (owner moved the savings-rate banner under the first tile row; Valuacion / Intereses expenses not spending) |
@@ -318,3 +319,28 @@ Uses the existing recurring rules (`freq = 'yearly'` already exists); no schema 
   raises it back, a transfer **into** it raises it (paying the debt), all with Undo; it is not offered as the default
   account in the Add sheet. Every other account keeps today's behaviour (balances from statements / typed).
 Tests: unit + ui-smoke step `plannedBills` (incl. confirm on the debt account moves its balance; undo restores it).
+
+## Spec: item 17, "Update value" for investments + 6-week reminder
+
+Owner's choice (2026-12-05): an in-app update (b) plus a reminder (c); sending the values to Claude (a) stays possible.
+Finax statements arrive quarterly: in-between updates come from the provider's app; a quarterly statement later trues the
+quarter up (Claude, on upload). No schema change (uses `transactions`, `accounts`, `account_history`).
+
+- **Wealth view, each investment card (own and managed): button "Update value".** A sheet: value today (EUR, required),
+  date (default today). Preview in words: "Market change since <last value date>: +€X" where
+  X = new value − previous value − money in + money out between the two dates (money in/out = transfers into / out of the
+  account; the previous value is the account balance at its `last_updated`, or the latest `account_history` value).
+- **Confirm (own account, `in_net_worth`):** one `Valuacion` entry on the account dated with the date (Income if X ≥ 0,
+  Expense if X < 0, amount |X|, note "Value update"), `accounts.balance` = new value, `last_updated` = date, and an
+  `account_history` `value` row for that date (replacing one on the same day). Undo (~5 s) removes all three and restores
+  the balance and date. X = 0 → no entry, only the balance / history row.
+- **Confirm (managed account, `in_net_worth = false`):** no transaction (it must never reach a total); only the balance,
+  `last_updated` and the `account_history` value row. Same Undo.
+- **Reminder (c):** an investment whose `last_updated` is more than **6 weeks** old shows its card's as-of date in amber
+  with "Update value" emphasised; the Dashboard (all views, under the hero) shows one muted line "Investment values last
+  updated <n> weeks ago · Update" that opens the Wealth view. Managed accounts only remind when "Show accounts I manage for
+  others" is on.
+- Pure logic in `<wealth-pure>` (`whUpdatePreview(...)` → {x, prevValue, prevDate, flows}), unit-tested: gain, loss,
+  a transfer in between, same-day replacement, managed account (no entry).
+- Tests: ui-smoke step `valueUpdate`: the preview text, confirm creates the entry + balance + history row, Undo restores,
+  a managed account gets no transaction, the 6-week reminder appears and disappears after an update, fits the phone.
