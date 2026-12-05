@@ -3020,9 +3020,20 @@ async function editAccountBalance(id, current) {
 }
 
 // ── Transactions ─────────────────────────────────────────────────────────────
+let txCatOpts = { Income: [], Expense: [] };   // category options seen at the last render
+// Category options for the selected type pills (item 18): one type -> its own categories; none / several -> both lists.
+function txCatFits(cat, types) {
+  if (!cat) return true;
+  if (types.length === 1 && types[0] === 'Transfer') return false;
+  const inc = txCatOpts.Income.includes(cat), exp = txCatOpts.Expense.includes(cat);
+  const t = types.filter(x => x !== 'Transfer');
+  if (t.length === 1) return t[0] === 'Income' ? inc : exp;
+  return inc || exp;
+}
 function toggleTxType(t) {
   const idx = txTypes.indexOf(t);
   if (idx >= 0) txTypes.splice(idx, 1); else txTypes.push(t);
+  if (!txCatFits(txCatF, txTypes)) txCatF = '';
   loadTransactions();
 }
 
@@ -3055,10 +3066,13 @@ async function loadTransactions() {
     const uniqueAccts = [...new Set(allTxs.flatMap(r => [r.account_id, r.to_account_id]))].filter(Boolean)
       .sort((a, b) => acctName(a).localeCompare(acctName(b)));
     const definedCats = CAT_GROUPS.flatMap(g => g.cats);
-    const txOnlyCats  = [...new Set(
-      allTxs.filter(r => r.type !== 'Transfer').map(r => r.category)
-    )].filter(c => c && !definedCats.includes(c)).sort();
-    const allCats     = [...definedCats, ...txOnlyCats];
+    const seenCats = t => [...new Set(allTxs.filter(r => r.type === t).map(r => r.category))].filter(Boolean);
+    const incCats  = seenCats('Income').sort();
+    if (txCatF && txTypes.length === 1 && txTypes[0] === 'Income' && !incCats.includes(txCatF)) incCats.push(txCatF);
+    const expSeen  = seenCats('Expense');
+    const expGroups = CAT_GROUPS.map(g => ({ label: g.label, cats: g.cats }));
+    const expOther = [...new Set([...expSeen.filter(c => !definedCats.includes(c)), ...(txCatF && !incCats.includes(txCatF) && !definedCats.includes(txCatF) ? [txCatF] : [])])].sort();
+    txCatOpts = { Income: incCats, Expense: [...definedCats, ...expOther] };
 
     // apply filters
     let txs = allTxs;
@@ -3076,9 +3090,8 @@ async function loadTransactions() {
     // Same rules as the Dashboard (nwMonthFlow): a Valuacion / Intereses expense is a market / interest loss, not spending
     const flowA        = nwMonthFlow(incomeAll, baseTxs.filter(r => r.type === 'Expense'));
     const cashIncomeTx = flowA.cash;
-    const valIncomeTx  = flowA.interest + flowA.market;
-    const expense      = flowA.spend + flowA.mortgage;
-    const net          = cashIncomeTx - expense;
+    const spentAll     = flowA.spend + flowA.mortgage;
+    const net          = flowA.net;
 
     // ── Month stripe — oldest→newest, anchored at curMk, progressive left expansion ──
     if (!txAvailableMonths) {
@@ -3145,9 +3158,16 @@ async function loadTransactions() {
       <option value="">All accounts</option>
       ${uniqueAccts.map(a => `<option value="${a}" ${a===txAcctF?'selected':''}>${acctName(a)}</option>`).join('')}
     </select>`;
-    const catSel = `<select onchange="txCatF=this.value;loadTransactions()" style="${SEL}">
+    const catOpt = c => `<option value="${escHtml(c)}" ${c===txCatF?'selected':''}>${escHtml(c)}</option>`;
+    const onlyT = txTypes.length === 1 ? txTypes[0] : '';
+    const catBody = onlyT === 'Income' ? incCats.map(catOpt).join('')
+      : onlyT === 'Expense' ? expGroups.map(g => `<optgroup label="${escHtml(g.label)}">${g.cats.map(catOpt).join('')}</optgroup>`).join('')
+          + (expOther.length ? `<optgroup label="Other">${expOther.map(catOpt).join('')}</optgroup>` : '')
+      : `<optgroup label="Expenses">${txCatOpts.Expense.map(catOpt).join('')}</optgroup>`
+          + (incCats.length ? `<optgroup label="Income">${incCats.map(catOpt).join('')}</optgroup>` : '');
+    const catSel = onlyT === 'Transfer' ? '' : `<select id="txCatSel" onchange="txCatF=this.value;loadTransactions()" style="${SEL}">
       <option value="">All categories</option>
-      ${allCats.map(c => `<option value="${c}" ${c===txCatF?'selected':''}>${c}</option>`).join('')}
+      ${catBody}
     </select>`;
 
     // ── Row rendering: 5-col grid ──────────────────────────────────────────
@@ -3195,12 +3215,12 @@ async function loadTransactions() {
         <button onclick="nextTxMonth()" style="width:36px;height:36px;border-radius:50%;border:1px solid var(--border);background:var(--card);font-size:var(--fs-md);cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent">→</button>
       </div>
       ${stripe}
-      <div class="kpi-row" style="margin-bottom:12px;grid-template-columns:repeat(4,minmax(0,1fr))">
-        <div class="kpi"><div class="kpi-label" style="font-size:var(--fs-2xs)">Cash Income</div><div class="kpi-value green">${fmt(cashIncomeTx,0)}</div></div>
-        <div class="kpi"><div class="kpi-label" style="font-size:var(--fs-2xs)">Val & Interest</div><div class="kpi-value" style="color:var(--teal)">${valIncomeTx ? fmt(valIncomeTx,0) : '—'}</div></div>
-        <div class="kpi"><div class="kpi-label">Expenses</div><div class="kpi-value red">${fmt(expense,0)}</div></div>
-        <div class="kpi"><div class="kpi-label">Net</div><div class="kpi-value ${net>=0?'green':'red'}">${fmt(net,0)}</div></div>
+      <div class="mv-tiles" id="txTiles" style="margin-bottom:${flowA.interest || flowA.market ? 4 : 12}px">
+        <div class="kpi mv-t"><div class="kpi-label">Cash income</div><div class="kpi-value green">${fmt(cashIncomeTx,0)}</div></div>
+        <div class="kpi mv-t"><div class="kpi-label">Spent</div><div class="kpi-value red">${fmt(flowA.spend,0)}</div><div class="mv-sub">${fmt(spentAll,0)} with mortgage</div></div>
+        <div class="kpi mv-t"><div class="kpi-label">Net</div><div class="kpi-value ${net>=0?'green':'red'}">${fmt(net,0)}</div></div>
       </div>
+      ${flowA.interest || flowA.market ? `<div class="mv-sub" id="txIM" style="text-align:center;margin:0 0 12px">${[flowA.interest ? `Interest ${fmt(flowA.interest,0)}` : '', flowA.market ? `Market <span style="${flowA.market < 0 ? 'color:var(--red)' : ''}">${fmt(flowA.market,0)}</span>` : ''].filter(Boolean).join(' · ')}</div>` : ''}
       ${typepills}
       <div style="display:flex;gap:8px;margin-bottom:12px">${acctSel}${catSel}</div>
       ${elsewhere.length ? `<div class="ex-else">Expected in other months: ${elsewhere.map(([mk, n]) => `<button onclick="jumpTxMonth('${mk}')">${mk} · ${n}</button>`).join('')}</div>` : ''}
@@ -3214,29 +3234,32 @@ async function loadTransactions() {
         const fCcy  = txAcctF ? (ACCT_BY_ID[txAcctF]?.currency || BASE_CCY)
                     : txs.length && txs.every(r => r.currency === txs[0].currency) ? txs[0].currency : BASE_CCY;
         const fTxs  = txs.filter(r => r.currency === fCcy);
-        const fExp  = fTxs.filter(r => r.type === 'Expense').reduce((s,r) => s + +r.amount, 0);
-        const fInc  = fTxs.filter(r => r.type === 'Income').reduce((s,r) => s + +r.amount, 0);
+        const fFlow = nwMonthFlow(fTxs.filter(r => r.type === 'Income'), fTxs.filter(r => r.type === 'Expense'));
         const fTrf  = fTxs.filter(r => r.type === 'Transfer').reduce((s,r) => s + +r.amount, 0);
-        const fNet  = fInc - fExp;
+        const fSpendAll = fFlow.spend + fFlow.mortgage;
         const ctxParts = [];
         if (multiActive) ctxParts.push(titleStr); else ctxParts.push(curMk);
         if (txAcctF) ctxParts.push(ACCT_SHORT[acctName(txAcctF)] || acctName(txAcctF));
         if (txCatF)  ctxParts.push(txCatF);
         if (txTypes.length === 1) ctxParts.push(txTypes[0]);
+        const line = (lbl, val, col, sign) => `<div style="${R}"><span style="font-size:var(--fs-sm);color:var(--muted)">${lbl}</span><span style="font-size:var(--fs-base);font-weight:700;color:${col};font-variant-numeric:tabular-nums">${sign}${fmt(val, 2, fCcy)}</span></div>`;
         const R = 'display:flex;justify-content:space-between;align-items:baseline;padding:5px 0';
         const summaryCard = `
           <div class="card" style="margin-top:10px">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-              <span style="font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted)">${txs.length} transactions</span>
+              <span style="font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted)"><span id="txSelHead">Selection · ${txs.length} ${txs.length === 1 ? 'entry' : 'entries'}</span></span>
               <span style="font-size:var(--fs-2xs);color:var(--muted)">${ctxParts.join(' · ')}</span>
             </div>
-            ${fExp ? `<div style="${R}"><span style="font-size:var(--fs-sm);color:var(--muted)">Expenses</span><span style="font-size:var(--fs-base);font-weight:700;color:var(--red);font-variant-numeric:tabular-nums">-${fmt(fExp, 2, fCcy)}</span></div>` : ''}
-            ${fInc ? `<div style="${R}"><span style="font-size:var(--fs-sm);color:var(--muted)">Income</span><span style="font-size:var(--fs-base);font-weight:700;color:var(--green);font-variant-numeric:tabular-nums">+${fmt(fInc, 2, fCcy)}</span></div>` : ''}
-            ${fTrf ? `<div style="${R}"><span style="font-size:var(--fs-sm);color:var(--muted)">Transfers</span><span style="font-size:var(--fs-base);font-weight:700;color:var(--purple);font-variant-numeric:tabular-nums">${fmt(fTrf, 2, fCcy)}</span></div>` : ''}
-            <div style="${R};border-top:1px solid var(--border);margin-top:4px;padding-top:8px">
+            ${fFlow.spend ? line('Spending', fFlow.spend, 'var(--red)', '-') : ''}
+            ${fFlow.mortgage ? line('Mortgage', fFlow.mortgage, 'var(--red)', '-') : ''}
+            ${fFlow.cash ? line('Income', fFlow.cash, 'var(--green)', '+') : ''}
+            ${fFlow.interest ? line('Interest', Math.abs(fFlow.interest), fFlow.interest < 0 ? 'var(--red)' : 'var(--teal)', fFlow.interest < 0 ? '-' : '+') : ''}
+            ${fFlow.market ? line('Market', Math.abs(fFlow.market), fFlow.market < 0 ? 'var(--red)' : 'var(--teal)', fFlow.market < 0 ? '-' : '+') : ''}
+            ${fTrf ? line('Transfers', fTrf, 'var(--purple)', '') : ''}
+            ${fFlow.cash > 0 && fSpendAll > 0 ? `<div style="${R};border-top:1px solid var(--border);margin-top:4px;padding-top:8px">
               <span style="font-size:var(--fs-base);font-weight:700;color:var(--text)">Net</span>
-              <span style="font-size:var(--fs-md);font-weight:800;color:${fNet>=0?'var(--green)':'var(--red)'};font-variant-numeric:tabular-nums">${fNet>=0?'+':''}${fmt(fNet, 2, fCcy)}</span>
-            </div>
+              <span style="font-size:var(--fs-md);font-weight:800;color:${fFlow.net>=0?'var(--green)':'var(--red)'};font-variant-numeric:tabular-nums">${fFlow.net>=0?'+':'-'}${fmt(Math.abs(fFlow.net), 2, fCcy)}</span>
+            </div>` : ''}
           </div>`;
         return `<div class="card" style="padding:0;overflow:hidden">${rows}</div>${summaryCard}`;
       })()
