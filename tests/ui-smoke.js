@@ -290,8 +290,8 @@ async function step3(browser) {
      && patch.body.sort === 3 && patch.body.type === 'savings' && patch.body.archived === false && !('currency' in patch.body),
      'PATCH accounts sends the edited fields and never currency');
   const cfg = JSON.parse(rest.db.app_settings.find(r => r.key === 'account_config').value);
-  ok(cfg.savings.account === 'Pot Travel' && cfg.liquid_pool.includes('Pot Travel') && !cfg.liquid_pool.includes('Pot Holiday'),
-     'rename carried into account_config roles and liquid pool');
+  ok(cfg.savings.account === 'Pot Travel',
+     'rename carried into account_config roles');
   // archive Second Debit, then it must be gone from the input chips
   await page.click('#acctEditor [data-edit="a-deb2"]');
   await page.click('.ae-more > summary'); await page.check('#aeArch'); await page.click('#aeSave');
@@ -668,7 +668,7 @@ async function neverCounted(browser) {
       await x.page.click(`.nav-btn[data-tab="${t}"]`);
       await x.page.waitForTimeout(1100);
       out[t] = (await x.page.evaluate(t => document.getElementById('tab-' + t).innerText, t)).replace(/\s+/g, ' ');
-      out[t + ':charts'] = await x.page.evaluate(() => JSON.stringify([monthChart, nwChart, cumChart, dailyChart, runwayChart, rwActualChart, ...wealthCharts]
+      out[t + ':charts'] = await x.page.evaluate(() => JSON.stringify([monthChart, nwChart, cumChart, dailyChart, runwayChart, ...wealthCharts]
         .map(c => c ? c.config.data : null)));
     }
     return out;
@@ -1501,7 +1501,7 @@ async function proposalsNeverCount(browser) {
     for (const t of ['add', 'dashboard', 'budget', 'balances', 'runway', 'mortgage']) {
       await x.page.click(`.nav-btn[data-tab="${t}"]`); await x.page.waitForTimeout(1000);
       out[t] = (await x.page.evaluate(t => document.getElementById('tab-' + t).innerText, t)).replace(/\s+/g, ' ');
-      out[t + ':charts'] = await x.page.evaluate(() => JSON.stringify([monthChart, nwChart, cumChart, dailyChart, runwayChart, rwActualChart, ...wealthCharts].map(c => c ? c.config.data : null)));
+      out[t + ':charts'] = await x.page.evaluate(() => JSON.stringify([monthChart, nwChart, cumChart, dailyChart, runwayChart, ...wealthCharts].map(c => c ? c.config.data : null)));
     }
     return out;
   };
@@ -2374,9 +2374,9 @@ async function managedAccounts(browser) {
   ok(await page.evaluate(async () => (await loadAccounts()).every(a => a.in_net_worth !== false)), 'loadAccounts() (what every total reads) holds no managed account');
   await page.click('.nav-btn[data-tab="balances"]'); await page.waitForSelector('.ov-card');
   ok(/107\.780/.test(await hero()) && !(await page.$$eval('.ov-head', h => h.some(x => /Managed/.test(x.textContent)))), 'Balances: total unchanged, no managed card by default');
-  await page.click('.nav-btn[data-tab="runway"]'); await page.waitForSelector('#runwayContent .kpi-row');
+  await page.click('.nav-btn[data-tab="runway"]'); await page.waitForSelector('#runwayContent .rw-top');
   const rwText = await page.textContent('#runwayContent');
-  ok(!/7\.777|8\.777/.test(rwText), 'Runway: the liquid pool does not take it, even listed in the pool config');
+  ok(!/7\.777|8\.777/.test(rwText), 'Runway: a managed account is never counted');
   await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#managedToggle');
   ok(!(await page.$eval('#managedToggle', c => c.checked)), 'Settings → Appearance: "Show accounts I manage for others" is off by default');
   await page.check('#managedToggle');
@@ -2685,6 +2685,51 @@ async function activityTab(browser) {
   await ctx.close();
 }
 
+async function runwayV2(browser) {
+  console.log('\n— Runway v2: cash first, then withdrawals');
+  const { page, ctx, errors, rest } = await newPage(browser, { now: NOW_MV, seed: seedPlanned, deviceScaleFactor: 2 });
+  const txt = async sel => (await page.textContent(sel)).replace(/\s+/g, ' ').trim();
+  await page.click('.nav-btn[data-tab="runway"]'); await page.waitForSelector('#runwayContent .rw-top'); await settle(page);
+  await page.waitForFunction(() => !document.getElementById('toast').classList.contains('show'), null, { timeout: 6000 });   // the "expected entries added" toast would sit on the screenshots
+  const cells = await page.$$eval('.rw-cell', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  ok(cells.length === 4 && cells.every(c => /^\d+\+? mo ?(until [A-Z][a-z]{2} \d{4}|10\+ years|not next month)$/.test(c)), `2 × 2 grid: months and "until" in each cell (${cells.join(' | ')})`);
+  const heads = await page.$$eval('.rw-ch, .rw-rh', e => e.map(x => x.textContent.trim()).join());
+  ok(heads === 'Plan,Pace,Base,Cautious', `grid headings: Plan / Pace across, Base / Cautious down (${heads})`);
+  const cash = await txt('#rwCash'), next = await txt('#rwNext');
+  ok(/^Cash runs out: /.test(cash), `a "Cash runs out" line (${cash})`);
+  ok(/^Next withdrawal: ~[\d.]+ €?, request by (Mon|Tue|Wed|Thu|Fri) \d+ [A-Z][a-z]{2} \(Base · Pace\)$/.test(next) || /^No withdrawal needed yet/.test(next), `next withdrawal line (${next})`);
+  ok(/no salary/.test(await txt('#rwAssume')) && /10 working days/.test(await txt('#rwAssume')), 'Assumptions line lists no salary and the working days');
+  ok(!/7\.777|8\.777/.test(await txt('#runwayContent')), 'a managed account is not in the money');
+  const labels0 = await page.evaluate(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)));
+  ok(await page.evaluate(() => runwayChart.config.data.datasets.length === 2 && RW.scen === 'base' && RW.basis === 'pace'), 'chart: cash and investments, Base · Pace by default');
+  await page.click('[data-scen="cautious"]');
+  ok(await page.evaluate(() => RW.scen === 'cautious') && (await page.evaluate(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)))) !== labels0, 'toggle Cautious redraws the chart with other numbers');
+  const l1 = await page.evaluate(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)));
+  await page.click('[data-basis="plan"]');
+  ok((await page.evaluate(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)))) !== l1 && await page.$eval('[data-basis="plan"]', b => b.classList.contains('on')), 'toggle Plan redraws it again');
+  await page.click('[data-scen="base"]'); await page.click('[data-basis="pace"]');
+  ok((await fitsPhone(page)).length === 0, `Runway fits the phone (${(await fitsPhone(page)).join('; ')})`);
+  await shot(page, 'runway-top');
+  await page.evaluate(() => document.getElementById('runwayCanvas').scrollIntoView({ block: 'center' })); await settle(page);
+  await shot(page, 'runway-chart');
+  // settings sheet
+  await page.click('#rwGear'); await page.waitForSelector('#rwSheet.open');
+  ok(await page.inputValue('#rwS_base') === '5' && await page.inputValue('#rwS_caut') === '3' && await page.inputValue('#rwS_hair') === '15' && await page.inputValue('#rwS_buf') === '300' && await page.inputValue('#rwS_days') === '10' && await page.inputValue('#rwS_inc') === '', 'sheet shows the defaults (5 / 3 / 15 / 300 / 10 / automatic income)');
+  ok((await fitsPhone(page)).length === 0, 'the sheet fits the phone');
+  await shot(page, 'runway-settings');
+  await page.fill('#rwS_buf', 'abc'); await page.click('#rwSave');
+  ok(/Buffer/.test(await txt('#rwErr')) && !rest.db.app_settings.some(r => r.key === 'runway_settings'), 'a bad number is refused with a message and nothing is saved');
+  await page.fill('#rwS_buf', '500'); await page.fill('#rwS_inc', '400'); await page.fill('#rwS_days', '5'); await page.fill('#rwS_base', '7');
+  await page.click('#rwSave'); await page.waitForFunction(() => !document.getElementById('rwSheet').classList.contains('open')); await settle(page);
+  const saved = JSON.parse(rest.db.app_settings.find(r => r.key === 'runway_settings').value);
+  ok(saved.buffer === 500 && saved.income === 400 && saved.workdays === 5 && Math.abs(saved.baseRate - 0.07) < 1e-9, `settings saved in app_settings.runway_settings (${JSON.stringify(saved)})`);
+  ok(/income 400\/month/.test(await txt('#rwAssume')) || /income 400,00/.test(await txt('#rwAssume')) || /400/.test(await txt('#rwAssume')), 'the Assumptions line follows the new income');
+  await page.keyboard.press('Tab');
+  await page.click('#rwGear'); await page.waitForSelector('#rwSheet.open'); await page.keyboard.press('Escape');
+  ok(!(await page.evaluate(() => document.getElementById('rwSheet').classList.contains('open'))), 'Escape closes the sheet');
+  ok(errors.length === 0, `no JS errors (${errors.join('; ')})`);
+  await ctx.close();
+}
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -2700,7 +2745,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
