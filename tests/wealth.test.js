@@ -25,6 +25,9 @@ const txs = [
 ];
 const NOW = '2026-12-05';
 const b = W.whAccount(X, hist, txs, NOW);
+// 2026 chained over its known month-ends (Jan / Feb unknown → skipped): 9.000 → Mar 12.260 (1.000 in) → … → Dec 5 12.000
+const CH26 = (1 + (12260 - 9000 - 1000) / (9000 + 500)) * (1 - 40 / 12260) * (1 + 20 / 11920) * (1 + 60 / 11940) - 1;
+const CH6 = (1 - 40 / 12260) * (1 + 20 / 11920) * (1 + 60 / 11940) - 1;   // 31 May → Dec 5
 
 t('money put in = history flows + transfers (in +, out −), cumulative by date', () => {
   eq(W.whPutIn(b.flows, '2024-12-31'), 6000); eq(W.whPutIn(b.flows, '2025-12-31'), 7500);
@@ -60,11 +63,11 @@ t('year-end table: value 31 Dec, money put in, growth; the current year is "so f
   eq(r25.value, 9000); eq(r25.putIn, 7500); eq(r25.growth, 1500);
   eq(r26.value, 12000); eq(r26.soFar, true); eq(r26.putIn, 8200); eq(r26.growth, 3800);
 });
-t('return that year = the period return (Modified Dietz, midpoint); the first year starts from 0 when nothing came before', () => {
+t('return that year = the chained period return; the first year starts from 0 when nothing came before', () => {
   const [r24, r25, r26] = b.table;
-  near(r24.ret, (6300 - 6000) / (0 + 6000 / 2));              // first year: start 0, 6.000 in during the year
-  near(r25.ret, (9000 - 6300 - 1500) / (6300 + 1500 / 2));
-  near(r26.ret, (12000 - 9000 - 700) / (9000 + 700 / 2));
+  near(r24.ret, 300 / 5500);                                  // 0 → 5.000 (5.000 in, month-end 31 Mar known) then 5.000 → 6.300 with 1.000 in: (1.300 − 1.000) ÷ (5.000 + 500)
+  near(r25.ret, (9000 - 6300 - 1500) / (6300 + 1500 / 2));    // no month-end known in 2025 → one step
+  near(r26.ret, CH26);
   [2024, 2025].forEach((y, i) => near(b.table[i].ret, W.whPeriodReturn(b, (y - 1) + '-12-31', y + '-12-31', true)));   // table and cards share one function
   near(r26.ret, W.whPeriodReturn(b, '2025-12-31', b.asOf, true));
 });
@@ -79,6 +82,28 @@ t('missing values show as null ("—"): no value, no growth, no return', () => {
 });
 // ── period returns (item 17) ──
 const asOfB = (extra, histX, txX, now) => W.whAccount({ ...X, ...extra }, histX || hist, txX || txs, now || NOW);
+t('first month from zero: deposit 100, end value 102 → +2%, not +4%', () => {
+  const bb = asOfB({ balance: 102, last_updated: '2026-02-28' }, [H('flow', '2026-01-10', 100), H('value', '2026-01-31', 102)], [], '2026-02-28');
+  near(W.whPeriodReturn(bb, '2025-12-31', '2026-02-28', true), 0.02);
+});
+t('a big withdrawal mid-year with monthly values is chained, not one distorted step', () => {
+  const rows = [H('value', '2025-12-31', 1000), H('value', '2026-01-31', 1100), H('value', '2026-02-28', 1210), H('flow', '2026-03-15', -1000)];
+  const bb = asOfB({ balance: 231, last_updated: '2026-03-31' }, rows, [], '2026-03-31');
+  near(W.whPeriodReturn(bb, '2025-12-31', '2026-03-31'), 1.1 * 1.1 * (1 + 21 / 710) - 1);
+  assert.ok(Math.abs(W.whPeriodReturn(bb, '2025-12-31', '2026-03-31') - (231 - 1000 + 1000) / (1000 - 500)) > 0.1, 'a single step over the whole period would give a very different number');
+});
+t('quarterly values only: the quarters are chained, unknown months are skipped', () => {
+  const rows = [H('value', '2025-12-31', 1000), H('value', '2026-03-31', 1050), H('value', '2026-06-30', 1102.5), H('value', '2026-09-30', 1157.625)];
+  const bb = asOfB({ balance: 1215.50625, last_updated: '2026-12-31' }, rows, [], '2026-12-31');
+  near(W.whPeriodReturn(bb, '2025-12-31', '2026-12-31'), 1.05 ** 4 - 1);
+});
+t('an unknown point inside the period is skipped; an unknown start or end is null', () => {
+  const rows = [H('value', '2025-12-31', 1000), H('value', '2026-06-30', 1100)];
+  const bb = asOfB({ balance: 1200, last_updated: '2026-12-31' }, rows, [], '2026-12-31');
+  near(W.whPeriodReturn(bb, '2025-12-31', '2026-12-31'), (1100 / 1000) * (1200 / 1100) - 1);
+  eq(W.whPeriodReturn(bb, '2026-03-31', '2026-12-31'), null);   // start unknown
+  eq(W.whPeriodReturn(bb, '2025-12-31', '2026-11-30'), null);   // end unknown
+});
 t('period return: a deposit in the middle of the period counts for half', () => {
   const bb = asOfB({ balance: 1200, last_updated: '2026-12-05' }, [H('flow', '2025-12-01', 1000), H('value', '2025-12-31', 1000), H('flow', '2026-06-15', 100)], []);
   near(W.whPeriodReturn(bb, '2025-12-31', '2026-12-05'), (1200 - 1000 - 100) / (1000 + 50));
@@ -107,9 +132,9 @@ t('period starts: the month-end on or before the as-of date minus n months', () 
 });
 t('whReturns: this year, last 12 months, 6 months, 3 years; a period whose start is unknown is null', () => {
   const r = W.whReturns(b);
-  near(r.ytd, (12000 - 9000 - 700) / (9000 + 350)); eq(r.asOf, '2026-12-05');
+  near(r.ytd, CH26); eq(r.asOf, '2026-12-05');
   eq(r.l12, null); eq(r.y3, null);                          // no value for 30 Nov 2025 / 30 Nov 2023
-  near(r.m6, (12000 - 12260 + 300) / (12260 - 300 / 2));    // 31 May 2026 is known from the entries (walk back); the August withdrawal counts for half
+  near(r.m6, CH6);                                          // 31 May 2026 is known from the entries (walk back); the August withdrawal is in the chain (no market change that month)
 });
 t('whReturns with month-end history: last 12 months and 6 months use the month-end before', () => {
   const rows = [H('flow', '2025-06-01', 1000), H('value', '2025-11-30', 1000), H('value', '2025-12-31', 1100), H('value', '2026-05-31', 1200)];
@@ -120,8 +145,8 @@ t('annualised since the start: the yearly returns chained, then ^(1/years)', () 
   const rows = [H('flow', '2024-01-01', 1000), H('value', '2024-12-31', 1100), H('value', '2025-12-31', 1210)];
   const bb = asOfB({ balance: 1331, last_updated: '2026-12-31' }, rows, [], '2026-12-31');
   const a = W.whAnnualised(bb);
-  near(a.total, 1.2 * 1.1 * 1.1 - 1);                     // first year: start 0, 1.000 in → (1.100 − 1.000) ÷ 500
-  near(a.ret, Math.pow(1.452, 1 / a.years) - 1); assert.ok(a.years > 2.99 && a.years < 3.01, 'years ' + a.years);
+  near(a.total, 1.1 ** 3 - 1);                            // first year: start 0, 1.000 in → (1.100 − 1.000) ÷ 1.000 (an empty account uses the money in as the base)
+  near(a.ret, Math.pow(1.331, 1 / a.years) - 1); assert.ok(a.years > 2.99 && a.years < 3.01, 'years ' + a.years);
   near(W.whReturns(bb).ann.ret, a.ret);
 });
 t('annualised: null when a year in between is unknown, or when under a year has passed', () => {

@@ -1341,14 +1341,26 @@ function whStartValue(b, from, zero) {
   const known = [...b.ents.map(e => e.date), ...Object.keys(b.valueRows), firstFlow].filter(Boolean).sort()[0];
   return firstFlow && firstFlow > from && known > from ? 0 : null;
 }
-// Return over a period (Modified Dietz, midpoint; `zero`: a calendar year may start from 0 before the account existed): market change ÷ (start value + half the net money moved in). Market change = end − start − net money in.
-// Money moved = history flows + transfers dated after `from` up to and including `to`. Unknown start or end, or no base to divide by → null.
+// Return over a period, chained over the known value points: `from`, `to` (both must be known, else null) and every month-end in between whose value is known
+// (unknown points are skipped). Each step: r = (V1 − V0 − F) ÷ (V0 + F/2), F = money moved in (d0, d1]; when V0 is 0 (the account was empty) the base is F.
+// A base ≤ 0 → null. Return = Π(1 + r) − 1. (`zero`: a calendar year may start from 0 before the account existed.)
 function whPeriodReturn(b, from, to, zero) {
   if (!(from < to)) return null;
   const end = whValueAt(b, to), start = whStartValue(b, from, zero);
   if (end === null || start === null) return null;
-  const net = whSum(b.flows.filter(f => f.date > from && f.date <= to), f => f.amount), base = start + net / 2;
-  return base > 0 ? (end - start - net) / base : null;
+  const pts = [{ d: from, v: start }];
+  for (let ym = whNextYm(whYm(from)); ym <= whYm(to); ym = whNextYm(ym)) {
+    const d = whEom(ym), v = d > from && d < to ? whValueAt(b, d) : null;
+    if (v !== null) pts.push({ d, v });
+  }
+  pts.push({ d: to, v: end });
+  let g = 1;
+  for (let i = 1; i < pts.length; i++) {
+    const p0 = pts[i - 1], p1 = pts[i], F = whSum(b.flows.filter(f => f.date > p0.d && f.date <= p1.d), f => f.amount), base = p0.v === 0 ? F : p0.v + F / 2;
+    if (!(base > 0)) return null;
+    g *= 1 + (p1.v - p0.v - F) / base;
+  }
+  return g - 1;
 }
 // Annualised since the start: the yearly returns chained (first money in → as-of date), then ^(1/years). null when any year is unknown or under a year has passed.
 function whAnnualised(b) {
