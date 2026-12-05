@@ -23,7 +23,7 @@ Valuacion, a one-off house adjustment category.
 | 2 | **Savings rate, one rule everywhere** (owner, 2026-12-05): (cash income − all expenses, whole mortgage payment included) ÷ cash income. Interest and market are not income here; principal is **not** counted as saving (not liquid; avoids mental-accounting bias). Year tile, Year table and Month view use `savingsRate`. | built 2026-12-05 |
 | 3 | **Year table split in three** (owner agreed 2026-12-05): spending by category / cash flow / net worth change. Spec below. Takes in 4 and 6. | built (Sonnet), reviewed and merged 2026-12-05 |
 | 4 | Year view net worth line: principal is not a loss; past years start from that year's end, not today. Part of 3. | in 3 |
-| 5 | **Income vs Expenses bars and Cumulative chart compare cash with cash** (owner agreed 2026-12-05). Spec below. Same screen as 3, so built after 3 is merged. | spec ready, waits for 3 |
+| 5 | **Income vs Expenses bars and Cumulative chart compare cash with cash** (owner agreed 2026-12-05). Spec below. Same screen as 3, so built after 3 is merged. | built (Sonnet), reviewed and merged 2026-12-05 |
 | 6 | "Where did my net worth change come from": it is table 3 of item 3 (no new card, no new view). | in 3 |
 | 7 | Wealth: every investment and savings account, not only one. | to do |
 | 8 | Wealth: gain and return worked out, never typed; "+-€" sign bug; edit box shows saved values. Cost basis moves to the account page (`docs/p3b-accounts-plan.md`). | to do |
