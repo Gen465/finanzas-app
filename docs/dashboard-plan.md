@@ -21,7 +21,7 @@ Valuacion, a one-off house adjustment category.
 |---|---|---|
 | 1 | **Year view: income split.** Row "Income YTD came from": *Cash* (salary + other, one tile), *Interest* (category Intereses), *Market* (Valuacion entries, as they are until the investment documents are loaded; entries cannot be negative, so losses do not show yet), then a slim line "Your money earned €X a month · ≈ Y% a year on €Z in savings & investments" (estimate: today's EUR savings + investment balances). Interest test fixed everywhere (Dashboard, Activity). | built 2026-12-05, waiting for the owner's look on the phone |
 | 2 | **Savings rate, one rule everywhere** (owner, 2026-12-05): (cash income − all expenses, whole mortgage payment included) ÷ cash income. Interest and market are not income here; principal is **not** counted as saving (not liquid; avoids mental-accounting bias). Year tile, Year table and Month view use `savingsRate`. | built 2026-12-05 |
-| 3 | **Year table split in three** (owner agreed 2026-12-05): spending by category / cash flow / net worth change. Spec below. Takes in 4 and 6. | spec ready, built by a Sonnet session, reviewed here |
+| 3 | **Year table split in three** (owner agreed 2026-12-05): spending by category / cash flow / net worth change. Spec below. Takes in 4 and 6. | built (Sonnet), reviewed and merged 2026-12-05 |
 | 4 | Year view net worth line: principal is not a loss; past years start from that year's end, not today. Part of 3. | in 3 |
 | 5 | **Income vs Expenses bars and Cumulative chart compare cash with cash** (owner agreed 2026-12-05). Spec below. Same screen as 3, so built after 3 is merged. | spec ready, waits for 3 |
 | 6 | "Where did my net worth change come from": it is table 3 of item 3 (no new card, no new view). | in 3 |
@@ -30,6 +30,7 @@ Valuacion, a one-off house adjustment category.
 | 9 | Wealth: "money put in" line steps up with each deposit instead of a flat line; chart as money in + growth on top. | to do |
 | 10 | Wealth: interest and market gains as two separate charts; follow the selected year with an "All time" switch; drop the "1Money" hint. | to do |
 | 12 | Budget review (groups, targets, how the yearly budget is set). Owner parked it 2026-12-05; discuss after the Year view items. | later |
+| 14 | Known limit, owner's choice (2026-12-05): transfers between euro and pesos accounts are not in table 3 (pesos are transactional, small). House values: every change is logged in the Mortgage tab; the first one is the starting value. | accepted |
 | 13 | Month-end balance snapshots (schema change, owner's OK needed): makes past net worth exact and allows an "Unexplained" row in table 3. | later |
 | 11 | Month view: split the "Val & Interest" tile; fold "Otros" by default; "over budget in…" line. | to do |
 
