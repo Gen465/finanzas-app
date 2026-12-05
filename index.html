@@ -278,6 +278,19 @@
     .blue  { color: var(--accent-2); }
 
     /* ── Section label ── */
+    .value-reminder { margin:-4px 2px 12px; font-size:var(--fs-xs); color:var(--muted); }
+    .value-reminder button { background:none; border:none; padding:15px 4px; margin:-15px 0; font:inherit; font-weight:700; color:var(--accent-text); cursor:pointer; }
+    .wh-box { cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    .wh-box:focus-visible, .wh-ret:focus-visible { outline:3px solid var(--accent-2); outline-offset:2px; }
+    .wh-chev { float:right; color:var(--muted); font-size:var(--fs-sm); transition:transform .2s; }
+    .wh-box[aria-expanded="true"] .wh-chev { transform:rotate(180deg); }
+    .wh-list { margin-top:10px; border-top:1px solid var(--border); }
+    .wh-list > div { padding:8px 0; border-bottom:1px solid var(--border); font-size:var(--fs-xs); }
+    .wh-list > div:last-child { border-bottom:none; padding-bottom:0; }
+    .wh-ret { display:block; width:100%; text-align:left; background:none; border:none; padding:0; margin:0; font:inherit; color:inherit; cursor:pointer; min-height:44px; }
+    .wh-upd { width:100%; min-height:44px; margin-top:8px; border-radius:10px; border:1px solid var(--border); background:var(--card); color:var(--accent-text); font-family:var(--font); font-size:var(--fs-sm); font-weight:600; cursor:pointer; }
+    .wh-upd.due { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+    .wh-late { color:var(--yellow); font-weight:600; }
     .section-label {
       font-size: var(--fs-2xs);
       font-weight: 700;
@@ -1287,7 +1300,9 @@ function whAccount(acct, hist, txs, now) {
   const { values, first } = whValues(acct.id, acct.balance == null ? null : +acct.balance, hist, ents, nowYm);
   const monthly = key => { const m = {}; ents.forEach(e => { if (e[key]) m[e.ym] = (m[e.ym] || 0) + e[key]; }); return m; };
   const firstYm = [first, flows.length ? whYm(flows[0].date) : null, ...Object.keys(values).filter(k => values[k].value !== null && values[k].src === 'history')].filter(Boolean).sort()[0] || null;
-  const b = { acct, id: acct.id, ents, flows, values, first, firstYm, nowYm, nowYear, market: monthly('market'), interest: monthly('interest') };
+  const valueRows = {}; (hist || []).filter(h => h.account_id === acct.id && h.kind === 'value').forEach(h => { valueRows[h.date] = +h.amount; });
+  const asOf = acct.last_updated ? String(acct.last_updated).slice(0, 10) : String(now).slice(0, 10);   // the date of the balance
+  const b = { acct, id: acct.id, ents, flows, values, first, firstYm, nowYm, nowYear, asOf, valueRows, market: monthly('market'), interest: monthly('interest') };
   b.putInNow = flows.length ? whPutIn(flows, '9999-12-31') : null;
   b.interestYear = whSum(Object.keys(b.interest).filter(k => +k.slice(0, 4) === nowYear), k => b.interest[k]);
   b.interestAll = whSum(Object.keys(b.interest), k => b.interest[k]);
@@ -1300,21 +1315,101 @@ function whYearEnd(b, year) {
   const v = b.values[year === b.nowYear ? b.nowYm : year + '-12'];
   return v && v.value !== null ? v : null;
 }
-// Year-end table rows. Return that year = (end − previous end − money in/out in the year) ÷ previous end; the first year divides by the money put in that year.
+// Year-end table rows. Return that year = the same period return as the cards (whPeriodReturn) over that calendar year.
 function whYearTable(b) {
   if (!b.firstYm) return [];
   const y0 = +b.firstYm.slice(0, 4), rows = [];
   for (let y = y0; y <= b.nowYear; y++) {
-    const end = whYearEnd(b, y), inYear = whSum(b.flows.filter(f => whYm(f.date).slice(0, 4) === String(y)), f => f.amount);
-    const putIn = whPutIn(b.flows, y + '-12-31');
-    let ret = null;
-    if (end) {
-      if (y === y0) ret = inYear > 0 ? (end.value - inYear) / inYear : null;
-      else { const p = whYearEnd(b, y - 1); ret = p && p.value > 0 ? (end.value - p.value - inYear) / p.value : null; }
-    }
+    const end = whYearEnd(b, y), putIn = whPutIn(b.flows, y + '-12-31');
+    const ret = end ? whPeriodReturn(b, (y - 1) + '-12-31', y === b.nowYear ? b.asOf : y + '-12-31', true) : null;
     rows.push({ year: y, putIn, value: end ? end.value : null, est: !!(end && end.est), growth: end ? end.value - putIn : null, ret, soFar: y === b.nowYear });
   }
   return rows;
+}
+// Value on `date`: today's balance on its as-of date, a value row on that very day, or a past month-end value; else null (never guessed).
+function whValueAt(b, date) {
+  if (date === b.asOf) return b.acct.balance == null ? null : +b.acct.balance;
+  if (b.valueRows[date] !== undefined) return b.valueRows[date];
+  const ym = whYm(date), v = b.values[ym];
+  return date === whEom(ym) && ym < b.nowYm && v && v.value !== null ? v.value : null;
+}
+// Start value of a period. Unknown stays null, except for a calendar year (`zero`) before the account existed (no value, entry or money in before `from`, money in after it): then it is 0.
+function whStartValue(b, from, zero) {
+  const v = whValueAt(b, from); if (v !== null) return v;
+  if (!zero) return null;
+  const firstFlow = b.flows.length ? b.flows[0].date : null;
+  const known = [...b.ents.map(e => e.date), ...Object.keys(b.valueRows), firstFlow].filter(Boolean).sort()[0];
+  return firstFlow && firstFlow > from && known > from ? 0 : null;
+}
+// Return over a period, chained over the known value points: `from`, `to` (both must be known, else null) and every month-end in between whose value is known
+// (unknown points are skipped). Each step: r = (V1 − V0 − F) ÷ (V0 + F/2), F = money moved in (d0, d1]; when V0 is 0 (the account was empty) the base is F.
+// A base ≤ 0 → null. Return = Π(1 + r) − 1. (`zero`: a calendar year may start from 0 before the account existed.)
+function whPeriodReturn(b, from, to, zero) {
+  if (!(from < to)) return null;
+  const end = whValueAt(b, to), start = whStartValue(b, from, zero);
+  if (end === null || start === null) return null;
+  const pts = [{ d: from, v: start }];
+  for (let ym = whNextYm(whYm(from)); ym <= whYm(to); ym = whNextYm(ym)) {
+    const d = whEom(ym), v = d > from && d < to ? whValueAt(b, d) : null;
+    if (v !== null) pts.push({ d, v });
+  }
+  pts.push({ d: to, v: end });
+  let g = 1;
+  for (let i = 1; i < pts.length; i++) {
+    const p0 = pts[i - 1], p1 = pts[i], F = whSum(b.flows.filter(f => f.date > p0.d && f.date <= p1.d), f => f.amount), base = p0.v === 0 ? F : p0.v + F / 2;
+    if (!(base > 0)) return null;
+    g *= 1 + (p1.v - p0.v - F) / base;
+  }
+  return g - 1;
+}
+// Annualised since the start: the yearly returns chained (first money in → as-of date), then ^(1/years). null when any year is unknown or under a year has passed.
+function whAnnualised(b) {
+  if (!b.flows.length) return null;
+  const y0 = +b.flows[0].date.slice(0, 4), yEnd = +b.asOf.slice(0, 4);
+  let g = 1;
+  for (let y = y0; y <= yEnd; y++) { const r = whPeriodReturn(b, (y - 1) + '-12-31', y === yEnd ? b.asOf : y + '-12-31', true); if (r === null) return null; g *= 1 + r; }
+  const years = (Date.parse(b.asOf) - Date.parse(b.flows[0].date)) / (365.25 * 864e5);
+  return years >= 1 && g > 0 ? { ret: Math.pow(g, 1 / years) - 1, total: g - 1, years } : null;
+}
+// The month-end on or before the as-of date minus n months (so a period starts on a day we may know the value of).
+function whBack(asOf, n) {
+  const ym = whNextYm(whYm(asOf), -n), dim = +whEom(ym).slice(8), d = Math.min(+asOf.slice(8, 10), dim);
+  return d === dim ? whEom(ym) : whEom(whNextYm(ym, -1));
+}
+// The returns of an account: this year, last 12 months, 6 months, 3 years (each a fraction or null) and annualised since the start.
+// For 6 months / 12 months / 3 years, an unknown start value falls back to the latest known month-end up to 3 months earlier; `since` holds the start used
+// (null when nothing is known within 3 months).
+function whReturns(b) {
+  const to = b.asOf, y = +to.slice(0, 4), out = { asOf: to, ytd: whPeriodReturn(b, (y - 1) + '-12-31', to, true), since: {}, planned: {} };
+  [['m6', 6], ['l12', 12], ['y3', 36]].forEach(([k, n]) => {
+    const want = whBack(to, n); out.planned[k] = want; out.since[k] = null; out[k] = null;
+    for (let i = 0; i <= 3; i++) {
+      const d = i === 0 ? want : whEom(whNextYm(whYm(want), -i));
+      if (whValueAt(b, d) !== null) { out.since[k] = d; out[k] = whPeriodReturn(b, d, to); break; }
+    }
+  });
+  out.ann = whAnnualised(b);
+  return out;
+}
+// "Update value" preview. x = new value − previous value − money in + money out between the two dates. The previous value is the later of the
+// balance at its last_updated and the latest value row (a tie: the balance). Before the as-of date: error 'older'. No previous value: x null.
+function whUpdatePreview(b, value, date) {
+  const lu = b.acct.last_updated ? String(b.acct.last_updated).slice(0, 10) : null, bal = b.acct.balance == null ? null : +b.acct.balance;
+  if (lu && date < lu) return { x: null, error: 'older', prevValue: bal, prevDate: lu, flows: 0 };
+  const hd = Object.keys(b.valueRows).filter(d => d <= date).sort().pop() || null;
+  let prevDate = null, prevValue = bal;
+  if (lu && bal !== null && (!hd || lu >= hd)) { prevDate = lu; prevValue = bal; }
+  else if (hd) { prevDate = hd; prevValue = b.valueRows[hd]; }
+  const flows = whSum(b.flows.filter(f => (prevDate === null || f.date > prevDate) && f.date <= date), f => f.amount);
+  const x = prevValue === null || !isFinite(value) ? null : Math.round((value - prevValue - flows) * 100) / 100;
+  return { x, prevValue, prevDate, flows };
+}
+// Reminder: investments (own, and managed only when shown) whose as-of date is more than 6 weeks old. weeks = whole weeks of the oldest.
+function whStale(accts, today, managedOn) {
+  const old = (accts || []).filter(a => a.type === 'investment' && !a.archived && a.last_updated && (managedOn || whCounts(a))
+    && (Date.parse(today) - Date.parse(String(a.last_updated).slice(0, 10))) / 864e5 > 42);
+  const days = old.length ? Math.max(...old.map(a => (Date.parse(today) - Date.parse(String(a.last_updated).slice(0, 10))) / 864e5)) : 0;
+  return { ids: old.map(a => a.id), weeks: Math.floor(days / 7) };
 }
 // Market change per year: from the app's entries from the first entry year on; earlier years from value rows when both year ends are known.
 function whMarketYear(b, year) {
@@ -1642,6 +1737,8 @@ async function loadDashboard() {
         <div class="hero-value" id="nwHeroVal">${fmt(netWorth, 0)}</div>
         ${asOf ? `<div class="hero-sub">as of ${asOf}</div>` : ''}
       </div>
+      ${(() => { const st = whStale([...accounts, ...(showManagedOn() ? MANAGED_ACCTS : [])], isoLocal(new Date()), showManagedOn());
+        return st.ids.length ? `<div id="valueReminder" class="value-reminder">Investment values last updated ${st.weeks} ${st.weeks === 1 ? 'week' : 'weeks'} ago · <button type="button" onclick="setDashView('wealth')">Update</button></div>` : ''; })()}
       <div class="card" style="margin-bottom:14px">
         <div class="card-title">Breakdown</div>
         ${nwRows}
@@ -2263,7 +2360,7 @@ function applyNWBlur() {
 // ── Wealth view ────────────────────────────────────────────────────────────
 // Cards (today / since the start), a year-end table and three charts with a This year | All time toggle. Pure logic: <wealth-pure>.
 let wealthCharts = [];
-const WEALTH = { b: [], hist: [], sel: null, range: 'year' };
+const WEALTH = { b: [], hist: [], sel: null, range: 'year', boxOpen: new Set(), retOpen: new Set() };   // boxOpen / retOpen: which Savings boxes / return rows are open (screen state, closed by default)
 
 // Entries on the given accounts (confirmed, own currency), paged so a long history is never cut at 1000 rows.
 async function wealthTx(ids) {
@@ -2310,20 +2407,41 @@ async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
       ${line('Growth (investments)', wMoney(c.growth, BASE_CCY), wCol(c.growth))}
       ${line('Interest received ' + now.getFullYear(), fmt(c.interestYear, 0))}
     </div>`;
+  const pctSigned = n => n == null ? '—' : (n < 0 ? '−' : '+') + (Math.abs(n) * 100).toFixed(1) + '%';
   const card = b => {
     const a = b.acct, ccy = a.currency, m = !whCounts(a), growth = b.putInNow == null ? null : +a.balance - b.putInNow;
-    const ret = growth != null && b.putInNow > 0 ? growth / b.putInNow : null;
-    const label = m ? `Managed for others · ${nameOf(a)}` : `${a.type === 'investment' ? 'Investment' : 'Savings'} · ${nameOf(a)}`;
-    const col = m ? 'var(--muted)' : a.type === 'investment' ? 'var(--green)' : 'var(--teal)';
+    const label = m ? `Managed for others · ${nameOf(a)}` : `Investment · ${nameOf(a)}`;
+    const col = m ? 'var(--muted)' : 'var(--green)', r = whReturns(b), open = WEALTH.retOpen.has(a.id);
+    const late = whStale([a], nowDate, true).ids.length > 0;
+    const rl = (k, v, st = '') => line(k, v, st);
+    const MN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], dl = d => `${+d.slice(8)} ${MN[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`;
+    const per = (k, name) => rl(r.since[k] && r.since[k] !== r.planned[k] ? `${name} (since ${dl(r.since[k])})` : name, pctSigned(r[k]), wCol(r[k]));
     return `<div class="card wealth-card" data-acct="${a.id}" style="padding:14px;margin:0">
       ${tag(label, col)}${big(fmt(+a.balance, 0, ccy))}
-      ${a.type === 'investment'
-        ? line('Money put in', b.putInNow == null ? '—' : fmt(b.putInNow, 0, ccy)) + line('Growth', wMoney(growth, ccy), wCol(growth)) + line('Return', wPct(ret), wCol(ret))
-        : line('Interest ' + now.getFullYear(), fmt(b.interestYear, 2, ccy)) + line('Interest since the start', fmt(b.interestAll, 2, ccy))}
-      ${asOf(a)}</div>`;
+      ${line('Money put in', b.putInNow == null ? '—' : fmt(b.putInNow, 0, ccy))}${line('Growth', wMoney(growth, ccy), wCol(growth))}
+      <button type="button" class="wh-ret" aria-expanded="${open}" aria-label="Returns, tap for more periods" onclick="wealthRet('${a.id}')">
+        ${rl('This year', pctSigned(r.ytd), wCol(r.ytd))}${per('l12', 'Last 12 months')}
+        <div class="wh-ret-more" ${open ? '' : 'hidden'}>${per('m6', '6 months')}${per('y3', '3 years')}${rl('Since the start, per year', r.ann ? pctSigned(r.ann.ret) : '—', wCol(r.ann && r.ann.ret))}</div>
+        <div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:3px">${open ? 'Tap to close' : 'Tap for 6 months, 3 years, per year'}</div>
+      </button>
+      ${a.last_updated ? `<div class="${late ? 'wh-late' : ''}" style="font-size:var(--fs-2xs);${late ? '' : 'color:var(--muted);'}margin-top:4px">as of ${a.last_updated}${late ? ' · over 6 weeks ago' : ''}</div>` : ''}
+      <button type="button" class="wh-upd${late ? ' due' : ''}" onclick="wealthUpdateOpen('${a.id}')">Update value</button></div>`;
   };
-  const grid = bs => bs.length ? `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px">${bs.map(card).join('')}</div>` : '';
-  const cardsHTML = (ownB.length ? combined : '') + grid([...invB, ...ownB.filter(b => b.acct.type === 'savings')]) + (mgdB.length ? `<div class="section-label">Managed for others · not in net worth</div>${grid(mgdB)}` : '')
+  const invGrid = bs => bs.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;margin-bottom:10px">${bs.map(card).join('')}</div>` : '';
+  // One collapsible box for savings accounts: total + interest this year; tap opens one row per account.
+  const box = (id, title, col, bs) => {
+    const open = WEALTH.boxOpen.has(id), ccys = [...new Set(bs.map(b => b.acct.currency))];
+    const tot = ccys.map(cc => fmt(whSum(bs.filter(b => b.acct.currency === cc), b => +b.acct.balance), 0, cc)).join(' + ');
+    const int = ccys.map(cc => fmt(whSum(bs.filter(b => b.acct.currency === cc), b => b.interestYear), 2, cc)).join(' + ');
+    return `<div class="card wh-box" id="${id}" role="button" tabindex="0" aria-expanded="${open}" aria-controls="${id}List" onclick="wealthBox('${id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();wealthBox('${id}')}" style="padding:14px;margin:0 0 10px">
+      <span class="wh-chev" aria-hidden="true">▾</span>${tag(title, col)}${big(tot)}
+      ${line('Interest received ' + now.getFullYear(), int)}
+      <div class="wh-list" id="${id}List" ${open ? '' : 'hidden'}>${bs.map(b => `<div data-acct="${b.id}"><div style="display:flex;justify-content:space-between;gap:8px"><b>${nameOf(b.acct)}</b><span class="nw-blur-val" style="font-variant-numeric:tabular-nums;font-weight:600">${fmt(+b.acct.balance, 0, b.acct.currency)}</span></div>
+        <div style="display:flex;justify-content:space-between;gap:8px;color:var(--muted);margin-top:2px"><span>Interest ${now.getFullYear()} <span class="nw-blur-val">${fmt(b.interestYear, 2, b.acct.currency)}</span></span><span>${b.acct.last_updated ? 'as of ' + b.acct.last_updated : ''}</span></div></div>`).join('')}</div></div>`;
+  };
+  const savB = ownB.filter(b => b.acct.type === 'savings'), mgdSavB = mgdB.filter(b => b.acct.type === 'savings'), mgdInvB = mgdB.filter(b => b.acct.type === 'investment');
+  const cardsHTML = (ownB.length ? combined : '') + (savB.length ? box('wealthSavings', 'Savings', 'var(--teal)', savB) : '') + invGrid(invB)
+    + (mgdB.length ? `<div class="section-label">Managed for others · not in net worth</div>${mgdSavB.length ? box('wealthManagedSavings', 'Managed for others', 'var(--muted)', mgdSavB) : ''}${invGrid(mgdInvB)}` : '')
     + (!bundles.length ? '<div class="card" style="color:var(--muted);text-align:center">No savings or investment accounts yet.</div>' : '');
 
   const selHTML = selectable.length ? `<div class="card" style="padding:12px 14px;margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
@@ -2340,6 +2458,86 @@ async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
   el.innerHTML = heroCard + viewToggle + cardsHTML + selHTML;
   applyNWBlur();
   if (selectable.length) wealthDraw();
+}
+function wealthBox(id) {
+  const open = !WEALTH.boxOpen.has(id); WEALTH.boxOpen[open ? 'add' : 'delete'](id);
+  const el = document.getElementById(id); if (!el) return;
+  el.setAttribute('aria-expanded', open); const l = document.getElementById(id + 'List'); if (l) l.hidden = !open;
+}
+function wealthRet(id) {
+  const open = !WEALTH.retOpen.has(id); WEALTH.retOpen[open ? 'add' : 'delete'](id);
+  const btn = document.querySelector(`.wealth-card[data-acct="${id}"] .wh-ret`); if (!btn) return;
+  btn.setAttribute('aria-expanded', open); btn.querySelector('.wh-ret-more').hidden = !open;
+  btn.lastElementChild.textContent = open ? 'Tap to close' : 'Tap for 6 months, 3 years, per year';
+}
+// ── "Update value" (docs/dashboard-plan.md item 17) ─────────────────────────
+// Own account: one Valuacion entry for the market change + balance + last_updated + an account_history value row. Managed account
+// (in_net_worth = false): never an entry, only balance, last_updated and the value row. Undo (~5 s) puts all of it back.
+const wealthNum = t => { t = String(t || '').replace(/[\s€]/g, ''); if (!t) return NaN; if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); return /^\d+(\.\d+)?$/.test(t) ? parseFloat(t) : NaN; };
+function wealthPreviewText(b, value, date) {
+  const a = b.acct, ccy = a.currency, managed = !whCounts(a);
+  if (!isFinite(value)) return { text: 'Type the value today.', ok: false };
+  const p = whUpdatePreview(b, value, date);
+  if (p.error) return { text: `The date cannot be before the last value (${p.prevDate}).`, ok: false };
+  if (p.x === null) return { text: 'No earlier value to compare with. Only the value is saved.', ok: true, p };
+  const sign = p.x < 0 ? '−' : '+';
+  let t = `Market change since ${p.prevDate || 'the last value'}: ${p.x === 0 ? fmt(0, 2, ccy) : sign + fmt(Math.abs(p.x), 2, ccy)}`;
+  if (p.flows) t += ` · money ${p.flows > 0 ? 'in' : 'out'} in between: ${fmt(Math.abs(p.flows), 2, ccy)}, not counted as market change`;
+  t += managed ? ' · managed account: no entry is created.' : p.x === 0 ? ' · no entry needed.' : ` · saved as one "Valuacion" ${p.x > 0 ? 'income' : 'expense'} entry.`;
+  return { text: t, ok: true, p };
+}
+function wealthUpdateOpen(id) {
+  const b = WEALTH.b.find(x => x.id === id); if (!b || document.getElementById('valueSheet')) return;
+  const a = b.acct, today = isoLocal(new Date());
+  const d = document.createElement('dialog'); d.id = 'valueSheet';
+  d.setAttribute('aria-label', 'Update value · ' + acctLabel(a));
+  d.style.cssText = 'border:1px solid var(--border);border-radius:18px 18px 0 0;background:var(--card);color:var(--text);padding:18px 16px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:480px;margin:auto auto 0;font-family:var(--font)';
+  const inp = 'min-height:44px;font-size:16px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);width:100%;box-sizing:border-box';
+  d.innerHTML = `<form method="dialog" style="display:flex;flex-direction:column;gap:12px" onsubmit="return false">
+    <div style="font-weight:700">Update value · ${escHtml(acctLabel(a))}${whCounts(a) ? '' : ' <span style="color:var(--muted);font-weight:400">(managed)</span>'}</div>
+    <label style="font-size:var(--fs-xs);color:var(--muted)">Value today (${escHtml(a.currency)})<input id="vuVal" type="text" inputmode="decimal" autocomplete="off" style="${inp};margin-top:4px"></label>
+    <label style="font-size:var(--fs-xs);color:var(--muted)">Date<input id="vuDate" type="date" value="${today}" max="${today}" ${a.last_updated ? `min="${String(a.last_updated).slice(0, 10)}"` : ''} style="${inp};margin-top:4px"></label>
+    <div id="vuPrev" role="status" aria-live="polite" style="font-size:var(--fs-sm);color:var(--muted);min-height:2.6em"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" id="vuCancel" style="${BUD_BTN};min-height:44px">Cancel</button>
+      <button type="button" id="vuSave" style="${BUD_BTN};min-height:44px;color:var(--accent-text);font-weight:700">Save</button></div></form>`;
+  const $ = q => d.querySelector(q);
+  const upd = () => { const v = wealthNum($('#vuVal').value), r = wealthPreviewText(b, v, $('#vuDate').value || today); $('#vuPrev').textContent = r.text; $('#vuSave').disabled = !r.ok; $('#vuSave').style.opacity = r.ok ? '1' : '0.45'; };
+  const close = () => { try { d.close(); } catch (e) {} d.remove(); };
+  $('#vuVal').addEventListener('input', upd); $('#vuDate').addEventListener('input', upd);
+  $('#vuCancel').addEventListener('click', close);
+  d.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  $('#vuSave').addEventListener('click', async () => {
+    const v = wealthNum($('#vuVal').value), dt = $('#vuDate').value || today;
+    if (!wealthPreviewText(b, v, dt).ok) return;
+    $('#vuSave').disabled = true;
+    if (await wealthUpdateSave(id, v, dt)) close(); else $('#vuSave').disabled = false;
+  });
+  document.body.appendChild(d); d.showModal(); upd(); $('#vuVal').focus();
+}
+async function wealthRefresh() { try { await loadAccounts(); } catch (e) {} if (activeTab === 'dashboard') loadDashboard(); if (activeTab === 'balances') loadBalances(); }
+async function wealthUpdateSave(id, value, date) {
+  const b = WEALTH.b.find(x => x.id === id); if (!b) return false;
+  const a = b.acct, p = whUpdatePreview(b, value, date), managed = !whCounts(a), undo = [];
+  const rb = async () => { for (const f of undo.reverse()) await f(); };
+  try {
+    const oldH = (await dbGet('account_history', `?account_id=eq.${encodeURIComponent(id)}&date=eq.${date}&kind=eq.value&select=account_id,date,kind,amount,note,id`))[0] || null;
+    if (!managed && p.x) {   // never for a managed account: it must not reach a total
+      const [row] = await dbPost('transactions', { date, type: p.x > 0 ? 'Income' : 'Expense', account_id: id, amount: Math.abs(p.x), category: 'Valuacion', notes: 'Value update', source: 'manual', status: 'confirmed' });
+      undo.push(() => dbDelete('transactions', `?id=eq.${encodeURIComponent(row.id)}`));
+    }
+    await dbPatch('accounts', `?id=eq.${encodeURIComponent(id)}`, { balance: value, last_updated: date });
+    undo.push(() => dbPatch('accounts', `?id=eq.${encodeURIComponent(id)}`, { balance: a.balance == null ? null : +a.balance, last_updated: a.last_updated || null }));
+    if (oldH) { await dbDelete('account_history', `?id=eq.${encodeURIComponent(oldH.id)}`); undo.push(() => dbPost('account_history', { account_id: oldH.account_id, date: oldH.date, kind: 'value', amount: oldH.amount, note: oldH.note })); }
+    const [h] = await dbPost('account_history', { account_id: id, date, kind: 'value', amount: value });
+    undo.push(() => dbDelete('account_history', `?id=eq.${encodeURIComponent(h.id)}`));
+  } catch (e) {
+    try { await rb(); } catch (e2) {}
+    toast('Not saved: ' + dbErrText(e) + '. Nothing was changed.'); return false;
+  }
+  showUndo(`Value updated · ${acctLabel(a)} ${fmt(value, 0, a.currency)}`, null, async () => { await rb(); await wealthRefresh(); });
+  await wealthRefresh();
+  return true;
 }
 function wealthPick(id) { WEALTH.sel = id; wealthDraw(); }
 function wealthRange(r) {
