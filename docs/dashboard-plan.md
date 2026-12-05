@@ -31,6 +31,7 @@ Valuacion, a one-off house adjustment category.
 | 10 | Wealth: interest and market gains as two separate charts; follow the selected year with an "All time" switch; drop the "1Money" hint. | built, merged 2026-12-05 |
 | 12 | **Budget: one yearly plan in monthly slices** (owner agreed 2026-12-05). Spec 12a below. | spec ready; migration applied 2026-12-05 (owner OK); build after the Month view merge |
 | 15 | **Planned yearly bills + "Coming up"** (owner agreed 2026-12-05). Spec 15 below; after 12a. | spec ready |
+| 16 | **Unpaid VvE tracked as a debt** (owner, 2026-12-05): account "VvE owed" (credit-card type, opening 0 at end of October), entries for November and December, a monthly recurring entry from January; its balance follows its entries once item 15 is built (until then it is set by hand). Paying it = a transfer into it. | data done; balance rule in item 15 |
 | 14 | Known limit, owner's choice (2026-12-05): transfers between euro and pesos accounts are not in table 3 (pesos are transactional, small). House values: every change is logged in the Mortgage tab; the first one is the starting value. | accepted |
 | 13 | Month-end balance snapshots (schema change, owner's OK needed): makes past net worth exact and allows an "Unexplained" row in table 3. | later |
 | 11 | **Month view** (owner agreed 2026-12-05). Spec below. Same code as the Wealth build, so it is built after that merge. | spec ready, next for Sonnet |
@@ -310,4 +311,10 @@ Uses the existing recurring rules (`freq = 'yearly'` already exists); no schema 
 - A yearly **Income** rule (e.g. the house tax refund) shows as expected income in the forecast.
 - Proposals (later, P4-style, never applied automatically): suggest yearly bills from big one-off entries in Fixed / House
   / Suscripciones; the owner accepts or dismisses.
-Tests: unit + ui-smoke step `plannedBills`.
+- **Accounts whose balance follows their entries** (owner, 2026-12-05): an account with **no bank statements and no
+  account identifiers** that is a debt tracker (today one: a credit-card-type account "VvE owed" holding an unpaid
+  monthly contribution, opening anchor 0, one monthly recurring Expense House Expenses / VvE). For such an account the
+  app moves `accounts.balance` itself: confirming or adding an entry on it lowers it by the amount, deleting / undoing
+  raises it back, a transfer **into** it raises it (paying the debt), all with Undo; it is not offered as the default
+  account in the Add sheet. Every other account keeps today's behaviour (balances from statements / typed).
+Tests: unit + ui-smoke step `plannedBills` (incl. confirm on the debt account moves its balance; undo restores it).
