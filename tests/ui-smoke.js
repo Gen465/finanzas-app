@@ -2029,19 +2029,19 @@ function seedMonthView(db) {
   add('2026-11-14', 'Expense', 'a-brk', 70, 'Valuacion');      // a market loss entered as an expense: not spending, Market = 50 − 70
 }
 async function monthView(browser) {
-  console.log('\n— Dashboard Month view: over-budget banner, six tiles, folded rows');
+  console.log('\n— Dashboard Month view: tiles, savings-rate / over-budget banner in second position, folded rows');
   const { page, ctx, errors } = await newPage(browser, { now: NOW_MV, seed: seedMonthView, deviceScaleFactor: 2 });
   await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
   await page.evaluate(() => setDashView('month')); await page.waitForSelector('#mvBanner');
   const expRate = await page.evaluate(() => pct(savingsRate(2500, 45.2 + 30 + 12.5 + 400 + 1000)));
-  ok(expRate === '40.5%' && (await page.textContent('#mvSav')).trim() === expRate, `savings rate tile (under Cash income) equals savingsRate(cash, spending + mortgage) (${expRate})`);
+  ok(expRate === '40.5%' && (await page.textContent('#mvSav')).trim() === expRate, `banner: savings rate equals savingsRate(cash, spending + mortgage) (${expRate})`);
   const bud = (await page.textContent('#mvBanner .mv-bud')).replace(/\s+/g, ' ');
   ok(/Over budget in:/.test(bud) && /Super \+145 €/.test(bud) && !/Comida|Otros|Transporte/.test(bud), `banner: Super is over by 145 (${bud.trim()})`);
   const tiles = await page.$$eval('.mv-tiles .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  ok(tiles.length === 6, `six tiles (${tiles.length})`);
+  ok(tiles.length === 5, `five tiles (${tiles.length})`);
   ok(/^Cash income ?2\.500/.test(tiles[0]), `Cash income (${tiles[0]})`);
   ok(/^Spent ?488 € ?1\.488 € with mortgage$/.test(tiles[1]), `Spent big = without mortgage, small line = with mortgage (${tiles[1]})`);
-  ok(/^Savings rate ?40\.5%$/.test(tiles[3]) && /^Interest ?12 /.test(tiles[4]) && /^Market ?-20 /.test(tiles[5]), `Interest and Market from the seeded rows; a Valuacion expense lowers Market and is not spending (${tiles[3]} | ${tiles[4]} | ${tiles[5]})`);
+  ok(/^Interest ?12 /.test(tiles[3]) && /^Market ?-20 /.test(tiles[4]), `Interest and Market from the seeded rows; a Valuacion expense lowers Market and is not spending (${tiles[3]} | ${tiles[4]})`);
   const folds = await page.$$eval('details[data-mvfold]', e => e.map(d => ({ sec: d.dataset.mvfold, open: d.open, sum: d.querySelector('summary').textContent.replace(/\s+/g, ' ').trim() })));
   ok(folds.length === 2 && folds.every(f => !f.open), `Top 10 and Otros start folded (${folds.map(f => f.sum).join(' | ')})`);
   ok(/^Top 10largest 400 €/.test(folds[0].sum) && /^Otros13 € in 1 entry/.test(folds[1].sum), 'fold summaries: largest expense, Otros total and count');
