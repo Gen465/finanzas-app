@@ -279,6 +279,13 @@
 
     /* ── Section label ── */
     .value-reminder { margin:-4px 2px 12px; font-size:var(--fs-xs); color:var(--muted); }
+    .coming-up { margin:-4px 2px 12px; font-size:var(--fs-xs); color:var(--text); line-height:1.5; }
+    .coming-up b { font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.06em; font-size:var(--fs-2xs); margin-right:4px; }
+    .coming-up .cu-unk { color:var(--muted); font-style:italic; }
+    .mv-planned { margin:-6px 2px 12px; font-size:var(--fs-xs); color:var(--muted); line-height:1.5; }
+    .bud-planned { padding:12px 16px; margin-bottom:12px; }
+    .bud-planned .bp-row { display:flex; justify-content:space-between; gap:10px; font-size:var(--fs-sm); padding:3px 0; font-variant-numeric:tabular-nums; }
+    .bud-planned .bp-due { color:var(--yellow); font-weight:700; font-size:var(--fs-2xs); text-transform:uppercase; letter-spacing:0.05em; margin-left:6px; }
     .value-reminder button { background:none; border:none; padding:15px 4px; margin:-15px 0; font:inherit; font-weight:700; color:var(--accent-text); cursor:pointer; }
     .wh-box { cursor:pointer; -webkit-tap-highlight-color:transparent; }
     .wh-box:focus-visible, .wh-ret:focus-visible { outline:3px solid var(--accent-2); outline-offset:2px; }
@@ -1452,6 +1459,17 @@ function whCombined(bundles) {
 const ACCT_SELECT = 'id,name,type,currency,institution,sort,short_name,archived,balance,last_updated,in_net_worth';
 
 // Fetch accounts (fresh balances) and rebuild the lookups and groups.
+let DEBT_NAMES = [];             // app_settings.account_config.debt_trackers
+let DEBT_IDS = new Set();        // ids of those accounts that still have no bank statements and no account identifiers (item 15)
+async function loadDebtIds() {
+  const named = ACCOUNTS.filter(a => a.type === 'credit_card' && !a.archived && DEBT_NAMES.includes(a.name));
+  if (!named.length) { DEBT_IDS = new Set(); return; }
+  const inList = `account_id=in.(${named.map(a => a.id).join(',')})`;
+  try {
+    const [ids, sts] = await Promise.all([dbGet('account_identifiers', `?${inList}&select=account_id`), dbGet('bank_statements', `?${inList}&select=account_id`)]);
+    DEBT_IDS = dbtTrackers(named, ids.map(r => r.account_id), sts.map(r => r.account_id));
+  } catch(e) { /* keep the last answer: a failed read must not switch the rule on or off */ }
+}
 async function loadAccounts() {
   ACCOUNTS = await dbGet('accounts', `?select=${ACCT_SELECT}&order=sort.asc,name.asc`);
   ACCT_BY_ID = {}; ACCT_BY_NAME = {}; ACCT_SHORT = {};
@@ -1470,6 +1488,7 @@ async function loadAccounts() {
   });
   MANAGED_ACCTS = ACCOUNTS.filter(a => a.in_net_worth === false && !a.archived);
   MANAGED_IDS = ACCOUNTS.filter(a => a.in_net_worth === false).map(a => a.id);
+  await loadDebtIds();
   return ACCOUNTS.filter(a => a.in_net_worth !== false);   // callers feed totals with this: managed accounts are not in it
 }
 const isBase      = a => a && a.currency === BASE_CCY;
@@ -1482,6 +1501,7 @@ async function loadAccountConfig() {
   if (rows.length) {
     const c = JSON.parse(rows[0].value);
     POOL_ACCTS = c.liquid_pool || [];
+    DEBT_NAMES = Array.isArray(c.debt_trackers) ? c.debt_trackers : [];     // item 15: names of accounts whose balance follows their entries
     if (c.investment) ACCT_ROLES.investment = { ...ACCT_ROLES.investment, ...c.investment };
     if (c.savings)    ACCT_ROLES.savings    = { ...ACCT_ROLES.savings,    ...c.savings };
   }
@@ -1677,6 +1697,31 @@ function selectYear(y) {
   if (activeTab === 'mortgage')  loadMortgage();
 }
 
+// ── Planned yearly bills: data (item 15). Logic lives in <planned-pure>. ──
+// Yearly recurring Expense / Income rules, the confirmed entries around them (to see what is paid) and their expected rows.
+// A failed read gives "no planned bills": the screens must keep working without them.
+async function plLoad(today, toISO, fromISO) {
+  const empty = { rules: [], txs: [], expected: [] };
+  try {
+    const rules = plBills(await dbGet('recurring_rules', `?freq=eq.yearly&select=${REC_SELECT}`));
+    if (!rules.length) return empty;
+    const from = fromISO && fromISO < rcAddDays(today, -150) ? fromISO : rcAddDays(today, -150);
+    const [txs, expected] = await Promise.all([
+      txGet(`?date=gte.${from}&date=lte.${rcAddDays(toISO, PL_NEAR)}&select=id,date,type,category,sub_category,amount,recurring_id,recurring_due`),
+      dbGet('transactions', `?status=eq.expected&recurring_id=in.(${rules.map(r => r.id).join(',')})&select=recurring_id,recurring_due,date,amount,status`)
+    ]);
+    return { rules, txs, expected };
+  } catch(e) { return empty; }
+}
+// "Coming up": one line under the hero (every Dashboard view). A window of 90 days, bills stay until paid, past-due ones are marked due.
+function comingUpHtml(items) {
+  if (!items.length) return '';
+  const c = plComing(items), mon = d => MONTHS_ES[isoParts(d).m - 1];
+  const part = i => `${escHtml(i.name)} (${mon(i.date)}${i.due ? ', due' : ''}) ${i.amount == null ? '<span class="cu-unk">amount unknown</span>' : `${i.type === 'Income' ? '+' : ''}~${fmt(i.amount, 0)}`}`;
+  const more = c.more ? `+${c.more} more${c.moreTotal ? `, ~${fmt(c.moreTotal, 0)}` : ''}` : '';
+  return `<div id="comingUp" class="coming-up"><b>Coming up</b> ${[...c.top.map(part), more].filter(Boolean).join(' · ')}</div>`;
+}
+
 // ── Dashboard ───────────────────────────────────────────────────────────────
 let monthChart   = null;
 let nwChart      = null;
@@ -1707,6 +1752,10 @@ async function loadDashboard() {
       loadAccounts(),
       dbGet('budget_targets', `?year=eq.${activeYear}&select=category,monthly_budget,period`)
     ]);
+
+    const todayISO = isoLocal(new Date());
+    const PL = await plLoad(todayISO, rcAddDays(todayISO, PL_WINDOW));
+    const comingItems = plUpcoming(PL.rules, PL.txs, PL.expected, todayISO, rcAddDays(todayISO, PL_WINDOW));
 
     const acctMap = {};
     accounts.forEach(a => { acctMap[a.name] = +a.balance; });
@@ -1739,6 +1788,7 @@ async function loadDashboard() {
       </div>
       ${(() => { const st = whStale([...accounts, ...(showManagedOn() ? MANAGED_ACCTS : [])], isoLocal(new Date()), showManagedOn());
         return st.ids.length ? `<div id="valueReminder" class="value-reminder">Investment values last updated ${st.weeks} ${st.weeks === 1 ? 'week' : 'weeks'} ago · <button type="button" onclick="setDashView('wealth')">Update</button></div>` : ''; })()}
+      ${comingUpHtml(comingItems)}
       <div class="card" style="margin-bottom:14px">
         <div class="card-title">Breakdown</div>
         ${nwRows}
@@ -1754,7 +1804,7 @@ async function loadDashboard() {
     if (dashView === 'month') {
       const [txIncRaw, txExpRaw, txYearExp] = await Promise.all([
         txGet(`?type=eq.Income&month_year=eq.${mk}&select=amount,category,sub_category`),
-        txGet(`?type=eq.Expense&month_year=eq.${mk}&select=amount,category,sub_category,date,notes&order=amount.desc`),
+        txGet(`?type=eq.Expense&month_year=eq.${mk}&select=id,amount,category,sub_category,date,notes,recurring_id&order=amount.desc`),
         Object.keys(budLn.yearly).length ? txGet(`?type=eq.Expense&month_year=like.*-${yr}&select=amount,category,month_year`) : Promise.resolve([])
       ]);
 
@@ -1786,8 +1836,12 @@ async function loadDashboard() {
         return s + (catSum > 0 ? catSum : (budgetMap[`_grp_${g.label}`] || 0));
       }, 0);
 
+      // Item 15: planned yearly bills are left out of the monthly check (catActual / subCatActual feed only the check and the Category Summary)
+      const planSplit = plSplit(PL.rules, txExpNonMtg), plannedRows = new Set(planSplit.planned.map(p => p.tx));
+      const plannedTotal = Object.values(planSplit.plannedBy).reduce((a, b) => a + b, 0);
       const catActual = {}, subCatActual = {};
       txExpNonMtg.forEach(r => {
+        if (plannedRows.has(r)) return;
         catActual[r.category] = (catActual[r.category] || 0) + +r.amount;
         if (r.sub_category) {
           if (!subCatActual[r.category]) subCatActual[r.category] = {};
@@ -1796,7 +1850,7 @@ async function loadDashboard() {
       });
 
       const yearlyMonthSpent = Object.keys(budLn.yearly).reduce((s, c) => s + (catActual[c] || 0), 0);   // yearly lines are not checked against the month
-      const vsBudget    = totalBudget > 0 ? (totalExpExclMtg - yearlyMonthSpent) / totalBudget : null;
+      const vsBudget    = totalBudget > 0 ? (totalExpExclMtg - plannedTotal - yearlyMonthSpent) / totalBudget : null;
 
       const mtgSub = {};
       txExpMtg.forEach(r => { mtgSub[r.category] = (mtgSub[r.category] || 0) + +r.amount; });
@@ -1843,6 +1897,7 @@ async function loadDashboard() {
           <div class="mv-sav"><div class="mv-lab">Savings rate</div><div class="mv-big" id="mvSav" style="color:${savColor}">${savRate !== null ? pct(savRate) : '—'}</div></div>
           <div class="mv-bud"><div class="mv-lab">Budget</div>${overHtml}</div>
         </div>
+        ${planSplit.planned.length ? `<div class="mv-planned" id="mvPlanned">Planned this month, not in the check: ${planSplit.planned.map(p => `${escHtml(plName(p.rule))} ${fmt(+p.tx.amount, 0)}`).join(' · ')}</div>` : ''}
         <div class="mv-tiles">
           <div class="kpi mv-t mv-w"><div class="kpi-label">Interest</div><div class="kpi-value" style="color:${mFlow.interest < 0 ? 'var(--red)' : 'var(--teal)'}">${mFlow.interest ? fmt(mFlow.interest,0) : '—'}</div></div>
           <div class="kpi mv-t mv-w"><div class="kpi-label">Market</div><div class="kpi-value" style="color:${mktNet < 0 ? 'var(--red)' : 'var(--teal)'}">${mktNet ? fmt(mktNet,0) : '—'}</div></div>
@@ -3273,13 +3328,14 @@ function budOverList(lines, groups, monthSpentBy, yearSpentBy) {
 // Year plan. spentByCatMonth = { category: [12 monthly amounts] }; elapsed = months elapsed (0..12, as monthsElapsed()).
 // Plan to date: monthly × elapsed, yearly = the full amount. Forecast to year end: spent + monthly × remaining months
 // + for each yearly line max(target, spent). diff = year plan − forecast (positive = under plan, negative = over).
-function budYearPlan(lines, spentByCatMonth, elapsed, groups) {
-  const el = Math.max(0, Math.min(BUD_MONTHS, elapsed)), rem = BUD_MONTHS - el;
+function budYearPlan(lines, spentByCatMonth, elapsed, groups, toCome) {
+  const el = Math.max(0, Math.min(BUD_MONTHS, elapsed)), rem = BUD_MONTHS - el, tc = toCome || {};   // tc = { category: planned yearly bills still to come this year } (item 15)
   const toDate = c => (spentByCatMonth[c] || []).slice(0, el).reduce((s, v) => s + (+v || 0), 0);
   const mk = (cat, period, target) => {
     const spent = toDate(cat), plan = period === 'year' ? target : target * el, yearPlan = period === 'year' ? target : target * BUD_MONTHS;
-    const forecast = period === 'year' ? Math.max(target, spent) : spent + target * rem;
-    return { cat, period, target, plan, yearPlan, spent, left: plan - spent, forecast, diff: yearPlan - forecast };
+    const bills = tc[cat] || 0;
+    const forecast = period === 'year' ? Math.max(target, spent + bills) : spent + target * rem + bills;
+    return { cat, period, target, plan, yearPlan, spent, bills, left: plan - spent, forecast, diff: yearPlan - forecast };
   };
   const lineStats = [
     ...Object.keys(lines.monthly).filter(c => !c.startsWith('_grp_')).map(c => mk(c, 'month', lines.monthly[c])),
@@ -3292,8 +3348,9 @@ function budYearPlan(lines, spentByCatMonth, elapsed, groups) {
     const yearlyCap = yLines.reduce((s, l) => s + l.target, 0);
     const spent = g.cats.reduce((s, c) => s + toDate(c), 0);
     const plan = monthlyCap * el + yearlyCap, yearPlan = monthlyCap * BUD_MONTHS + yearlyCap;
-    const forecast = spent + monthlyCap * rem + yLines.reduce((s, l) => s + Math.max(0, l.target - l.spent), 0);
-    return { label: g.label, cats: g.cats, monthlyCap, yearlyCap, plan, yearPlan, spent, left: plan - spent, forecast, diff: yearPlan - forecast };
+    const bills = g.cats.reduce((s, c) => s + (tc[c] || 0), 0);
+    const forecast = spent + monthlyCap * rem + yLines.reduce((s, l) => s + Math.max(0, l.target - l.spent - l.bills), 0) + bills;
+    return { label: g.label, cats: g.cats, monthlyCap, yearlyCap, plan, yearPlan, spent, bills, left: plan - spent, forecast, diff: yearPlan - forecast };
   });
   const sum = k => groupStats.reduce((s, g) => s + g[k], 0);
   return { lines: lineStats, groups: groupStats, total: { plan: sum('plan'), yearPlan: sum('yearPlan'), spent: sum('spent'), left: sum('plan') - sum('spent'), forecast: sum('forecast'), diff: sum('yearPlan') - sum('forecast') } };
@@ -3305,6 +3362,97 @@ function budCarryOver(thisYearRows, prevYearRows, year) {
     .map(r => ({ year, category: r.category, monthly_budget: +r.monthly_budget, period: r.period === 'year' ? 'year' : 'month' }));
 }
 // </budget-pure>
+// <planned-pure>
+// Planned yearly bills (docs/dashboard-plan.md item 15). A yearly recurring rule of type Expense is a planned bill, a yearly Income
+// rule is expected income. Uses rcParse / rcFmt / rcDim / rcDays / recurringOccurrences from <recurring-pure>. No schema change:
+// a bill whose amount is not known has "amount unknown" in its note (the rule's amount is then only a placeholder).
+const PL_NEAR = 20, PL_WINDOW = 90;
+const plUnknown = r => /amount unknown/i.test((r && r.notes) || '');
+const plBills = rules => (rules || []).filter(r => r && r.freq === 'yearly' && (r.type === 'Expense' || r.type === 'Income'));
+const plName = r => String(r.notes || '').replace(/amount unknown/ig, '').replace(/^[\s·,;:-]+|[\s·,;:-]+$/g, '') || r.sub_category || r.category || '—';
+const plAlive = (r, today) => r.active !== false && !(r.end_date && r.end_date < today);
+const plNear = (a, b, n) => Math.abs(rcDays(a) - rcDays(b)) <= n;
+const plDateIn = (r, y) => { const st = rcParse(r.start_date), day = r.day_of_month || st.d; return rcFmt(y, st.m, Math.min(day, rcDim(y, st.m))); };
+// Is this entry the payment of the bill's occurrence `occ`? By its recurring link (same due date, or close), else same category + sub-category within ±20 days.
+function plLinked(r, tx, occ) {
+  if (!tx || !tx.date || (tx.type && tx.type !== r.type)) return false;
+  if (tx.recurring_id === r.id && (tx.recurring_due === occ || plNear(tx.date, occ, PL_NEAR))) return true;
+  return !!r.sub_category && tx.category === r.category && tx.sub_category === r.sub_category && plNear(tx.date, occ, PL_NEAR);
+}
+// The planned Expense bill an entry belongs to (any date): linked by recurring_id, or same category + sub-category near the rule's date in a year.
+function plPlannedBy(rules, tx) {
+  if (!tx || !tx.date || (tx.type && tx.type !== 'Expense')) return null;
+  const y = rcParse(tx.date).y;
+  return plBills(rules).filter(r => r.type === 'Expense').find(r => tx.recurring_id === r.id
+    || (!!r.sub_category && tx.category === r.category && tx.sub_category === r.sub_category && [y - 1, y, y + 1].some(yy => plNear(tx.date, plDateIn(r, yy), PL_NEAR)))) || null;
+}
+// Expense rows split into the monthly check's spending (spentBy: planned bills left out) and the planned ones.
+function plSplit(rules, txs) {
+  const spentBy = {}, plannedBy = {}, planned = [];
+  (txs || []).forEach(t => {
+    const c = t.category, a = +t.amount, r = plPlannedBy(rules, t);
+    if (r) { planned.push({ tx: t, rule: r }); plannedBy[c] = (plannedBy[c] || 0) + a; } else spentBy[c] = (spentBy[c] || 0) + a;
+  });
+  return { spentBy, plannedBy, planned };
+}
+// Bills not yet matched by a payment, due today or later up to toISO, plus past-due ones that are still unpaid.
+// txs = confirmed entries around the period, expected = status 'expected' rows of the bill rules (a skipped occurrence has none, so it is not shown).
+// Returns [{ key, ruleId, name, date, amount (null = unknown), due, type, cat, sub }] by date.
+function plUpcoming(rules, txs, expected, today, toISO) {
+  const out = [];
+  plBills(rules).filter(r => plAlive(r, today)).forEach(r => {
+    const mine = (expected || []).filter(e => e.recurring_id === r.id && (!e.status || e.status === 'expected'));
+    const item = (date, amount, due) => out.push({ key: r.id + '|' + date, ruleId: r.id, name: plName(r), date, amount: plUnknown(r) ? null : +amount, due, type: r.type, cat: r.category, sub: r.sub_category || null });
+    mine.forEach(e => { const occ = e.recurring_due || e.date; if (e.date < today && !(txs || []).some(t => plLinked(r, t, occ))) item(occ, e.amount, true); });
+    recurringOccurrences(r, today, toISO).forEach(d => {
+      if ((txs || []).some(t => plLinked(r, t, d))) return;
+      if (r.generated_until && d <= r.generated_until && !mine.some(e => (e.recurring_due || e.date) === d)) return;   // skipped
+      item(d, r.amount, false);
+    });
+  });
+  return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+}
+// "Coming up" line: the 2 biggest by amount (unknown last), the rest summarised. The total counts known expense amounts only.
+function plComing(items) {
+  const sorted = [...items].sort((a, b) => (b.amount ?? -1) - (a.amount ?? -1));
+  const top = sorted.slice(0, 2).sort((a, b) => a.date < b.date ? -1 : 1), rest = sorted.slice(2);
+  return { top, more: rest.length, moreTotal: rest.filter(i => i.type === 'Expense' && i.amount != null).reduce((s, i) => s + i.amount, 0) };
+}
+// Bills still to come in a year, by category (Expense, known amounts), and the expected income.
+function plToCome(items) {
+  const byCat = {}; let income = 0;
+  items.forEach(i => { if (i.amount == null) return; if (i.type === 'Income') income += i.amount; else byCat[i.cat] = (byCat[i.cat] || 0) + i.amount; });
+  return { byCat, income };
+}
+// Budget tab Month view: bills paid in the month (entries) and bills of the month not paid yet. y = year, m0 = month 0..11.
+function plMonth(rules, txs, expected, today, y, m0) {
+  const first = rcFmt(y, m0 + 1, 1), last = rcFmt(y, m0 + 1, rcDim(y, m0 + 1));
+  const paid = (txs || []).filter(t => t.date >= first && t.date <= last && (!t.type || t.type === 'Expense')).map(t => ({ t, r: plPlannedBy(rules, t) })).filter(x => x.r)
+    .map(x => ({ name: plName(x.r), amount: +x.t.amount, date: x.t.date, paid: true, unknown: false, cat: x.t.category }));
+  const open = plUpcoming(rules, txs, expected, today, last).filter(i => i.type === 'Expense' && i.date >= first && i.date <= last)
+    .map(i => ({ name: i.name, amount: i.amount, date: i.date, paid: false, unknown: i.amount == null, due: i.due, cat: i.cat }));
+  return [...paid, ...open].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+}
+// </planned-pure>
+// <debt-pure>
+// An account with no bank statements and no account identifiers that is a debt tracker (a credit-card-type account): its balance follows its entries.
+const dbtTrackers = (accounts, identAcctIds, statementAcctIds) => {
+  const skip = new Set([...(identAcctIds || []), ...(statementAcctIds || [])]);
+  return new Set((accounts || []).filter(a => a.type === 'credit_card' && !a.archived && !skip.has(a.id)).map(a => a.id));
+};
+// What an entry does to the balance of the tracker accounts (an Expense lowers it, an Income or a transfer into it raises it): [{ id, delta }].
+function dbtDeltas(tx, ids) {
+  const out = [], amt = tx ? +tx.amount : 0, r2 = n => Math.round(n * 100) / 100;
+  if (!tx || !(amt > 0) || !ids) return out;
+  if (tx.type === 'Expense' && ids.has(tx.account_id)) out.push({ id: tx.account_id, delta: r2(-amt) });
+  if (tx.type === 'Income' && ids.has(tx.account_id)) out.push({ id: tx.account_id, delta: r2(amt) });
+  if (tx.type === 'Transfer') {
+    if (ids.has(tx.account_id)) out.push({ id: tx.account_id, delta: r2(-amt) });
+    if (tx.to_account_id && ids.has(tx.to_account_id)) out.push({ id: tx.to_account_id, delta: r2(tx.amount2 != null && +tx.amount2 > 0 ? +tx.amount2 : amt) });
+  }
+  return out;
+}
+// </debt-pure>
 let budMonth = new Date().getMonth();
 let budView = 'month';   // 'month' | 'year'
 function budPrev() { if (budMonth > 0)  { budMonth--; loadBudget(); } }
@@ -3323,19 +3471,24 @@ async function loadBudget() {
     const yr = yy(activeYear);
     const [budgets, yearRows, prevRows] = await Promise.all([
       dbGet('budget_targets', `?year=eq.${activeYear}&select=category,monthly_budget,period`),
-      txGet(`?type=eq.Expense&month_year=like.*-${yr}&select=amount,category,month_year`),   // EUR, confirmed only (as the Dashboard)
+      txGet(`?type=eq.Expense&month_year=like.*-${yr}&select=id,date,sub_category,recurring_id,amount,category,month_year`),   // EUR, confirmed only (as the Dashboard)
       dbGet('budget_targets', `?year=eq.${activeYear - 1}&select=category,monthly_budget,period`).catch(() => [])
     ]);
     const lines = budLines(budgets);
     const bmk = monthKey(budMonth, activeYear);
+    const today = isoLocal(new Date());
+    const PL = await plLoad(today, `${activeYear}-12-31`, `${activeYear}-01-01`);
     const spentBy = {}, byCatMonth = {}, yearBy = {};
     yearRows.forEach(r => {
       const c = (r.category || '').trim(), mi = MONTHS_ES.indexOf((r.month_year || '').split('-')[0]), a = +r.amount;
       if (mi < 0) return;
       (byCatMonth[c] = byCatMonth[c] || Array(12).fill(0))[mi] += a;
       yearBy[c] = (yearBy[c] || 0) + a;
-      if (r.month_year === bmk) spentBy[c] = (spentBy[c] || 0) + a;
+      if (r.month_year === bmk && !plPlannedBy(PL.rules, r)) spentBy[c] = (spentBy[c] || 0) + a;   // planned yearly bills are not part of the monthly check
     });
+    // Planned bills of the viewed month (paid, or still to pay) and, for the Year view, the ones still to come this year.
+    const planMonth = plMonth(PL.rules, PL.txs, PL.expected, today, activeYear, budMonth);
+    const toCome = activeYear >= new Date().getFullYear() ? plToCome(plUpcoming(PL.rules, PL.txs, PL.expected, today, `${activeYear}-12-31`)) : { byCat: {}, income: 0 };
     const carry = budCarryOver(budgets, prevRows, activeYear);
     const carryCard = carry.length ? `
       <div class="card" id="budCarry" style="margin-bottom:12px;padding:14px 16px">
@@ -3348,13 +3501,21 @@ async function loadBudget() {
         <button class="view-btn${budView === 'month' ? ' active' : ''}" data-bv="month" onclick="setBudView('month')">Month</button>
         <button class="view-btn${budView === 'year' ? ' active' : ''}" data-bv="year" onclick="setBudView('year')">Year</button>
       </div>`;
-    el.innerHTML = switcher + carryCard + (budView === 'year' ? budYearHTML(lines, byCatMonth) : budMonthHTML(lines, spentBy, yearBy));
+    el.innerHTML = switcher + carryCard + (budView === 'year' ? budYearHTML(lines, byCatMonth, toCome) : budMonthHTML(lines, spentBy, yearBy, planMonth));
   } catch(e) {
     el.innerHTML = dbErrCard(e);
   }
 }
 
-function budMonthHTML(lines, spentBy, yearBy) {
+function budPlannedHTML(items) {
+  if (!items.length) return '';
+  const mon = d => `${isoParts(d).d} ${MONTHS_ES[isoParts(d).m - 1]}`;
+  return `<div class="card bud-planned" id="budPlanned"><div style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);margin-bottom:4px">Planned this month</div>
+    ${items.map(i => `<div class="bp-row"><span>${escHtml(i.name)}${i.due ? '<span class="bp-due">due</span>' : ''} <span style="color:var(--muted);font-size:var(--fs-2xs)">(yearly${i.paid ? ', paid' : ', ' + mon(i.date)})</span></span>
+      <b>${i.unknown ? '<span style="color:var(--muted);font-weight:500;font-style:italic">amount unknown</span>' : `${i.paid ? '' : '~'}${fmt(i.amount, 0)}`}</b></div>`).join('')}
+    <div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:4px">Left out of the monthly check below.</div></div>`;
+}
+function budMonthHTML(lines, spentBy, yearBy, planMonth) {
   const chk = budMonthCheck(lines, spentBy, CAT_GROUPS);
   const bMap = lines.monthly;
   const groupHTML = CAT_GROUPS.map((group, gi) => {
@@ -3450,12 +3611,13 @@ function budMonthHTML(lines, spentBy, yearBy) {
     <div style="font-size:var(--fs-2xs);color:var(--muted);margin-bottom:10px;padding:0 2px">
       The <b>group total</b> (its category lines added up) is the limit; category lines are guides. A category above its guide shows amber while the group holds, red when the group is over. A group with no category lines can use an envelope. Spent is this month's confirmed euro expenses (mortgage excluded, as on the Dashboard). Yearly lines are checked on the year, below.
     </div>
-    ${groupHTML}${yearlyHTML}`;
+    ${budPlannedHTML(planMonth || [])}${groupHTML}${yearlyHTML}`;
 }
 
-function budYearHTML(lines, byCatMonth) {
+function budYearHTML(lines, byCatMonth, toCome) {
   const el = monthsElapsed(activeYear, new Date());
-  const yp = budYearPlan(lines, byCatMonth, el, CAT_GROUPS);
+  const yp = budYearPlan(lines, byCatMonth, el, CAT_GROUPS, toCome.byCat);
+  const billsTotal = Object.values(toCome.byCat).reduce((a, b) => a + b, 0);
   const T = yp.total;
   const tCol = T.diff >= 0 ? 'var(--green)' : 'var(--red)';
   const lineRow = l => {
@@ -3499,8 +3661,9 @@ function budYearHTML(lines, byCatMonth) {
       <div class="kpi"><div class="kpi-label">Forecast</div><div class="kpi-value">${fmt(T.forecast,0)}</div></div>
     </div>
     <div id="budYearVerdict" style="text-align:center;font-weight:700;color:${tCol};margin-bottom:10px">${none ? '' : budDiffText(T.diff)}</div>
+    ${billsTotal || toCome.income ? `<div id="budYearBills" style="text-align:center;font-size:var(--fs-xs);color:var(--muted);margin-bottom:10px">${billsTotal ? `Forecast includes planned yearly bills still to come: ${fmt(billsTotal, 0)}` : ''}${billsTotal && toCome.income ? ' · ' : ''}${toCome.income ? `Expected income still to come: ${fmt(toCome.income, 0)}` : ''}</div>` : ''}
     <div style="font-size:var(--fs-2xs);color:var(--muted);margin-bottom:10px;padding:0 2px">
-      Plan to date = monthly lines × months so far, yearly lines in full. Forecast = spent so far + monthly lines for the months left + each yearly line at its target (or what is spent, if more). Mortgage excluded.
+      Plan to date = monthly lines × months so far, yearly lines in full. Forecast = spent so far + monthly lines for the months left + each yearly line at its target (or what is spent, if more) + planned yearly bills still to come (amount unknown ones are not counted). Mortgage excluded.
     </div>
     ${none ? '<div class="card" style="padding:16px;color:var(--muted);font-size:var(--fs-sm)">No budget lines for ' + activeYear + ' yet.</div>' : groupHTML}`;
 }
@@ -5127,12 +5290,12 @@ const acctLabel    = a => a ? (a.short_name || a.name) : '?';
 // Default account of the entry sheet: the one you actually pay with most (hand-typed expenses, last 6 months, automatic charges ignored),
 // so the credit card comes first for someone who pays with it. No history yet: the last one used, else the first credit card, else the first debit account.
 function defaultAccountId() {
-  const pay = liveAccounts().filter(a => a.type === 'debit' || a.type === 'credit_card');
+  const pay = liveAccounts().filter(a => (a.type === 'debit' || a.type === 'credit_card') && !DEBT_IDS.has(a.id));
   const best = pay.map((a, i) => [a, i]).sort((x, y) => (ACCT_USE[y[0].id] || 0) - (ACCT_USE[x[0].id] || 0) || x[1] - y[1])[0];
   if (best && ACCT_USE[best[0].id] > 0) return best[0].id;
   const last = lsGet(LAST_ACCT_KEY);
-  if (last && ACCT_BY_ID[last] && !ACCT_BY_ID[last].archived) return last;
-  const live = liveAccounts();
+  if (last && ACCT_BY_ID[last] && !ACCT_BY_ID[last].archived && !DEBT_IDS.has(last)) return last;
+  const live = liveAccounts().filter(a => !DEBT_IDS.has(a.id));
   return (live.find(a => a.type === 'credit_card' && a.currency === BASE_CCY) || live.find(a => a.type === 'debit') || live[0] || {}).id || null;
 }
 // A transfer (and a recurring rule) usually starts from a debit account: the most used one, else the first.
@@ -5501,7 +5664,7 @@ async function outboxSend(manual) {
   if (_obBusy || !list.some(x => !x.rejected)) { if (manual) toast('Nothing waiting'); return; }
   _obBusy = true;
   try {
-    const r = await outboxFlush(list, b => dbPost('transactions', [b]), e => dbIsAsleep(e) || e.status === 401 || /not signed in/i.test(e.message || ''), dbErrText);
+    const r = await outboxFlush(list, async b => { const out = await dbPost('transactions', [b]); try { await debtApply(b, 1); } catch(e) {} return out; }, e => dbIsAsleep(e) || e.status === 401 || /not signed in/i.test(e.message || ''), dbErrText);
     outboxSet(r.left);
     if (r.sent) { toast(`Sent ${r.sent} ${r.sent === 1 ? 'entry' : 'entries'}`); afterMoneyWrite(); }
     else if (manual && r.stopped) toast(DB_ASLEEP_MSG.replace('Nothing was changed', 'Nothing was sent'));
@@ -5551,7 +5714,10 @@ async function saveSheet() {
     const [row] = await dbPost('transactions', body);
     lsSet(LAST_ACCT_KEY, s.acct);
     closeSheet();
-    showUndo(`Saved ${fmt(body.amount, 2, sheetCcy())} · ${what}`, row && row.id);
+    let tracked = false;
+    try { tracked = await debtApply(body, 1); } catch(e) { toast('Saved, but the debt balance was not updated: ' + dbErrText(e)); }
+    if (tracked && row) showUndo(`Saved ${fmt(body.amount, 2, sheetCcy())} · ${what}`, null, async () => { await dbDelete('transactions', `?id=eq.${encodeURIComponent(row.id)}`); await debtApply(body, -1); });
+    else showUndo(`Saved ${fmt(body.amount, 2, sheetCcy())} · ${what}`, row && row.id);
     afterMoneyWrite();
   } catch(e) {
     s.saving = false; updSheet();
@@ -5565,6 +5731,17 @@ async function saveSheet() {
   }
 }
 
+// Item 15: an account that is a debt tracker moves its own balance with its entries. sign +1 applies the entry, -1 takes it back (Undo).
+// Reads the balance fresh and returns true when it changed something.
+async function debtApply(tx, sign) {
+  const deltas = dbtDeltas(tx, DEBT_IDS);
+  for (const d of deltas) {
+    const [row] = await dbGet('accounts', `?id=eq.${encodeURIComponent(d.id)}&select=balance`);
+    if (!row) continue;
+    await dbPatch('accounts', `?id=eq.${encodeURIComponent(d.id)}`, { balance: Math.round((+row.balance + sign * d.delta) * 100) / 100, last_updated: isoLocal(new Date()) });
+  }
+  return deltas.length > 0;
+}
 async function afterMoneyWrite() {
   txAvailableMonths = null;                 // Activity's month list may have changed
   CATS_SEEN = null;
@@ -5856,6 +6033,7 @@ async function renameInAccountConfig(oldName, newName) {
   const fix = x => { if (x === oldName) { changed = true; return newName; } return x; };
   ['investment', 'savings'].forEach(r => { if (c[r]) { c[r].account = fix(c[r].account); c[r].label = fix(c[r].label); } });
   if (Array.isArray(c.liquid_pool)) c.liquid_pool = c.liquid_pool.map(fix);
+  if (Array.isArray(c.debt_trackers)) c.debt_trackers = c.debt_trackers.map(fix);
   if (changed) await dbPatch('app_settings', '?key=eq.account_config', { value: JSON.stringify(c) });
 }
 
@@ -8398,6 +8576,7 @@ function recSync(form) {
   const day = +g('rcDay').value || (start ? isoParts(start).d : 0);
   if (freq !== 'weekly' && day >= 29) hints.push({ t: `Day ${day}: in shorter months it lands on the last day of the month.` });
   if (pv && pv.past > 0) hints.push({ warn: true, t: `The start date is in the past: ${pv.past} earlier ${pv.past === 1 ? 'entry' : 'entries'} will be created as Expected for you to confirm or skip.` });
+  if (freq === 'yearly' && !xfer) hints.push({ t: type === 'Income' ? 'A yearly income rule shows under Coming up and counts as expected income in the Budget year forecast.' : 'A yearly expense rule is a planned bill: it shows under Coming up, stays out of the monthly check and is added to the Budget year forecast. If you do not know the amount, write "amount unknown" in the note.' });
   if (xfer && a && b && a.currency !== b.currency) hints.push({ t: `Different currencies: the amount is in ${a.currency}. The received amount stays empty and nothing is converted.` });
   if (recEditId !== 'new') hints.push({ t: `Saving changes rebuilds this rule's upcoming expected entries from today. Confirmed entries are kept.` });
   g('rcHint').innerHTML = hints.map(h => `<div${h.warn ? ' class="warn"' : ''}>${escHtml(h.t)}</div>`).join('');
@@ -8617,8 +8796,10 @@ async function confirmExpected() {
     else {
       const back = { date: row.date, amount: row.amount, notes: row.notes ?? null, status: 'expected' };
       if (row.type === 'Transfer') back.amount2 = row.amount2 ?? null;
+      const moved = { type: row.type, account_id: row.account_id, to_account_id: row.to_account_id, amount: body.amount, amount2: body.amount2 };   // what this confirmation does to a debt balance
+      try { await debtApply(moved, 1); } catch(e) { toast('Confirmed, but the debt balance was not updated: ' + dbErrText(e)); }
       showUndo(`Confirmed ${fmt(body.amount, 2, sheetCcy())} · ${s.label}`, null,
-        () => dbPatch('transactions', `?id=eq.${encodeURIComponent(row.id)}&status=eq.confirmed`, back));
+        async () => { await dbPatch('transactions', `?id=eq.${encodeURIComponent(row.id)}&status=eq.confirmed`, back); await debtApply(moved, -1); });
     }
     afterMoneyWrite();
   } catch(e) {
