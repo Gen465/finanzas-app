@@ -1158,6 +1158,49 @@ function moneyReturn(earned, months, capital) {
 }
 const isCapitalAcct = a => a && !a.archived && a.currency === BASE_CCY && (a.type === 'savings' || a.type === 'investment');
 // </inc-pure>
+// <nwflow-pure>
+// Year view tables 2 and 3 and the net worth walk back (docs/dashboard-plan.md, item 3). Month keys are 'Ene-26' style.
+const MTG_CATS = ['Mortgage Principal', 'Mortgage Interest'];
+// One month of confirmed EUR rows -> cash flow and net worth change. Expense rows with category Valuacion / Intereses
+// are not spending: they are a negative market / interest result (amounts must be > 0, so this is how a loss is entered).
+function nwMonthFlow(incomeRows, expenseRows) {
+  const inc = incSplit(incomeRows);
+  let spend = 0, mortgage = 0, principal = 0, intExp = 0, mktExp = 0;
+  (expenseRows || []).forEach(r => {
+    const a = +r.amount || 0;
+    if (r.category === 'Valuacion') mktExp += a;
+    else if (r.category === 'Intereses') intExp += a;
+    else if (r.category === 'Mortgage Principal') { mortgage += a; principal += a; }
+    else if (r.category === 'Mortgage Interest') mortgage += a;
+    else spend += a;
+  });
+  return { cash: inc.cash, spend, mortgage, net: inc.cash - spend - mortgage, principal, interest: inc.interest - intExp, market: inc.market - mktExp };
+}
+// house_value events -> change per month (value minus the previous event's value; the first event is the starting value, change 0).
+function houseChanges(events) {
+  const evs = (events || []).filter(e => e.type === 'house_value')
+    .sort((a, b) => String(a.effective_from).localeCompare(String(b.effective_from)) || (a.id > b.id ? 1 : a.id < b.id ? -1 : 0));
+  const out = {}; let prev = null;
+  evs.forEach(e => {
+    const d = prev === null ? 0 : (+e.value || 0) - prev;
+    prev = +e.value || 0;
+    const [y, m] = String(e.effective_from).split('-');
+    const mk = MONTHS_ES[+m - 1] + '-' + y.slice(-2);
+    out[mk] = (out[mk] || 0) + d;
+  });
+  return out;
+}
+const nwChange = (f, house) => f.net + f.principal + f.interest + f.market + (house || 0);
+// End-of-month net worth: the last month is today's net worth; each earlier month is the next one minus the next month's change.
+function nwWalkBack(nwToday, orderedMonthKeys, changeByMonth) {
+  const out = {}; let nw = nwToday;
+  for (let i = orderedMonthKeys.length - 1; i >= 0; i--) {
+    out[orderedMonthKeys[i]] = nw;
+    nw -= (changeByMonth[orderedMonthKeys[i]] || 0);
+  }
+  return out;
+}
+// </nwflow-pure>
 const ACCT_SELECT = 'id,name,type,currency,institution,sort,short_name,archived,balance,last_updated';
 
 // Fetch accounts (fresh balances) and rebuild the lookups and groups.
@@ -1719,10 +1762,16 @@ async function loadDashboard() {
     } else if (dashView === 'wealth') {
       await loadWealthView(el, heroCard, viewToggle, acctMap, accounts);
     } else {
-      const [txInc, txExp, budgetHistory] = await Promise.all([
+      const nowD = new Date();
+      const [txInc, txExp, budgetHistory, laterTx, hvEvents] = await Promise.all([
         txGet(`?type=eq.Income&month_year=like.*-${yr}&select=amount,month_year,category,sub_category`),
         txGet(`?type=eq.Expense&month_year=like.*-${yr}&select=amount,month_year,category`),
-        dbGet('budget_history', `?year=eq.${activeYear}&order=effective_from.asc`).catch(() => [])
+        dbGet('budget_history', `?year=eq.${activeYear}&order=effective_from.asc`).catch(() => []),
+        // a past year: the months after it are needed to walk net worth back from today
+        activeYear < nowD.getFullYear()
+          ? txGet(`?type=in.(Income,Expense)&date=gte.${activeYear + 1}-01-01&select=type,amount,category,sub_category,month_year`)
+          : Promise.resolve([]),
+        dbGet('mortgage_events', '?type=eq.house_value&order=effective_from.asc').catch(() => [])
       ]);
 
       const totalInc = txInc.reduce((s, r) => s + +r.amount, 0);
@@ -1750,13 +1799,20 @@ async function loadDashboard() {
       // Months with data, chronological
       const activeMonths = MONTHS_ES.map(m => `${m}-${yr}`).filter(mk => mInc[mk] > 0 || mExp[mk] > 0);
 
-      // NW reconstruction — walk backwards from today's balance
-      const nwByMonth = {};
-      let rwNW = netWorth;
-      for (const mk of [...activeMonths].reverse()) {
-        nwByMonth[mk] = rwNW;
-        rwNW -= (mInc[mk] - mExp[mk]);
+      // Net worth per month: every month from January of the viewed year to now, walked back from today's net worth
+      const wkKeys = [];
+      if (activeYear <= nowD.getFullYear()) {
+        const endY = nowD.getFullYear();
+        for (let y = activeYear; y <= endY; y++)
+          for (let m = 0; m <= (y === endY ? nowD.getMonth() : 11); m++) wkKeys.push(monthKey(m, y));
       }
+      const wkIncBy = {}, wkExpBy = {};
+      txInc.concat(laterTx.filter(r => r.type === 'Income')).forEach(r => (wkIncBy[r.month_year] = wkIncBy[r.month_year] || []).push(r));
+      txExp.concat(laterTx.filter(r => r.type === 'Expense')).forEach(r => (wkExpBy[r.month_year] = wkExpBy[r.month_year] || []).push(r));
+      const hvChg = houseChanges(hvEvents);
+      const flowBy = {}, chgBy = {};
+      wkKeys.forEach(k => { flowBy[k] = nwMonthFlow(wkIncBy[k], wkExpBy[k]); chgBy[k] = nwChange(flowBy[k], hvChg[k]); });
+      const nwByMonth = nwWalkBack(netWorth, wkKeys, chgBy);
 
       // Cumulative income & expenses
       let cumI = 0, cumE = 0;
@@ -1844,19 +1900,32 @@ async function loadDashboard() {
 
       const totalExpCells = activeMonths.map(mk =>
         `<td style="${TD};font-weight:700;font-size:var(--fs-sm);font-variant-numeric:tabular-nums">${nmTotal[mk] ? fmt(nmTotal[mk],0) : '—'}</td>`).join('');
-      const incCells = activeMonths.map(mk =>
-        `<td style="${TD};font-weight:700;font-size:var(--fs-sm);color:var(--green);font-variant-numeric:tabular-nums">${mIncCash[mk] ? fmt(mIncCash[mk],0) : '—'}</td>`).join('');
-      const netCells = activeMonths.map(mk => {
-        const n = mInc[mk] - mExp[mk];
-        return `<td style="${TD};font-weight:700;font-size:var(--fs-sm);color:${n>=0?'var(--green)':'var(--red)'};font-variant-numeric:tabular-nums">${fmt(n,0)}</td>`;
-      }).join('');
+      const fl = mk => flowBy[mk] || nwMonthFlow([], []);
+      const cell = (v, extra = '', blur = false) => `<td style="${TD};font-weight:700;font-size:var(--fs-sm);font-variant-numeric:tabular-nums;${extra}"${blur ? ' class="nw-blur-val"' : ''}>${v ? fmt(v,0) : '—'}</td>`;
+      const rowOf = (label, cells, color = '') => footerRow(label, cells, color);
+      const posNeg = v => v >= 0 ? 'color:var(--green)' : 'color:var(--red)';
+      const cashCells = activeMonths.map(mk => cell(fl(mk).cash, 'color:var(--green)')).join('');
+      const spendCells = activeMonths.map(mk => cell(fl(mk).spend)).join('');
+      const mtgCells = activeMonths.map(mk => cell(fl(mk).mortgage)).join('');
+      const netCells = activeMonths.map(mk => { const n = fl(mk).net; return `<td style="${TD};font-weight:700;font-size:var(--fs-sm);${posNeg(n)};font-variant-numeric:tabular-nums">${fmt(n,0)}</td>`; }).join('');
       const savRateCells = activeMonths.map(mk => {
-        const r = savingsRate(mIncCash[mk], mExp[mk]);
+        const f = fl(mk), r = savingsRate(f.cash, f.spend + f.mortgage);
         const color = r === null ? 'var(--muted)' : r >= 0 ? 'var(--green)' : 'var(--red)';
         return `<td style="${TD};font-weight:700;font-size:var(--fs-sm);color:${color};font-variant-numeric:tabular-nums">${r !== null ? pct(r) : '—'}</td>`;
       }).join('');
+      const signed = v => v ? `${fmt(v,0)}` : '—';
+      const t3 = (get, extra = '') => activeMonths.map(mk => `<td class="nw-blur-val" style="${TD};font-weight:600;font-size:var(--fs-sm);font-variant-numeric:tabular-nums;${extra}">${signed(get(mk))}</td>`).join('');
+      const nwNetCells = t3(mk => fl(mk).net);
+      const prinCells = t3(mk => fl(mk).principal);
+      const intCells = t3(mk => fl(mk).interest);
+      const mktCells = t3(mk => fl(mk).market);
+      const hvCells = t3(mk => hvChg[mk] || 0);
+      const chgCells = activeMonths.map(mk => { const c = chgBy[mk] || 0; return `<td class="nw-blur-val" style="${TD};font-weight:700;font-size:var(--fs-sm);${posNeg(c)};font-variant-numeric:tabular-nums">${fmt(c,0)}</td>`; }).join('');
       const nwCells = activeMonths.map(mk =>
-        `<td style="${TD};font-weight:700;font-size:var(--fs-sm);color:var(--accent-2);font-variant-numeric:tabular-nums">${fmt(nwByMonth[mk],0)}</td>`).join('');
+        `<td class="nw-blur-val" style="${TD};font-weight:700;font-size:var(--fs-sm);color:var(--accent-2);font-variant-numeric:tabular-nums">${nwByMonth[mk] !== undefined ? fmt(nwByMonth[mk],0) : '—'}</td>`).join('');
+      const miniTable = body => `<div class="hscroll" style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table style="width:100%;border-collapse:collapse">
+          <thead><tr><th style="text-align:left;padding:5px 8px;font-size:var(--fs-2xs);font-weight:700;color:var(--muted);border-bottom:2px solid var(--border);min-width:130px;${STICKY};background:var(--card)"></th>${colHeaders}</tr></thead>
+          <tbody>${body}</tbody></table></div>`;
 
       el.innerHTML = heroCard + viewToggle + `
         <div class="kpi-row">
@@ -1968,13 +2037,20 @@ async function loadDashboard() {
               <tbody>
                 ${tableGroups}
                 ${footerRow('Total (excl. mtg)', totalExpCells)}
-                ${footerRow('Cash Income', incCells, 'var(--green)')}
-                ${footerRow('Net', netCells)}
-                ${footerRow('Savings Rate', savRateCells)}
-                ${footerRow('Net Worth', nwCells, 'var(--accent-2)')}
               </tbody>
             </table>
           </div>
+        </div>
+
+        <div class="card" id="yrCashFlow" style="padding:16px 0">
+          <div class="card-title" style="padding:0 16px 10px">Cash flow · ${activeYear}</div>
+          ${miniTable(rowOf('Cash income', cashCells, 'var(--green)') + rowOf('− Spending (excl. mortgage)', spendCells) + rowOf('− Mortgage', mtgCells) + rowOf('= Net', netCells) + rowOf('Savings rate', savRateCells))}
+        </div>
+
+        <div class="card" id="yrNwChange" style="padding:16px 0">
+          <div class="card-title" style="padding:0 16px 4px">Net worth change · ${activeYear}</div>
+          <div style="padding:0 16px 10px;font-size:var(--fs-2xs);color:var(--muted)">Past months are an estimate: worked back from today's net worth with the rows above. Anything not entered as a transaction (e.g. a balance typed by hand) is not in them.</div>
+          ${miniTable(rowOf('Net (cash left over)', nwNetCells) + rowOf('+ Principal paid', prinCells) + rowOf('+ Interest', intCells) + rowOf('+ Market', mktCells) + rowOf('+ House value', hvCells) + rowOf('= Change in net worth', chgCells) + rowOf('Net worth (end of month)', nwCells, 'var(--accent-2)'))}
         </div>
         ` : `
         <div class="card" style="text-align:center;color:var(--muted);padding:28px">
