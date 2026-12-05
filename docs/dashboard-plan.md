@@ -258,7 +258,9 @@ fits the phone; no JS errors. Whole suite passes.
   on the year so far). Monthly: Comida Fuera, Cafe / Antojos, Fiesta, Dates, Otros, Super, Transporte, Suscripciones,
   Gym, Fixed Expenses, House Expenses. Yearly: Hobbies, Vacaciones, Ropa/Zapatos.
 - Fixed and House Expenses are monthly for their regular part; their big once-a-year bills (income tax, municipal tax,
-  water, the energy settlement) are **planned yearly bills** (item 15), told apart by **sub-category / note**. No new
+  water, the energy settlement) are **planned yearly bills** (item 15), told apart by **sub-category** (2026-12-05: every House /
+  Fixed entry has one; sub-categories Fixed: Health Insurance, Internet, Phone, Financial Services, Income Tax; House: Gas &
+  Electricity, Home Insurance, Municipal Taxes, Water, VvE; import rules fill them in). No new
   top-level categories (owner: more categories = more work, no insight).
 - Groups stay as they are in code; the owner asks for changes.
 - The 2027 budget is written into the app once 12a is merged (it needs the `period` column).
@@ -297,8 +299,8 @@ Dashboard banner ignores a yearly line until its year is over). Whole suite + `t
 ## Spec: item 15, Planned yearly bills and "Coming up" (after 12a)
 
 Uses the existing recurring rules (`freq = 'yearly'` already exists); no schema change.
-- A yearly recurring **Expense** rule is a **planned bill** (e.g. income tax in July, Fixed Expenses / sub-category
-  "Impuesto sobre la renta"). An entry linked to it (`recurring_id`, set when its expected entry is confirmed or matched)
+- A yearly recurring **Expense** rule is a **planned bill** (e.g. income tax in July: Fixed Expenses / "Income Tax"; House Expenses / "Municipal Taxes", "Water",
+  "Gas & Electricity" for the yearly energy settlement). An entry linked to it (`recurring_id`, set when its expected entry is confirmed or matched)
   or, failing that, with the same category + sub-category within ±20 days of its date, is **planned**: it is left out of
   that month's monthly check and shown in the Budget tab Month view as "Planned this month: <name> €X (yearly)".
 - Budget Year view forecast adds the planned bills still to come this year.
