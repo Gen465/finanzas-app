@@ -2026,6 +2026,7 @@ function seedMonthView(db) {
   add('2026-11-10', 'Expense', 'a-deb1', 400, 'Super');          // Super 445,20 against a budget of 300: +145 over
   add('2026-11-12', 'Income', 'a-pot', 12, 'Intereses');
   add('2026-11-13', 'Income', 'a-brk', 50, 'Valuacion');
+  add('2026-11-14', 'Expense', 'a-brk', 70, 'Valuacion');      // a market loss entered as an expense: not spending, Market = 50 − 70
 }
 async function monthView(browser) {
   console.log('\n— Dashboard Month view: banner, five tiles, folded rows');
@@ -2040,7 +2041,7 @@ async function monthView(browser) {
   ok(tiles.length === 5, `five tiles (${tiles.length})`);
   ok(/^Cash income ?2\.500/.test(tiles[0]), `Cash income (${tiles[0]})`);
   ok(/^Spent ?488 € ?1\.488 € with mortgage$/.test(tiles[1]), `Spent big = without mortgage, small line = with mortgage (${tiles[1]})`);
-  ok(/^Interest ?12 /.test(tiles[3]) && /^Market ?50 /.test(tiles[4]), `Interest and Market from the seeded rows (${tiles[3]} | ${tiles[4]})`);
+  ok(/^Interest ?12 /.test(tiles[3]) && /^Market ?-20 /.test(tiles[4]), `Interest and Market from the seeded rows; a Valuacion expense lowers Market and is not spending (${tiles[3]} | ${tiles[4]})`);
   const folds = await page.$$eval('details[data-mvfold]', e => e.map(d => ({ sec: d.dataset.mvfold, open: d.open, sum: d.querySelector('summary').textContent.replace(/\s+/g, ' ').trim() })));
   ok(folds.length === 2 && folds.every(f => !f.open), `Top 10 and Otros start folded (${folds.map(f => f.sum).join(' | ')})`);
   ok(/^Top 10largest 400 €/.test(folds[0].sum) && /^Otros13 € in 1 entry/.test(folds[1].sum), 'fold summaries: largest expense, Otros total and count');

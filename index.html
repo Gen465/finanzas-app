@@ -1666,7 +1666,8 @@ async function loadDashboard() {
       const cashIncome = incM.cash;
       const valIncome  = incM.interest + incM.market;
 
-      const txExpNonMtg     = txExpRaw.filter(r => !MTG_CATS.has(r.category));
+      const NOT_SPEND       = new Set(['Valuacion','Intereses']);   // a market / interest loss entered as an expense is not spending (as in the Year view and nwMonthFlow)
+      const txExpNonMtg     = txExpRaw.filter(r => !MTG_CATS.has(r.category) && !NOT_SPEND.has(r.category));
       const txExpMtg        = txExpRaw.filter(r =>  MTG_CATS.has(r.category));
       const totalExpExclMtg = txExpNonMtg.reduce((s, r) => s + +r.amount, 0);
       const mortgageTotal   = txExpMtg.reduce((s, r) => s + +r.amount, 0);
