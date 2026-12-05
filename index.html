@@ -248,6 +248,20 @@
       font-weight: 700;
       font-variant-numeric: tabular-nums;
     }
+    .mv-banner { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:12px; margin-bottom:10px; align-items:start; }
+    .mv-lab { font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted); margin-bottom:4px; }
+    .mv-big { font-size:var(--fs-xl); font-weight:700; font-variant-numeric:tabular-nums; }
+    .mv-bud { min-width:0; border-left:1px solid var(--border); padding-left:12px; }
+    .mv-over { display:flex; flex-wrap:wrap; gap:2px 10px; font-size:var(--fs-sm); }
+    .mv-over-link { background:none; border:0; padding:4px 0; min-height:32px; font:inherit; color:var(--red); cursor:pointer; text-align:left; -webkit-tap-highlight-color:transparent; }
+    .mv-more, .mv-none.muted { color:var(--muted); font-size:var(--fs-sm); padding:4px 0; }
+    .mv-none.ok { color:var(--green); font-weight:600; font-size:var(--fs-sm); padding:4px 0; }
+    .mv-tiles { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:6px; margin-bottom:12px; }
+    .mv-t { grid-column:span 2; padding:10px 4px; }
+    .mv-t.mv-w { grid-column:span 3; }
+    .mv-t .kpi-value { font-size:var(--fs-sm); }
+    .mv-sub { font-size:var(--fs-2xs); color:var(--muted); margin-top:2px; font-variant-numeric:tabular-nums; }
+    .mv-foldcard { padding:0 12px; margin-bottom:10px; }
     .yr-src { margin: -2px 0 14px; }
     .yr-src-label { font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 2px 6px; }
     .yr-src-row { gap: 6px; margin-bottom: 6px; }
@@ -1576,6 +1590,13 @@ let runwayChart  = null;
 let rwActualChart = null;
 
 function setDashView(v) { dashView = v; loadDashboard(); }
+// Month view banner: open Activity on this month, filtered on one category (empty = whole month)
+function mvOpenActivity(cat) {
+  txMonth = dashMonth; txYear = activeYear;
+  txMultiMonths.clear(); txStripeCount = 4;
+  txTypes = ['Expense']; txCatF = cat || ''; txAcctF = '';
+  switchTab('transactions');
+}
 function prevMonth() { if (dashMonth > 0)  { dashMonth--; loadDashboard(); } }
 function nextMonth() { if (dashMonth < 11) { dashMonth++; loadDashboard(); } }
 
@@ -1640,6 +1661,8 @@ async function loadDashboard() {
       const MTG_CATS = new Set(['Mortgage Principal','Mortgage Interest']);
 
       const incM       = incSplit(txIncRaw);
+      const mFlow      = nwMonthFlow(txIncRaw, txExpRaw);
+      const mktNet     = mFlow.market;
       const cashIncome = incM.cash;
       const valIncome  = incM.interest + incM.market;
 
@@ -1698,36 +1721,30 @@ async function loadDashboard() {
       const savRate  = savingsRate(cashIncome, totalExpAll);
       const savColor = savRate === null ? 'var(--muted)' : savRate >= 0 ? 'var(--green)' : 'var(--red)';
       const vsBdgtC  = vsBudget === null ? '' : vsBudget > 1 ? 'var(--red)' : vsBudget > 0.8 ? 'var(--yellow)' : 'var(--green)';
+      // Over-budget banner: same budgets and thresholds as the Category Summary (category budget; a group with no category budgets uses its envelope)
+      const overList = [];
+      CAT_GROUPS.forEach(g => {
+        const catSum = g.cats.reduce((cs, c) => cs + (budgetMap[c] || 0), 0);
+        if (catSum > 0) g.cats.forEach(c => { const bd = budgetMap[c] || 0, sp = catActual[c] || 0; if (bd > 0 && sp > bd) overList.push({ name: c, over: sp - bd, cat: c }); });
+        else { const env = budgetMap[`_grp_${g.label}`] || 0, sp = g.cats.reduce((cs, c) => cs + (catActual[c] || 0), 0); if (env > 0 && sp > env) overList.push({ name: g.label, over: sp - env, cat: null }); }
+      });
+      overList.sort((x, y) => y.over - x.over);
+      const hasBudgets = totalBudget > 0;
+      const overLink = o => `<button type="button" class="mv-over-link" data-mvcat="${o.cat ? escHtml(o.cat) : ''}">${escHtml(o.name)} <b>+${fmt(o.over, 0)}</b></button>`;
+      const overHtml = !hasBudgets ? '<div class="mv-none muted">No budgets set</div>'
+        : !overList.length ? '<div class="mv-none ok">All within budget ✓</div>'
+        : `<div class="mv-over">${overList.slice(0, 3).map(overLink).join('')}${overList.length > 3 ? `<span class="mv-more">+${overList.length - 3} more</span>` : ''}</div>`;
       const statsBar = `
-        <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:14px">
-          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px">
-            <div class="kpi" style="padding:10px 4px">
-              <div class="kpi-label" style="font-size:var(--fs-2xs)">Total Spent</div>
-              <div class="kpi-value red" style="font-size:var(--fs-sm)">${fmt(totalExpAll,0)}</div>
-            </div>
-            <div class="kpi" style="padding:10px 4px">
-              <div class="kpi-label" style="font-size:var(--fs-2xs)">Cash Income</div>
-              <div class="kpi-value green" style="font-size:var(--fs-sm)">${fmt(cashIncome,0)}</div>
-            </div>
-            <div class="kpi" style="padding:10px 4px">
-              <div class="kpi-label" style="font-size:var(--fs-2xs)">vs Budget</div>
-              <div class="kpi-value" style="font-size:var(--fs-sm);color:${vsBdgtC}">${vsBudget !== null ? pct(vsBudget) : '—'}</div>
-            </div>
-          </div>
-          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px">
-            <div class="kpi" style="padding:8px 4px">
-              <div class="kpi-label" style="font-size:var(--fs-2xs)">ex Mortgage</div>
-              <div class="kpi-value" style="font-size:var(--fs-xs);color:var(--red)">${fmt(totalExpExclMtg,0)}</div>
-            </div>
-            <div class="kpi" style="padding:8px 4px">
-              <div class="kpi-label" style="font-size:var(--fs-2xs)">Val & Interest</div>
-              <div class="kpi-value" style="font-size:var(--fs-xs);color:var(--teal)">${valIncome ? fmt(valIncome,0) : '—'}</div>
-            </div>
-            <div class="kpi" style="padding:8px 4px">
-              <div class="kpi-label" style="font-size:var(--fs-2xs)">Savings Rate</div>
-              <div class="kpi-value" style="font-size:var(--fs-xs);color:${savColor}">${savRate !== null ? pct(savRate) : '—'}</div>
-            </div>
-          </div>
+        <div class="card mv-banner" id="mvBanner">
+          <div class="mv-sav"><div class="mv-lab">Savings rate</div><div class="mv-big" id="mvSav" style="color:${savColor}">${savRate !== null ? pct(savRate) : '—'}</div></div>
+          <div class="mv-bud"><div class="mv-lab">Over budget in:</div>${overHtml}</div>
+        </div>
+        <div class="mv-tiles">
+          <div class="kpi mv-t"><div class="kpi-label">Cash income</div><div class="kpi-value green">${fmt(cashIncome,0)}</div></div>
+          <div class="kpi mv-t"><div class="kpi-label">Spent</div><div class="kpi-value red">${fmt(totalExpExclMtg,0)}</div><div class="mv-sub">${fmt(totalExpAll,0)} with mortgage</div></div>
+          <div class="kpi mv-t"><div class="kpi-label">vs Budget</div><div class="kpi-value" style="color:${vsBdgtC}">${vsBudget !== null ? pct(vsBudget) : '—'}</div></div>
+          <div class="kpi mv-t mv-w"><div class="kpi-label">Interest</div><div class="kpi-value" style="color:${mFlow.interest < 0 ? 'var(--red)' : 'var(--teal)'}">${mFlow.interest ? fmt(mFlow.interest,0) : '—'}</div></div>
+          <div class="kpi mv-t mv-w"><div class="kpi-label">Market</div><div class="kpi-value" style="color:${mktNet < 0 ? 'var(--red)' : 'var(--teal)'}">${mktNet ? fmt(mktNet,0) : '—'}</div></div>
         </div>`;
 
       // Top 10
@@ -1745,9 +1762,8 @@ async function loadDashboard() {
           <td style="${TD2};text-align:right;font-size:var(--fs-sm);font-weight:700;font-variant-numeric:tabular-nums">${fmt(+r.amount,0)}</td>
         </tr>`;
       }).join('');
-      const top10Card = top10.length ? `
-        <div class="card" style="padding:16px 0">
-          <div class="card-title" style="padding:0 16px 10px">Top 10 Biggest Expenses</div>
+      const mvFold = (sec, title, hint, body) => `<div class="card mv-foldcard"><details class="ib-fold" data-mvfold="${sec}"><summary class="ib-fold-sum"><span class="ib-fold-t">${title}</span><span class="ib-fold-h">${hint}</span><span class="ae-chev" aria-hidden="true">›</span></summary><div class="ib-fold-body" style="padding:8px 0 4px">${body}</div></details></div>`;
+      const top10Card = top10.length ? mvFold('top10', 'Top 10', `largest ${fmt(+top10[0].amount,0)}`, `
           <div class="hscroll" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
             <thead><tr>
               <th style="${TH2};width:24px">#</th>
@@ -1757,8 +1773,7 @@ async function loadDashboard() {
               <th style="${TH2};text-align:right">Amount</th>
             </tr></thead>
             <tbody>${top10Rows}</tbody>
-          </table></div>
-        </div>` : '';
+          </table></div>`) : '';
 
       // Category summary
       const catSummaryGroups = CAT_GROUPS.map(group => {
@@ -1855,9 +1870,7 @@ async function loadDashboard() {
         </div>`;
 
       // Otros deep dive
-      const otrosCard = otrosTx.length ? `
-        <div class="card" style="padding:16px 0">
-          <div class="card-title" style="padding:0 16px 8px">"Otros" Deep Dive <span style="font-weight:400;font-size:var(--fs-2xs);color:var(--muted)">Total: ${fmt(otrosTotal,0)}</span></div>
+      const otrosCard = otrosTx.length ? mvFold('otros', 'Otros', `${fmt(otrosTotal,0)} in ${otrosTx.length} ${otrosTx.length === 1 ? 'entry' : 'entries'}`, `
           <div class="hscroll" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
             <thead><tr>
               <th style="${TH2}">Date</th>
@@ -1876,8 +1889,7 @@ async function loadDashboard() {
                 <td style="${TD2};text-align:right;font-size:var(--fs-xs);color:var(--muted)">${pp}%</td>
               </tr>`;
             }).join('')}</tbody>
-          </table></div>
-        </div>` : '';
+          </table></div>`) : '';
 
       // Daily chart card
       const dailyCard = hasData ? `
@@ -1898,8 +1910,9 @@ async function loadDashboard() {
                <div style="font-weight:600;color:var(--text)">No data for ${mk}</div>
                <div style="font-size:var(--fs-sm);margin-top:4px">Import a CSV in Settings</div>
              </div>`
-          : statsBar + top10Card + catSummaryCard + otrosCard + dailyCard}`;
+          : statsBar + top10Card + otrosCard + catSummaryCard + dailyCard}`;
 
+      el.querySelectorAll('.mv-over-link').forEach(b => b.addEventListener('click', () => mvOpenActivity(b.dataset.mvcat)));
       if (hasData) renderDailyChart(mDays, dailyData, cumDailyData, daysElapsed, totalBudget, daysInMonth);
       applyNWBlur();
 
