@@ -1205,6 +1205,7 @@ function nwWalkBack(nwToday, orderedMonthKeys, changeByMonth) {
   return out;
 }
 // </nwflow-pure>
+const axisEur = v => { const a = Math.abs(v); return (v < 0 ? '−€' : '€') + (a >= 1000 ? (a >= 10000 ? (a / 1000).toFixed(0) : (a / 1000).toFixed(1)) + 'k' : Math.round(a)); };   // chart axis labels: €4.7k, €122k, −€1.5k
 // <wealth-pure>
 // Wealth view (docs/dashboard-plan.md items 7–10). Pure: dates are ISO strings, months 'YYYY-MM', amounts in the account's own currency.
 // `txs` = confirmed rows {date,type,account_id,to_account_id,amount,amount2,currency2,category,sub_category}; `hist` = account_history rows
@@ -2358,7 +2359,7 @@ function wealthDraw() {
   tt('wealthT3', `Market change · ${scope.length === 1 ? acctLabel(scope[0].acct) : 'investments'} · ${when}`);
   wealthCharts.forEach(ch => ch && ch.destroy()); wealthCharts = [];
   chartTheme();
-  const money = v => '€' + (Math.abs(v) >= 1000 ? Math.round(v / 1000) + 'k' : Math.round(v));
+  const money = v => axisEur(v);
   const base = { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { font: { size: 11 }, boxWidth: 12 } } },
     scales: { y: { ticks: { callback: money }, grid: { color: chartGrid() } }, x: { ticks: { font: { size: 10 }, maxTicksLimit: 8 } } } };
   const mk = (id, cfg) => { const cv = document.getElementById(id); if (cv) wealthCharts.push(new Chart(cv, cfg)); };
@@ -2458,7 +2459,7 @@ function renderNWChart(months, nwByMonth) {
       },
       scales: {
         x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-        y: { grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => `€${(v/1000).toFixed(0)}k` } }
+        y: { grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => axisEur(v) } }
       }
     }
   });
@@ -2498,7 +2499,7 @@ function renderCumChart(months, cumIncData, cumExpData) {
       },
       scales: {
         x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-        y: { grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => `€${(v/1000).toFixed(0)}k` } }
+        y: { grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => axisEur(v) } }
       }
     }
   });

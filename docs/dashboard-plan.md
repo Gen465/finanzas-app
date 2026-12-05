@@ -25,14 +25,14 @@ Valuacion, a one-off house adjustment category.
 | 4 | Year view net worth line: principal is not a loss; past years start from that year's end, not today. Part of 3. | in 3 |
 | 5 | **Income vs Expenses bars and Cumulative chart compare cash with cash** (owner agreed 2026-12-05). Spec below. Same screen as 3, so built after 3 is merged. | built (Sonnet), reviewed and merged 2026-12-05 |
 | 6 | "Where did my net worth change come from": it is table 3 of item 3 (no new card, no new view). | in 3 |
-| 7 | Wealth: every investment and savings account, not only one. | to do |
-| 8 | Wealth: gain and return worked out, never typed; "+-€" sign bug; edit box shows saved values. Cost basis moves to the account page (`docs/p3b-accounts-plan.md`). | to do |
-| 9 | Wealth: "money put in" line steps up with each deposit instead of a flat line; chart as money in + growth on top. | to do |
-| 10 | Wealth: interest and market gains as two separate charts; follow the selected year with an "All time" switch; drop the "1Money" hint. | to do |
+| 7 | Wealth: every investment and savings account, not only one. | built (Sonnet), reviewed, merged 2026-12-05 |
+| 8 | Wealth: gain and return worked out, never typed; "+-€" sign bug; edit box shows saved values. Cost basis moves to the account page (`docs/p3b-accounts-plan.md`). | built: money put in comes from history + transfers, merged 2026-12-05 |
+| 9 | Wealth: "money put in" line steps up with each deposit instead of a flat line; chart as money in + growth on top. | built, merged 2026-12-05 |
+| 10 | Wealth: interest and market gains as two separate charts; follow the selected year with an "All time" switch; drop the "1Money" hint. | built, merged 2026-12-05 |
 | 12 | Budget review (groups, targets, how the yearly budget is set). Owner parked it 2026-12-05; discuss after the Year view items. | later |
 | 14 | Known limit, owner's choice (2026-12-05): transfers between euro and pesos accounts are not in table 3 (pesos are transactional, small). House values: every change is logged in the Mortgage tab; the first one is the starting value. | accepted |
 | 13 | Month-end balance snapshots (schema change, owner's OK needed): makes past net worth exact and allows an "Unexplained" row in table 3. | later |
-| 11 | **Month view** (owner agreed 2026-12-05). Spec below. Same code as the Wealth build, so it is built after that merge. | spec ready, waits for 7–10 |
+| 11 | **Month view** (owner agreed 2026-12-05). Spec below. Same code as the Wealth build, so it is built after that merge. | spec ready, next for Sonnet |
 
 ## Spec: item 3 (with 4 and 6), Year view tables
 
