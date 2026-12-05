@@ -1377,10 +1377,19 @@ function whBack(asOf, n) {
   return d === dim ? whEom(ym) : whEom(whNextYm(ym, -1));
 }
 // The returns of an account: this year, last 12 months, 6 months, 3 years (each a fraction or null) and annualised since the start.
+// For 6 months / 12 months / 3 years, an unknown start value falls back to the latest known month-end up to 3 months earlier; `since` holds the start used
+// (null when nothing is known within 3 months).
 function whReturns(b) {
-  const to = b.asOf, y = +to.slice(0, 4);
-  return { asOf: to, ytd: whPeriodReturn(b, (y - 1) + '-12-31', to, true), l12: whPeriodReturn(b, whBack(to, 12), to), m6: whPeriodReturn(b, whBack(to, 6), to),
-    y3: whPeriodReturn(b, whBack(to, 36), to), ann: whAnnualised(b) };
+  const to = b.asOf, y = +to.slice(0, 4), out = { asOf: to, ytd: whPeriodReturn(b, (y - 1) + '-12-31', to, true), since: {}, planned: {} };
+  [['m6', 6], ['l12', 12], ['y3', 36]].forEach(([k, n]) => {
+    const want = whBack(to, n); out.planned[k] = want; out.since[k] = null; out[k] = null;
+    for (let i = 0; i <= 3; i++) {
+      const d = i === 0 ? want : whEom(whNextYm(whYm(want), -i));
+      if (whValueAt(b, d) !== null) { out.since[k] = d; out[k] = whPeriodReturn(b, d, to); break; }
+    }
+  });
+  out.ann = whAnnualised(b);
+  return out;
 }
 // "Update value" preview. x = new value − previous value − money in + money out between the two dates. The previous value is the later of the
 // balance at its last_updated and the latest value row (a tie: the balance). Before the as-of date: error 'older'. No previous value: x null.
@@ -2405,12 +2414,14 @@ async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
     const col = m ? 'var(--muted)' : 'var(--green)', r = whReturns(b), open = WEALTH.retOpen.has(a.id);
     const late = whStale([a], nowDate, true).ids.length > 0;
     const rl = (k, v, st = '') => line(k, v, st);
+    const MN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], dl = d => `${+d.slice(8)} ${MN[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`;
+    const per = (k, name) => rl(r.since[k] && r.since[k] !== r.planned[k] ? `${name} (since ${dl(r.since[k])})` : name, pctSigned(r[k]), wCol(r[k]));
     return `<div class="card wealth-card" data-acct="${a.id}" style="padding:14px;margin:0">
       ${tag(label, col)}${big(fmt(+a.balance, 0, ccy))}
       ${line('Money put in', b.putInNow == null ? '—' : fmt(b.putInNow, 0, ccy))}${line('Growth', wMoney(growth, ccy), wCol(growth))}
       <button type="button" class="wh-ret" aria-expanded="${open}" aria-label="Returns, tap for more periods" onclick="wealthRet('${a.id}')">
-        ${rl('This year', pctSigned(r.ytd), wCol(r.ytd))}${rl('Last 12 months', pctSigned(r.l12), wCol(r.l12))}
-        <div class="wh-ret-more" ${open ? '' : 'hidden'}>${rl('6 months', pctSigned(r.m6), wCol(r.m6))}${rl('3 years', pctSigned(r.y3), wCol(r.y3))}${rl('Since the start, per year', r.ann ? pctSigned(r.ann.ret) : '—', wCol(r.ann && r.ann.ret))}</div>
+        ${rl('This year', pctSigned(r.ytd), wCol(r.ytd))}${per('l12', 'Last 12 months')}
+        <div class="wh-ret-more" ${open ? '' : 'hidden'}>${per('m6', '6 months')}${per('y3', '3 years')}${rl('Since the start, per year', r.ann ? pctSigned(r.ann.ret) : '—', wCol(r.ann && r.ann.ret))}</div>
         <div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:3px">${open ? 'Tap to close' : 'Tap for 6 months, 3 years, per year'}</div>
       </button>
       ${a.last_updated ? `<div class="${late ? 'wh-late' : ''}" style="font-size:var(--fs-2xs);${late ? '' : 'color:var(--muted);'}margin-top:4px">as of ${a.last_updated}${late ? ' · over 6 weeks ago' : ''}</div>` : ''}

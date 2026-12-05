@@ -141,6 +141,22 @@ t('whReturns with month-end history: last 12 months and 6 months use the month-e
   const bb = asOfB({ balance: 1500 }, rows, []);
   near(bb && W.whReturns(bb).l12, (1500 - 1000) / 1000); near(W.whReturns(bb).m6, (1500 - 1200) / 1200); near(W.whReturns(bb).ytd, (1500 - 1100) / 1100);
 });
+t('whReturns: an unknown start falls back to the latest known month-end up to 3 months earlier, and says which', () => {
+  const rows = [H('value', '2025-09-30', 1000), H('value', '2025-12-31', 1050), H('value', '2026-03-31', 1100), H('value', '2026-06-30', 1150), H('value', '2026-09-30', 1200)];
+  const bb = asOfB({ balance: 1260, last_updated: '2026-12-31' }, rows, [], '2026-12-31');
+  const r = W.whReturns(bb);
+  eq(r.planned.l12, '2025-12-31'); eq(r.since.l12, '2025-12-31'); near(r.l12, 1260 / 1050 - 1);            // exact start known: nothing changes
+  const b2 = asOfB({ balance: 1260, last_updated: '2026-11-30' }, rows, [], '2026-11-30');
+  const r2 = W.whReturns(b2);
+  eq(r2.planned.l12, '2025-11-30'); eq(r2.since.l12, '2025-09-30'); near(r2.l12, 1260 / 1000 - 1);          // 30 Nov 2025 unknown → 30 Sep 2025 (2 months earlier)
+  eq(r2.planned.m6, '2026-04-30'); eq(r2.since.m6, '2026-03-31'); near(r2.m6, 1260 / 1100 - 1);
+  eq(r2.y3, null); eq(r2.since.y3, null);                                                                     // nothing known within 3 months of Nov 2023
+  near(r2.ytd, 1260 / 1050 - 1);                                                                              // this year is unchanged: its own start (31 Dec) is known
+});
+t('whReturns: a start with nothing known within 3 months stays null', () => {
+  const bb = asOfB({ balance: 1260, last_updated: '2026-12-31' }, [H('value', '2025-06-30', 1000), H('value', '2026-06-30', 1150)], [], '2026-12-31');
+  const r = W.whReturns(bb); eq(r.l12, null); eq(r.since.l12, null);
+});
 t('annualised since the start: the yearly returns chained, then ^(1/years)', () => {
   const rows = [H('flow', '2024-01-01', 1000), H('value', '2024-12-31', 1100), H('value', '2025-12-31', 1210)];
   const bb = asOfB({ balance: 1331, last_updated: '2026-12-31' }, rows, [], '2026-12-31');
