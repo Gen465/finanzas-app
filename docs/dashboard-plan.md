@@ -30,7 +30,7 @@ Valuacion, a one-off house adjustment category.
 | 9 | Wealth: "money put in" line steps up with each deposit instead of a flat line; chart as money in + growth on top. | built, merged 2026-12-05 |
 | 10 | Wealth: interest and market gains as two separate charts; follow the selected year with an "All time" switch; drop the "1Money" hint. | built, merged 2026-12-05 |
 | 12 | **Budget: one yearly plan in monthly slices** (owner agreed 2026-12-05). Spec 12a below. | built (Sonnet), reviewed, merged 2026-12-05; follow-up 12b (flexible groups) |
-| 12b | **Flexible groups** (owner, 2026-12-05: option B): the group total is the limit, categories are guides shown amber when above, also on the Dashboard; no envelope boxes. Spec 12b below. | spec ready |
+| 12b | **Flexible groups** (owner, 2026-12-05: option B): the group total is the limit, categories are guides shown amber when above, also on the Dashboard; no envelope boxes. Spec 12b below. | built (Sonnet), reviewed, merged 2026-12-05 |
 | 15 | **Planned yearly bills + "Coming up"** (owner agreed 2026-12-05). Spec 15 below; after 12a. | spec ready |
 | 16 | **Unpaid VvE tracked as a debt** (owner, 2026-12-05): account "VvE owed" (credit-card type, opening 0 at end of October), entries for November and December, a monthly recurring entry from January; its balance follows its entries once item 15 is built (until then it is set by hand). Paying it = a transfer into it. | data done; balance rule in item 15 |
 | 17 | **Update investment values from the phone + reminder; one Savings box; period returns** (owner agreed 2026-12-05: b + c; a = values sent to Claude stays possible). Spec 17 below; after 12a and 15. | spec ready |
@@ -266,7 +266,8 @@ fits the phone; no JS errors. Whole suite passes.
   Electricity, Home Insurance, Municipal Taxes, Water, VvE; import rules fill them in). No new
   top-level categories (owner: more categories = more work, no insight).
 - Groups stay as they are in code; the owner asks for changes.
-- The 2027 budget is written into the app once 12a is merged (it needs the `period` column).
+- The 2027 budget is in the app (2026-12-05). The same plan also applies to 2026 from 1 November (owner), old group envelopes
+  removed; Vacaciones stays over for 2026 on purpose (an exceptional year).
 
 ## Spec: item 12a, Budget periods, Month | Year, new-year carry-over
 
