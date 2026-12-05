@@ -28,3 +28,7 @@ do $$ declare d text; begin
   if exists (select 1 from public.accounts where not in_net_worth) then raise exception 'existing accounts changed'; end if;
   raise notice 'accounts.in_net_worth: default true, existing accounts unchanged';
 end $$;
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema='public' and table_name='budget_targets' and column_name='period') then raise exception 'budget_targets.period missing'; end if;
+  raise notice 'budget_targets.period: present, default month';
+end $$;

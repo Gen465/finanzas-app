@@ -29,7 +29,8 @@ Valuacion, a one-off house adjustment category.
 | 8 | Wealth: gain and return worked out, never typed; "+-€" sign bug; edit box shows saved values. Cost basis moves to the account page (`docs/p3b-accounts-plan.md`). | built: money put in comes from history + transfers, merged 2026-12-05 |
 | 9 | Wealth: "money put in" line steps up with each deposit instead of a flat line; chart as money in + growth on top. | built, merged 2026-12-05 |
 | 10 | Wealth: interest and market gains as two separate charts; follow the selected year with an "All time" switch; drop the "1Money" hint. | built, merged 2026-12-05 |
-| 12 | Budget review (groups, targets, how the yearly budget is set). Owner parked it 2026-12-05; discuss after the Year view items. | later |
+| 12 | **Budget: one yearly plan in monthly slices** (owner agreed 2026-12-05). Spec 12a below. | spec ready; migration written, applied after the owner's OK |
+| 15 | **Planned yearly bills + "Coming up"** (owner agreed 2026-12-05). Spec 15 below; after 12a. | spec ready |
 | 14 | Known limit, owner's choice (2026-12-05): transfers between euro and pesos accounts are not in table 3 (pesos are transactional, small). House values: every change is logged in the Mortgage tab; the first one is the starting value. | accepted |
 | 13 | Month-end balance snapshots (schema change, owner's OK needed): makes past net worth exact and allows an "Unexplained" row in table 3. | later |
 | 11 | **Month view** (owner agreed 2026-12-05). Spec below. Same code as the Wealth build, so it is built after that merge. | spec ready, next for Sonnet |
@@ -250,3 +251,61 @@ Tests (synthetic): ui-smoke step `monthView`: banner shows the rate equal to `sa
 appears with the right "+€X" and tapping it opens Activity filtered on it; with nothing over, "All within budget";
 tiles: five, Spent big = without mortgage and its small line = with mortgage, Interest and Market from seeded Intereses / Valuacion rows; Top 10 and Otros folded by default and open on tap;
 fits the phone; no JS errors. Whole suite passes.
+
+## Owner's budget decisions (2026-12-05; amounts live only in the app)
+
+- One yearly plan, cut into monthly slices. Each budget line is **monthly** (checked each month) or **yearly** (checked
+  on the year so far). Monthly: Comida Fuera, Cafe / Antojos, Fiesta, Dates, Otros, Super, Transporte, Suscripciones,
+  Gym, Fixed Expenses, House Expenses. Yearly: Hobbies, Vacaciones, Ropa/Zapatos.
+- Fixed and House Expenses are monthly for their regular part; their big once-a-year bills (income tax, municipal tax,
+  water, the energy settlement) are **planned yearly bills** (item 15), told apart by **sub-category / note**. No new
+  top-level categories (owner: more categories = more work, no insight).
+- Groups stay as they are in code; the owner asks for changes.
+- The 2027 budget is written into the app once 12a is merged (it needs the `period` column).
+
+## Spec: item 12a, Budget periods, Month | Year, new-year carry-over
+
+Migration (written, tested locally, applied by the reviewing session after the owner's OK):
+`supabase/migrations/20261205140000_budget_period.sql` adds `budget_targets.period` ('month' default | 'year'). For a
+yearly line `monthly_budget` holds the **yearly** amount. Do not write migrations.
+
+Pure logic in a new `// <budget-pure>` block, unit-tested (`tests/budget-plan.test.js`), reused by the Budget tab and the
+Dashboard so they never disagree:
+- `budLines(rows)` → monthly and yearly lines; group totals = sum of their monthly lines (a `_grp_` envelope counts only
+  when the group has no category lines, as today).
+- `budMonthCheck(lines, spentByCat)` → monthly lines only: spent / budget / left / status (same thresholds as now).
+- `budYearPlan(lines, spentByCatMonth, monthsElapsed)` → plan to date (monthly × months elapsed; yearly = full amount),
+  spent to date, left; **forecast to year end** = spent + monthly × remaining months + for each yearly line
+  max(target, spent); per line and per group.
+
+**Budget tab:** a **Month | Year** switch at the top (Month = default).
+- Month: as today, but only monthly lines; under it a section **"Yearly budgets"**: each yearly line as "€X of €Y used
+  this year" with a bar.
+- Year: plan to date vs spent to date per group and line, and the forecast to year end ("≈ €X under / over plan").
+- Editing a line lets you choose **Monthly / Yearly** (saved in `period`, logged in `budget_history` as now).
+- **New year:** when the selected year has no budget lines and the year before has, show a card "Start <year> from
+  <year−1>'s budget" → copies the lines (with their period) after a confirm; nothing is copied without the tap.
+
+**Dashboard:** Month view "vs Budget" tile, the over-budget banner (item 11) and the Category Summary use **monthly
+lines only**; a yearly line appears in the banner only when its **year so far** is over. Year view Budget adherence dots:
+monthly lines only.
+
+Tests: unit tests for the pure block (monthly vs yearly, envelope fallback, forecast, carry-over copy); ui-smoke step
+`budgetPlan` (switch Month | Year, yearly section, edit a line to yearly, carry-over card copies after confirm, the
+Dashboard banner ignores a yearly line until its year is over). Whole suite + `tests/db/run.sh`.
+
+## Spec: item 15, Planned yearly bills and "Coming up" (after 12a)
+
+Uses the existing recurring rules (`freq = 'yearly'` already exists); no schema change.
+- A yearly recurring **Expense** rule is a **planned bill** (e.g. income tax in July, Fixed Expenses / sub-category
+  "Impuesto sobre la renta"). An entry linked to it (`recurring_id`, set when its expected entry is confirmed or matched)
+  or, failing that, with the same category + sub-category within ±20 days of its date, is **planned**: it is left out of
+  that month's monthly check and shown in the Budget tab Month view as "Planned this month: <name> €X (yearly)".
+- Budget Year view forecast adds the planned bills still to come this year.
+- Dashboard: a one-line **"Coming up"** under the Month banner: planned bills (and yearly income rules) in the next 90
+  days, "Tax (Jul) ~€X · Water (Aug) ~€Y". An amount can be unknown (energy settlement: refund or charge): show "amount
+  unknown".
+- A yearly **Income** rule (e.g. the house tax refund) shows as expected income in the forecast.
+- Proposals (later, P4-style, never applied automatically): suggest yearly bills from big one-off entries in Fixed / House
+  / Suscripciones; the owner accepts or dismisses.
+Tests: unit + ui-smoke step `plannedBills`.
