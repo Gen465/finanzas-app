@@ -549,7 +549,7 @@ async function expectedUI(browser) {
   ok((await page.$$('#exCard .ex-row')).length === (await page.$$('#exCard [data-confirm]')).length && (await page.$$('#exCard [data-skip]')).length === 6, 'every expected row has Confirm and Skip');
   ok(await page.$eval('#exCard .ex-row', e => getComputedStyle(e).borderTopStyle === 'dashed'), 'expected rows are visually muted (dashed)');
   ok(/not counted until confirmed/.test(await page.textContent('#exCard .ex-head')), 'the card says they are not counted');
-  ok(/1\.088/.test(await kpi('Expenses')) && /9 transactions/.test(await page.textContent('#txContent')), 'KPIs and the transaction count ignore expected entries (1.088 € spent, 9 transactions)');
+  ok(/^88\s/.test(await kpi('Spent')) && /1\.088 € with mortgage/.test((await page.innerText('#txTiles')).replace(/\s+/g, ' ')) && /9 entries/.test(await page.textContent('#txContent')), 'KPIs and the transaction count ignore expected entries (88 € spent, 1.088 € with mortgage, 9 entries)');
   const banner = await page.textContent('.ex-else');
   ok(/Ene-27 · 1/.test(banner) && /Mar-27 · 4/.test(banner) && !/Feb-27/.test(banner), `other months with expected entries are linked (${banner.replace(/\s+/g, ' ').trim()})`);
   ok((await page.$$eval('button[title$="expected"]', e => e.map(b => b.textContent.trim()))).some(t => t.startsWith('Ene-27')), 'the month stripe marks earlier months that have expected entries');
@@ -607,8 +607,8 @@ async function expectedUI(browser) {
   ok(c1.status === 'confirmed' && c1.recurring_id === 'r-week' && c1.recurring_due === '2027-02-15' && c1.date === '2027-02-09' && c1.month_year === 'Feb-27' && c1.source === 'recurring',
      'confirmed: date moved, scheduled date (recurring_due) and source kept');
   ok(await until(async () => (await exRows()).length === 5), 'the entry leaves the Expected card');
-  await page.waitForFunction(() => /1\.103/.test(document.querySelector('.kpi-row').textContent));
-  ok(/10 transactions/.test(await page.textContent('#txContent')), 'now it counts: Expenses 1.103 €, 10 transactions');
+  await page.waitForFunction(() => /1\.103\s*€\s*with/.test(document.querySelector('#txTiles').textContent));
+  ok(/10 entries/.test(await page.textContent('#txContent')), 'now it counts: Spent 103 €, 10 entries');
   ok(/Confirmed 15,75/.test(await page.textContent('#undoBar span')), 'undo bar says Confirmed 15,75 €');
 
   // Undo the confirm → back to expected, original values
@@ -616,7 +616,7 @@ async function expectedUI(browser) {
   ok(await until(async () => (await exRows()).length === 6), 'Undo returns it to the Expected card');
   const u = rest.db.transactions.find(t => t.id === wkId);
   ok(u.status === 'expected' && u.date === '2027-02-15' && u.amount === 12.5, 'original date and amount restored');
-  ok(/1\.088/.test(await kpi('Expenses')), 'and the totals drop back (1.088 €)');
+  ok(/^88\s/.test(await kpi('Spent')), 'and the totals drop back (88 €)');
 
   // Confirm again for good, then check the Add tab counts it
   await page.click(`[data-confirm="${wkId}"]`); await settle(page);
@@ -679,9 +679,9 @@ async function neverCounted(browser) {
   for (const t of ['dashboard', 'runway', 'balances']) ok(a[t + ':charts'] === b[t + ':charts'], `${t}: identical chart data`);
   // Activity: totals identical, only the Expected card differs
   const act = async x => { await x.page.click('.nav-btn[data-tab="transactions"]'); await x.page.waitForTimeout(900);
-    return x.page.evaluate(() => ({ kpi: document.querySelector('.kpi-row').innerText.replace(/\s+/g, ' '), n: (document.querySelector('#txContent').innerText.match(/(\d+) transactions/i) || [])[1] })); };
+    return x.page.evaluate(() => ({ kpi: document.querySelector('#txTiles').innerText.replace(/\s+/g, ' '), n: (document.querySelector('#txContent').innerText.match(/(\d+) entries/i) || [])[1] })); };
   const ta = await act(A), tb = await act(B);
-  ok(ta.kpi === tb.kpi && ta.n === tb.n && ta.n === '9', `Activity totals identical (${ta.kpi}; ${ta.n} transactions)`);
+  ok(ta.kpi === tb.kpi && ta.n === tb.n && ta.n === '9', `Activity totals identical (${ta.kpi}; ${ta.n} entries)`);
   ok(A.errors.length === 0 && B.errors.length === 0, 'no JS errors');
   await A.ctx.close(); await B.ctx.close();
 }
@@ -1509,7 +1509,7 @@ async function proposalsNeverCount(browser) {
   for (const t of ['add', 'dashboard', 'budget', 'balances', 'runway', 'mortgage']) ok(a[t] === b[t] && a[t].length > 40, `${t}: identical text with and without open proposals (${a[t].length} chars)`);
   for (const t of ['dashboard', 'runway', 'balances']) ok(a[t + ':charts'] === b[t + ':charts'], `${t}: identical chart data`);
   await A.page.click('.nav-btn[data-tab="transactions"]'); await B.page.click('.nav-btn[data-tab="transactions"]'); await A.page.waitForTimeout(900);
-  const kpi = x => x.page.evaluate(() => document.querySelector('.kpi-row').innerText.replace(/\s+/g, ' '));
+  const kpi = x => x.page.evaluate(() => document.querySelector('#txTiles').innerText.replace(/\s+/g, ' '));
   ok(await kpi(A) === await kpi(B), 'Activity totals identical');
   ok(A.errors.length === 0 && B.errors.length === 0, 'no JS errors');
   await A.ctx.close(); await B.ctx.close();
@@ -2065,7 +2065,8 @@ async function monthView(browser) {
   const f = await page.evaluate(() => ({ cat: txCatF, mo: txMonth, yr: txYear, tab: activeTab, types: txTypes.join() }));
   ok(f.tab === 'transactions' && f.cat === '' && f.mo === 10 && f.yr === 2026 && f.types === 'Expense', `tapping the red group opens Activity on the month, type Expense (${JSON.stringify(f)})`);
   const actK = (await page.$$eval('#txContent .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()))).join(' | ');
-  ok(!/Expenses ?1\.558/.test(actK) && /Val & Interest ?-?8 €/.test(actK), `Activity totals: the Valuacion expense is not an expense; Val & Interest = 12 + 50 − 70 (${actK})`);
+  const actIM = (await page.textContent('#txIM')).replace(/\s+/g, ' ');
+  ok(/Spent ?488/.test(actK) && /Interest 12 .*Market -20/.test(actIM), `Activity tiles: the Valuacion expense is not spending; Interest 12 · Market 50 − 70 (${actK} | ${actIM})`);
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 
@@ -2612,6 +2613,76 @@ async function plannedBills(browser) {
   await ctx.close();
 }
 
+// ── Activity tab consistency and filters (docs/dashboard-plan.md item 18) ──
+async function activityTab(browser) {
+  console.log('\n— Activity tab: month overview tiles, Selection card, category filter by type');
+  const { page, ctx, errors, rest } = await newPage(browser, { now: NOW_MV, seed: seedMonthView, deviceScaleFactor: 2 });
+  const clean = t => t.replace(/\s+/g, ' ').trim();
+  const dashTiles = async () => { await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
+    await page.evaluate(() => setDashView('month')); await page.waitForSelector('#mvBanner');
+    return page.$$eval('.mv-tiles .kpi', e => e.slice(0, 2).map(x => x.textContent.replace(/\s+/g, ' ').trim())); };
+  const actTiles = async () => { await page.waitForSelector('#txTiles'); await page.waitForTimeout(300); return page.$$eval('#txTiles .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim())); };
+  const goAct = async () => { await page.click('.nav-btn[data-tab="transactions"]'); await page.waitForSelector('#txTiles'); await page.waitForTimeout(400); };
+  const cats = () => page.$$eval('#txCatSel option', o => o.map(x => x.textContent));
+  const groups = () => page.$$eval('#txCatSel optgroup', g => g.map(x => x.label + ':' + [...x.querySelectorAll('option')].map(o => o.textContent).join('|')));
+  const sel = () => page.$eval('#txContent .card:last-child', e => e.textContent.replace(/\s+/g, ' ').trim());
+
+  const dt = await dashTiles();
+  await goAct();
+  let at = await actTiles();
+  ok(at.length === 3 && at[0] === dt[0] && at[1] === dt[1], `tiles equal the Dashboard Month tiles (${at.join(' | ')} vs ${dt.join(' | ')})`);
+  ok(/^Net ?1\.012/.test(at[2]), `Net = cash income − spending − mortgage (${at[2]})`);
+  ok(/Interest 12 .*Market -20/.test(clean(await page.textContent('#txIM'))), 'small Interest · Market line under the tiles');
+  const before = at.join('|');
+  await page.evaluate(() => { txTypes = ['Expense']; txCatF = 'Super'; loadTransactions(); }); await page.waitForTimeout(500);
+  ok((await actTiles()).join('|') === before, 'tiles do not change when filters are set (whole month)');
+  let card = await sel();
+  ok(/Selection · 3 entries/.test(card) && /Spending ?-445,20/.test(card) && !/Net|Income|Mortgage/.test(card), `Selection card for a category filter: its total, no Net (${card})`);
+  await page.evaluate(() => { txCatF = ''; loadTransactions(); }); await page.waitForTimeout(500);
+  await page.evaluate(() => { txTypes = ['Expense', 'Income']; loadTransactions(); }); await page.waitForTimeout(500);
+  card = await sel();
+  ok(/Spending ?-487,70/.test(card) && /Mortgage ?-1\.000/.test(card) && /Income ?\+2\.500/.test(card) && /Interest ?\+12,00/.test(card) && /Market ?-20,00/.test(card) && /Net ?\+1\.012,30/.test(card) && !/Transfers/.test(card), `income + expenses selected: Spending, Mortgage, Income, Interest, Market and Net by the tile rule (${card})`);
+  ok(!/Spending ?-557/.test(card) && /Market ?-20,00/.test(card), 'a Valuacion expense is Market, not Spending (70 stays out of Spending)');
+  await page.evaluate(() => { txTypes = ['Transfer']; loadTransactions(); }); await page.waitForTimeout(500);
+  card = await sel();
+  ok(/Transfers ?300,00/.test(card) && !/Net/.test(card), `transfers only: amount moved, neutral, no Net (${card})`);
+  ok((await page.$('#txCatSel')) === null && (await page.$('#txContent select')) !== null, 'Transfer only: category select hidden, account select stays');
+  await page.evaluate(() => { txTypes = ['Income']; loadTransactions(); }); await page.waitForTimeout(500);
+  let c = await cats();
+  ok(c.join() === 'All categories,Intereses,Salario,Valuacion' && (await groups()).length === 0, `Income only: income categories only (${c.join()})`);
+  await page.screenshot({ path: path.join(OUT, 'activity-income-select.png') });
+  await page.evaluate(() => { txTypes = ['Expense']; loadTransactions(); }); await page.waitForTimeout(500);
+  const g = await groups();
+  ok(g.length === 4 && /^Discretionary:/.test(g[0]) && /^Semi-Discretionary:/.test(g[1]) && /^Fixed:/.test(g[2]) && /^Other:/.test(g[3]) && /Mortgage Interest/.test(g[3]) && /Valuacion/.test(g[3]) && !/Salario/.test(g.join()), `Expense only: grouped Discretionary / Semi / Fixed, others under Other (${g[3]})`);
+  await page.evaluate(() => { txTypes = []; loadTransactions(); }); await page.waitForTimeout(500);
+  const g2 = await groups();
+  ok(g2.length === 2 && /^Expenses:/.test(g2[0]) && /^Income:Intereses\|Salario\|Valuacion/.test(g2[1]), `no type: two headings Expenses and Income (${g2.map(x => x.split(':')[0]).join(',')})`);
+  // switching type clears a category that does not fit
+  await page.evaluate(() => { txCatF = 'Super'; loadTransactions(); }); await page.waitForTimeout(500);
+  await page.click('#txContent button[onclick="toggleTxType(\'Income\')"]'); await page.waitForTimeout(500);
+  ok(await page.evaluate(() => txCatF) === '' && (await page.$eval('#txCatSel', e => e.value)) === '', 'selecting Income clears a category (Super) that is not an income category');
+  await page.evaluate(() => { txTypes = []; txCatF = 'Salario'; loadTransactions(); }); await page.waitForTimeout(500);
+  await page.click('#txContent button[onclick="toggleTxType(\'Income\')"]'); await page.waitForTimeout(500);
+  ok(await page.evaluate(() => txCatF) === 'Salario', 'a category that fits the new type stays');
+  await page.click('#txContent button[onclick="toggleTxType(\'Transfer\')"]'); await page.waitForTimeout(500);
+  await page.click('#txContent button[onclick="toggleTxType(\'Income\')"]'); await page.waitForTimeout(500);
+  ok(await page.evaluate(() => txCatF) === '', 'Transfer only clears the category');
+  // adding an entry moves the tiles
+  await page.evaluate(() => { txTypes = []; txCatF = ''; });
+  const { syncTx } = require('./fake-rest');
+  rest.db.transactions.push(syncTx(rest.db, { id: require('crypto').randomUUID(), date: '2026-11-15', type: 'Expense', account_id: 'a-deb1', amount: 100, category: 'Super', sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z' }));
+  await page.evaluate(() => { txAvailableMonths = null; loadTransactions(); }); await page.waitForTimeout(600);
+  at = await actTiles();
+  ok(/^Spent ?588 € ?1\.588/.test(at[1]) && /^Net ?912/.test(at[2]), `adding a 100 entry moves the tiles (${at.join(' | ')})`);
+  await page.evaluate(() => { txTypes = ['Expense']; txCatF = 'Super'; loadTransactions(); }); await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(OUT, 'activity-selection.png') });
+  await page.evaluate(() => { txTypes = []; txCatF = ''; loadTransactions(); }); await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(OUT, 'activity-nofilter.png'), fullPage: true });
+  ok((await fitsPhone(page)).length === 0, 'tiles, filters and Selection card fit the phone');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -2627,7 +2698,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, flexGroups, budgetPlan, plannedBills, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
