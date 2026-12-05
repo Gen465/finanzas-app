@@ -236,7 +236,9 @@ Screen: Dashboard → Month only. Numbers use the same helpers as the Year view 
      "Name +€X" (X = spent − budget), largest first, at most 3 then "+N more"; each name opens Activity filtered on that
      category and month. None over → "All within budget ✓" (green). No budgets set → "No budgets set" (muted).
      Same budget numbers and thresholds as the Category Summary (category budget; groups as now).
-2. **Tiles** (replace the six): row 1 **Cash income · Spent (incl. mortgage) · vs Budget**; row 2 **Interest · Market**
+2. **Tiles** (replace the six): row 1 **Cash income · Spent · vs Budget**, where **Spent** shows spending **without** the
+   mortgage as the big number (the same base as vs Budget and the Category Summary) and a small muted line under it
+   "€X with mortgage" (spending + mortgage; owner's choice 2026-12-05, option 2; no extra tile); row 2 **Interest · Market**
    (two tiles, same width as above, or stretched; whichever fits the phone without wrapping). Market red when negative.
    Interest = `incKind` interest; Market = Valuacion income − Valuacion expense (as table 3 of the Year view).
 3. **Top 10 biggest expenses** and **"Otros" Deep Dive** start **folded**: one row with the title and a summary
@@ -246,5 +248,5 @@ Screen: Dashboard → Month only. Numbers use the same helpers as the Year view 
 
 Tests (synthetic): ui-smoke step `monthView`: banner shows the rate equal to `savingsRate`; a seeded over-budget category
 appears with the right "+€X" and tapping it opens Activity filtered on it; with nothing over, "All within budget";
-tiles: five, Interest and Market from seeded Intereses / Valuacion rows; Top 10 and Otros folded by default and open on tap;
+tiles: five, Spent big = without mortgage and its small line = with mortgage, Interest and Market from seeded Intereses / Valuacion rows; Top 10 and Otros folded by default and open on tap;
 fits the phone; no JS errors. Whole suite passes.
