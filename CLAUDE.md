@@ -47,9 +47,16 @@ Decided 2026-12-01: the app is a **rebuild**; the owner's data can be re-uploade
 
 - One phase or sub-task per session. Opus/high for security, schema and matcher
   design; Sonnet/medium for UI and well-specified builds.
-- Push small and medium changes straight to `master` once the whole test suite passes,
-  and tell the owner what was pushed. Use a branch only when the owner asks, or for a big
-  change they want to look at first. (The phone only gets `master`; don't ask the owner to test branches.)
+- **Build flow (owner, 2026-12-05):** the planning session (Opus) discusses each item with the owner one
+  by one, in plain English, and writes its spec in `docs/` (no real amounts). When the owner says so, it
+  starts a **Sonnet / medium** session that builds on its own `claude/<topic>` branch (never `master`,
+  never `PLAN.md` / the plan doc). The planning session then reviews the diff against the spec, runs the
+  whole suite, shows the owner phone-width screenshots (synthetic data; charts drawn with the real Chart.js,
+  animation off), and merges to `master` only after the owner's OK. Small fixes found in review go back to
+  the same Sonnet session; a fix of a few lines is done directly by the reviewing session.
+- Changes the reviewing session makes itself (tiny fixes, docs): push straight to `master` once the whole
+  test suite passes, and tell the owner what was pushed. (The phone only gets `master`; don't ask the owner
+  to test branches.)
 - Write a short plan first, but stop for the owner's OK only on choices that are theirs:
   what a screen shows, layout, schema changes. Be bolder on the rest.
 - Still need the owner's OK: any migration or change to the live Supabase, and anything
