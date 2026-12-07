@@ -538,9 +538,14 @@
     .rw-mut { color:var(--muted); font-size:var(--fs-xs); }
     .rw-fixed { font-size:var(--fs-sm); color:var(--muted); margin:-2px 0 6px; font-variant-numeric:tabular-nums; }
     .rw-total { color:var(--text); font-weight:700; margin-bottom:12px; }
-    .rw-pace { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
-    .rw-pill { min-height:36px; padding:0 14px; border-radius:999px; border:1.5px solid var(--border); background:var(--card); color:var(--muted); font:inherit; font-size:var(--fs-sm); font-weight:600; cursor:pointer; }
-    .rw-pill.on { border-color:var(--accent); background:var(--accent-light); color:var(--accent-text, var(--accent)); }
+    .rw-tiles { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; margin-top:4px; }
+    .rw-tile { border:1.5px solid var(--border); border-radius:12px; padding:8px 6px; text-align:center; min-width:0; background:var(--card); }
+    .rw-tile[data-tone="red"] { border-color:#dc2626; } .rw-tile[data-tone="amber"] { border-color:#d97706; }
+    .rw-tile-h { font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; color:var(--muted); }
+    .rw-tile-p { font-size:var(--fs-sm); font-weight:600; font-variant-numeric:tabular-nums; margin-top:2px; } .rw-tile-p small { color:var(--muted); font-weight:400; }
+    .rw-tile-r { font-size:var(--fs-md); font-weight:800; margin-top:4px; }
+    .rw-tile[data-tone="red"] .rw-tile-r { color:#dc2626; } .rw-tile[data-tone="amber"] .rw-tile-r { color:#d97706; }
+    .rw-tile-u, .rw-tile-n { font-size:var(--fs-2xs); color:var(--muted); margin-top:2px; line-height:1.3; }
     .rw-link { border:none; background:none; color:var(--accent); font:inherit; font-size:var(--fs-xs); text-decoration:underline; cursor:pointer; padding:4px 0 4px 6px; }
     .rw-link[hidden] { display:none; }
     .rw-assume { font-size:var(--fs-xs); color:var(--muted); line-height:1.5; margin:4px 2px 16px; }
@@ -3506,8 +3511,9 @@ function dbtDeltas(tx, ids) {
 // recurringOccurrences / rcAddDays / rcDays (<recurring-pure>), nwMonthFlow (<nwflow-pure>), incKind (<inc-pure>), budYearPlan (<budget-pure>).
 // Item 19b: the target (spending without the mortgage) and the recent pace are both given without the mortgage; the last month's mortgage is added on top.
 const RW_MAX = 120;      // the result stops at 10 years
-const RW_DEFAULTS = { baseRate: 0.05, cautiousRate: 0.03, haircut: 0.15, buffer: 300, workdays: 10, target: null, paceWin: 3 };   // target null = the budget plan; no income setting (item 19b)
-const RW_PACE_WINS = [1, 3, 6];
+const RW_DEFAULTS = { baseRate: 0.05, cautiousRate: 0.03, haircut: 0.15, buffer: 300, workdays: 10, target: null };   // target null = the budget plan; no income setting (item 19b); an old saved paceWin is ignored (19c)
+const RW_PACE_WINS = [1, 3, 6];   // the three pace tiles (19c); the hero uses 3
+const RW_HERO_WIN = 3;
 const rwIdx  = mk => { const [y, m] = mk.split('-').map(Number); return y * 12 + m - 1; };
 const rwMk   = i => `${String(Math.floor(i / 12)).padStart(4, '0')}-${String(i % 12 + 1).padStart(2, '0')}`;
 const rwNextMonth = todayISO => rwMk(rwIdx(todayISO.slice(0, 7)) + 1);
@@ -3518,7 +3524,7 @@ function rwSettings(raw) {
   o = o && typeof o === 'object' ? o : {}; const D = RW_DEFAULTS;
   return { baseRate: rwNum(o.baseRate, -0.5, 0.5, D.baseRate), cautiousRate: rwNum(o.cautiousRate, -0.5, 0.5, D.cautiousRate), haircut: rwNum(o.haircut, 0, 1, D.haircut),
     buffer: rwNum(o.buffer, 0, 1e7, D.buffer), workdays: Math.round(rwNum(o.workdays, 0, 60, D.workdays)),
-    target: o.target == null || o.target === '' ? null : rwNum(o.target, 0, 1e7, null), paceWin: RW_PACE_WINS.includes(+o.paceWin) ? +o.paceWin : D.paceWin };
+    target: o.target == null || o.target === '' ? null : rwNum(o.target, 0, 1e7, null) };
 }
 // Money today. Only EUR accounts that count (in_net_worth, not archived: managed money is never in). Cash = debit + savings, minus what is owed
 // on credit cards and debt trackers (credit-card-type accounts: their balance is negative when owed, so it is simply added). Investments = investment accounts.
@@ -3528,14 +3534,14 @@ function rwMoney(accounts) {
   const owed = -sum(a => a.type === 'credit_card');
   return { cash: sum(a => a.type === 'debit' || a.type === 'savings') - owed, investments: sum(a => a.type === 'investment'), owed };
 }
-// Planned yearly bills (known amounts) by month 'YYYY-MM' between two dates; bills of unknown amount are listed, not counted.
+// Planned yearly bills (known amounts) by month 'YYYY-MM' between two dates, with their names per month (19c); bills of unknown amount are listed, not counted.
 function rwBills(rules, fromISO, toISO) {
-  const byMonth = {}, unknown = [];
+  const byMonth = {}, names = {}, unknown = [];
   plBills(rules).filter(r => r.type === 'Expense' && plAlive(r, fromISO)).forEach(r => {
     if (plUnknown(r)) { unknown.push(plName(r)); return; }
-    recurringOccurrences(r, fromISO, toISO).forEach(d => { const mk = d.slice(0, 7); byMonth[mk] = (byMonth[mk] || 0) + (+r.amount || 0); });
+    recurringOccurrences(r, fromISO, toISO).forEach(d => { const mk = d.slice(0, 7); byMonth[mk] = (byMonth[mk] || 0) + (+r.amount || 0); (names[mk] = names[mk] || []).push({ name: plName(r), amount: +r.amount || 0 }); });
   });
-  return { byMonth, unknown };
+  return { byMonth, names, unknown };
 }
 // Regular income that continues (recurring Income rules, cash income only: no interest, no market gains) by month 'YYYY-MM'.
 function rwIncomeRules(rules, fromISO, toISO) {
@@ -3609,6 +3615,18 @@ function rwRun(m, st) {
   return { base: { target: run(st.baseRate, 0, targetOut), pace: run(st.baseRate, 0, paceOut) },
            cautious: { target: run(st.cautiousRate, st.haircut, targetOut), pace: run(st.cautiousRate, st.haircut, paceOut) } };
 }
+// The three pace tiles (19c): for each window of 1 / 3 / 6 complete months, the pace (mortgage excluded) and the result of the four-run engine at that pace.
+// m = the rwRun input (its own pace is replaced); expPace = expense rows by 'Ene-26' key without planned bills. n = months of data really used (fewer than the window = "only N months").
+function rwPaceTiles(m, st, expPace, todayMk) {
+  return RW_PACE_WINS.map(win => {
+    const months = rwLastMonths(expPace, todayMk, win), pace = rwPace(expPace, months);
+    if (!months.length) return { win, n: 0, spend: 0, base: null, cautious: null };
+    const r = rwRun({ ...m, pace }, st);
+    return { win, n: months.length, spend: pace.spend, base: r.base.pace, cautious: r.cautious.pace };
+  });
+}
+// A past month against the target in words, never a bare sign (19c).
+function rwVsWord(v) { return Math.abs(v) < 0.5 ? { text: 'on target', tone: '' } : v > 0 ? { text: 'over ' + Math.round(v), tone: 'over' } : { text: 'under ' + Math.round(-v), tone: 'under' }; }
 // Hero colour: red under 6 months, amber under 12, otherwise the normal hero colour ('').
 const rwTone = lasts => lasts < 6 ? 'red' : lasts < 12 ? 'amber' : '';
 // Past months for the table and charts. expByMonth = every expense row by 'Ene-26' key (planned bills included: it is what was spent);
@@ -3641,8 +3659,9 @@ function rwMoneyByMonth(accts, yms) {
 // past = rwPast rows; res = rwRun result; sc = 'base' | 'cautious'; today = { cash, investments }; target = spending per month without the mortgage.
 function rwView(past, res, sc, today, m, target) {
   const t = res[sc].target, p = res[sc].pace, TBL_MAX = 36;
-  const fut = t.rows.map(r => ({ mk: r.mk, money: r.cash + r.inv, spend: r.out - m.mortgage, mortgage: m.mortgage, vs: r.out - m.mortgage - target, w: r.w }));
+  const bn = m.billNames || {}, fut = t.rows.map(r => ({ mk: r.mk, money: r.cash + r.inv, spend: r.out - m.mortgage, mortgage: m.mortgage, vs: r.out - m.mortgage - target, bills: bn[r.mk] || [], w: r.w }));
   return { target: t, pace: p, past, now: { money: today.cash + today.investments, cash: today.cash, inv: today.investments },
+    firstW: t.rows.find(r => r.w > 0) ? t.rows.findIndex(r => r.w > 0) : -1,
     future: fut.slice(0, TBL_MAX), more: fut.length > TBL_MAX,
     tone: rwTone(t.lasts), toneP: rwTone(p.lasts) };
 }
@@ -4003,7 +4022,7 @@ async function loadRunway() {
     const ir = rwIncomeRules(rules, startFirst, toISO);
     if (ir.n) { incomeBy = ir.byMonth; incomeSrc = 'rules'; incomeMonthly = Array.from({ length: 12 }, (_, i) => ir.byMonth[rwMk(rwIdx(startMonth) + i)] || 0).reduce((s, v) => s + v, 0) / 12; }
     else { incomeFlat = rwRefundAvg(inc, m3); incomeMonthly = incomeFlat; }
-    RW.d = { st, money, expAll, expPace, pastMonths, moneyByYm, todayMk, mortgage, cardPay, bills: bills.byMonth, unknown: bills.unknown, planSpend: rwPlanSpend(bud, CAT_GROUPS), incomeBy, incomeFlat, incomeMonthly, incomeSrc, startMonth };
+    RW.d = { st, money, billNames: bills.names, expAll, expPace, pastMonths, moneyByYm, todayMk, mortgage, cardPay, bills: bills.byMonth, unknown: bills.unknown, planSpend: rwPlanSpend(bud, CAT_GROUPS), incomeBy, incomeFlat, incomeMonthly, incomeSrc, startMonth };
     rwCalc();
     rwRender();
   } catch(e) {
@@ -4014,17 +4033,18 @@ async function loadRunway() {
 // Recompute everything from the data and the levers (no database call).
 function rwCalc() {
   const D = RW.d, st = D.st;
-  D.paceMonths = rwLastMonths(D.expPace, D.todayMk, st.paceWin);
+  D.paceMonths = rwLastMonths(D.expPace, D.todayMk, RW_HERO_WIN);
   D.pace = rwPace(D.expPace, D.paceMonths);
   D.target = st.target != null ? st.target : D.planSpend;
-  D.m = { cash: D.money.cash, investments: D.money.investments, mortgage: D.mortgage, cardPay: D.cardPay, target: D.target, pace: D.pace, bills: D.bills, incomeBy: D.incomeBy, incomeFlat: D.incomeFlat, startMonth: D.startMonth };
+  D.m = { cash: D.money.cash, investments: D.money.investments, mortgage: D.mortgage, cardPay: D.cardPay, target: D.target, pace: D.pace, bills: D.bills, billNames: D.billNames, incomeBy: D.incomeBy, incomeFlat: D.incomeFlat, startMonth: D.startMonth };
   D.res = rwRun(D.m, st);
+  D.tiles = rwPaceTiles(D.m, st, D.expPace, D.todayMk);
   D.past = rwPast(D.expAll, D.pastMonths, D.moneyByYm, D.target);
 }
 function rwSet(k, v) { RW[k] = v; rwRenderDyn(); }
 
 // The settings object that is stored: the sheet's values and the two levers (no income).
-const rwStored = st => ({ baseRate: st.baseRate, cautiousRate: st.cautiousRate, haircut: st.haircut, buffer: st.buffer, workdays: st.workdays, target: st.target, paceWin: st.paceWin });
+const rwStored = st => ({ baseRate: st.baseRate, cautiousRate: st.cautiousRate, haircut: st.haircut, buffer: st.buffer, workdays: st.workdays, target: st.target });
 async function rwStore() {
   try { await dbPost('app_settings', [{ key: 'runway_settings', value: JSON.stringify(rwStored(RW.d.st)) }], true); }
   catch(e) { toast('Not saved: ' + dbErrText(e)); }
@@ -4037,7 +4057,6 @@ function rwTargetInput(raw) {
   const r = document.getElementById('rwReset'); if (r) r.hidden = false;
 }
 function rwTargetReset() { RW.d.st.target = null; rwCalc(); rwRenderLevers(); rwRenderDyn(); rwSaveSoon(); }
-function rwPaceWin(n) { RW.d.st.paceWin = n; rwCalc(); rwRenderLevers(); rwRenderDyn(); rwSaveSoon(); }
 
 function rwRender() {
   const el = document.getElementById('runwayContent');
@@ -4056,9 +4075,7 @@ function rwRenderLevers() {
         <small>${st.target == null ? 'From your budget plan (monthly lines + yearly lines ÷ 12).' : `Your figure. Budget plan: ${fmt(D.planSpend, 0)}/month.`} <button type="button" class="rw-link" id="rwReset" onclick="rwTargetReset()" ${st.target == null ? 'hidden' : ''}>Reset to budget</button></small></label>
       <div class="rw-fixed" id="rwMtg"><span>+ mortgage ~${fmt(D.mortgage, 0)}/month, fixed</span></div>
       <div class="rw-fixed rw-total" id="rwTotal"></div>
-      <div class="rw-pace"><span class="rw-mut">Pace window</span>
-        ${RW_PACE_WINS.map(n => `<button type="button" class="rw-pill ${st.paceWin === n ? 'on' : ''}" data-pace="${n}" aria-pressed="${st.paceWin === n}" onclick="rwPaceWin(${n})">${n} mo</button>`).join('')}</div>
-      <div class="rw-mut" id="rwPaceLine"></div>
+      <div class="rw-tiles" id="rwTiles"></div>
     </div>`;
 }
 
@@ -4076,33 +4093,39 @@ function rwRenderDyn() {
         <button type="button" class="rw-gear" id="rwGear" onclick="openRwSheet()" aria-label="Runway settings">⚙</button></div>
       <div class="hero-value" id="rwBig">${months(t)}</div>
       <div class="hero-sub" id="rwUntil">${until(t)} · at your target</div>
-      <div class="hero-sub" id="rwPaceHero">At recent pace: ${months(p)} (${until(p)})</div>
+      <div class="hero-sub" id="rwPaceHero">At recent pace (${RW_HERO_WIN} months): ${months(p)} (${until(p)})</div>
     </div>`;
   const tot = document.getElementById('rwTotal'); if (tot) tot.textContent = `= ${fmt(D.target + D.mortgage, 0)}/month going out`;
-  const pl = document.getElementById('rwPaceLine'); if (pl) pl.textContent = D.paceMonths.length ? `Recent pace: ${fmt(D.pace.spend, 0)}/month without the mortgage (${D.paceMonths.length === 1 ? 'last month' : 'last ' + D.paceMonths.length + ' months'}) + mortgage ${fmt(D.mortgage, 0)}` : 'Recent pace: no complete month with entries yet.';
+  const tl = document.getElementById('rwTiles'); if (tl) tl.innerHTML = D.tiles.map(x => {
+    const r = x.n ? x[sc] : null, tone = r ? rwTone(r.lasts) : '';
+    return `<div class="rw-tile" data-win="${x.win}" data-tone="${tone || 'normal'}"><div class="rw-tile-h">${x.win === 1 ? 'Last month' : 'Last ' + x.win + ' months'}</div>
+      ${r ? `<div class="rw-tile-p">${fmt(x.spend, 0)}<small>/mo</small></div><div class="rw-tile-r">${months(r)}</div><div class="rw-tile-u">${until(r)}</div>${x.n < x.win ? `<div class="rw-tile-n">only ${x.n} ${x.n === 1 ? 'month' : 'months'} of data</div>` : ''}`
+        : '<div class="rw-tile-n">No data yet</div>'}</div>`; }).join('');
   const fw = t.firstWithdrawal, soon = fw && rwIdx(fw.mk) <= rwIdx(m.startMonth) + 1;
   const nextLine = soon ? `Next withdrawal from the investments: <b>~${fmt(fw.amount, 0)}</b>, request by <b>${rwDay(rwRequestDate(fw.mk + '-01', st.workdays))}</b>`
     : `No withdrawal needed yet${fw ? ` <span class="rw-mut">(first one ${rwMon(fw.mk)})</span>` : ''}`;
   const incTxt = D.incomeSrc === 'rules' ? 'recurring income ~' + fmt(D.incomeMonthly, 0) + '/month' : 'tax refund ~' + fmt(D.incomeMonthly, 0) + '/month';
-  const assume = `Assumes no salary · ${incTxt} · growth ${pct1(st.baseRate)} / ${pct1(st.cautiousRate)} a year · Cautious: investments −${pct1(st.haircut)} at the start · cash buffer ${fmt(st.buffer, 0)} + fixed payments ${fmt(m.mortgage + m.cardPay, 0)} · withdrawals requested ${st.workdays} working days before the 1st · yearly bills in their month${D.unknown.length ? ' (amount unknown, not counted: ' + D.unknown.map(escHtml).join(', ') + ')' : ''}.`;
+  const assume = `Assumes no salary · ${incTxt} · recent pace = last ${RW_HERO_WIN} months · growth ${pct1(st.baseRate)} / ${pct1(st.cautiousRate)} a year · Cautious: investments −${pct1(st.haircut)} at the start · cash buffer ${fmt(st.buffer, 0)} + fixed payments ${fmt(m.mortgage + m.cardPay, 0)} · withdrawals requested ${st.workdays} working days before the 1st · yearly bills in their month${D.unknown.length ? ' (amount unknown, not counted: ' + D.unknown.map(escHtml).join(', ') + ')' : ''}.`;
   const TD = 'padding:6px 4px;font-size:var(--fs-xs);border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap', TDL = TD.replace('text-align:right', 'text-align:left');
   const TH = 'padding:6px 4px;font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;color:var(--muted);border-bottom:2px solid var(--border);text-align:right';
-  const vsCell = v => `<td style="${TD};color:${v > 0.5 ? 'var(--red)' : 'var(--muted)'}">${Math.abs(v) < 0.5 ? '—' : (v > 0 ? '+' : '−') + rwN(Math.abs(v))}</td>`;
+  const vsCell = v => { const w = rwVsWord(v); return `<td style="${TD};color:${w.tone === 'over' ? 'var(--red)' : 'var(--muted)'}">${w.text}</td>`; };
+  const billCell = bs => { const tot = bs.reduce((x, b) => x + b.amount, 0); return `<td style="${TD};white-space:normal;line-height:1.25;color:var(--text)">${bs.length === 0 ? '—' : bs.length === 1 ? escHtml(bs[0].name) + ' ' + rwN(bs[0].amount) : bs.map(b => escHtml(b.name)).join(', ') + ' · ' + rwN(tot)}</td>`; };
   const pastRows = V.past.map(r => `<tr data-row="past"><td style="${TDL}">${rwShort(r.mk)}</td><td style="${TD}">${r.money == null ? '—' : rwN(r.money)}</td><td style="${TD}">${rwN(r.spend)}</td><td style="${TD}">${rwN(r.mortgage)}</td>${vsCell(r.vs)}<td style="${TD}"></td></tr>`).join('');
-  const nowRow = `<tr data-row="now" style="background:var(--accent-light);font-weight:700"><td style="${TDL}">NOW</td><td style="${TD}">${rwN(V.now.money)}</td><td colspan="4" style="${TD};color:var(--muted);font-weight:400">cash ${rwN(V.now.cash)} · investments ${rwN(V.now.inv)}</td></tr>`;
-  const futRows = V.future.map(r => `<tr data-row="future" style="opacity:0.8"><td style="${TDL};font-style:italic">${rwShort(r.mk)}</td><td style="${TD}">${rwN(r.money)}</td><td style="${TD}">${rwN(r.spend)}</td><td style="${TD}">${rwN(r.mortgage)}</td>${vsCell(r.vs)}<td style="${TD};font-weight:${r.w > 0 ? 700 : 400}">${r.w > 0 ? rwN(r.w) : '—'}</td></tr>`).join('') + (V.more ? `<tr><td colspan="6" style="${TD};text-align:center;color:var(--muted)">…</td></tr>` : '');
+  const nowRow = `<tr data-row="now" style="background:var(--accent-light);font-weight:700"><td style="${TDL}">NOW</td><td style="${TD}">${rwN(V.now.money)}</td><td style="${TD}"></td><td style="${TD}"></td><td style="${TD}"></td><td style="${TD}"></td></tr>`;
+  const futRows = V.future.map(r => `<tr data-row="future" style="opacity:0.8"><td style="${TDL};font-style:italic">${rwShort(r.mk)}</td><td style="${TD}">${rwN(r.money)}</td><td style="${TD}">${rwN(r.spend)}</td><td style="${TD}">${rwN(r.mortgage)}</td>${billCell(r.bills)}<td style="${TD};font-weight:${r.w > 0 ? 700 : 400}">${r.w > 0 ? rwN(r.w) : '—'}</td></tr>`).join('') + (V.more ? `<tr><td colspan="6" style="${TD};text-align:center;color:var(--muted)">…</td></tr>` : '');
   rest.innerHTML = `
     <div class="card" style="padding:12px 14px"><div class="rw-line" id="rwNext" style="margin-top:0">${nextLine}</div>
-      <div class="rw-line rw-mut">Today: cash ${fmt(money.cash, 0)}${money.owed ? ` (after ${fmt(money.owed, 0)} owed on cards)` : ''} · investments ${fmt(money.investments, 0)}</div></div>
+      <div class="rw-line rw-mut" id="rwToday">Today: bank ${fmt(money.cash + money.owed, 0)} · owed on cards ${fmt(money.owed, 0)} · investments ${fmt(money.investments, 0)}</div>
+      ${money.cash < 0 ? '<div class="rw-line rw-mut" id="rwNeg">Cards owed are more than the bank: the next withdrawal covers that too.</div>' : ''}</div>
     <div class="section-label">Money journey</div>
-    <div class="card" style="padding:12px 14px"><div style="position:relative;height:230px"><canvas id="runwayCanvas" role="img" aria-label="Money month by month: past, at target and at recent pace"></canvas></div></div>
+    <div class="card" style="padding:12px 14px"><div style="position:relative;height:230px"><canvas id="runwayCanvas" role="img" aria-label="Money from today, month by month: at target and at recent pace"></canvas></div></div>
     <div class="section-label">Spending vs target</div>
     <div class="card" style="padding:12px 14px"><div style="position:relative;height:200px"><canvas id="rwActualCanvas" role="img" aria-label="Spending each month against the target, mortgage as a darker block"></canvas></div></div>
     <div class="section-label">History &amp; projection</div>
     <div class="card" style="padding:0;overflow:hidden;margin-bottom:14px"><table id="rwTable" style="width:100%;border-collapse:collapse">
-      <thead><tr style="background:var(--bg)"><th style="${TH};text-align:left">Month</th><th style="${TH}">Money</th><th style="${TH}">Spend</th><th style="${TH}">Mortg.</th><th style="${TH}">vs target</th><th style="${TH}">Withdr.</th></tr></thead>
+      <thead><tr style="background:var(--bg)"><th style="${TH};text-align:left">Month</th><th style="${TH}">Money</th><th style="${TH}">Spend</th><th style="${TH}">Mortg.</th><th style="${TH}">vs target / bills</th><th style="${TH}">Withdr.</th></tr></thead>
       <tbody>${pastRows}${nowRow}${futRows}</tbody></table>
-      <div style="padding:6px 10px;font-size:var(--fs-2xs);color:var(--muted);border-top:1px solid var(--border);background:var(--bg)">€ · Spend = without the mortgage · vs target = spend − ${fmt(D.target, 0)} (red when over) · Future rows at your target (${sc === 'base' ? 'Base' : 'Cautious'})</div></div>
+      <div style="padding:6px 10px;font-size:var(--fs-2xs);color:var(--muted);border-top:1px solid var(--border);background:var(--bg)">€ · Spend = without the mortgage · past: spend against your target of ${fmt(D.target, 0)} (red when over) · Future months: your target + the mortgage + yearly bills in their month − tax refund. (${sc === 'base' ? 'Base' : 'Cautious'})</div></div>
     <p class="rw-assume" id="rwAssume">${assume}</p>`;
   rwDrawCharts(V);
 }
@@ -4113,21 +4136,18 @@ function rwDrawCharts(V) {
   if (rwActualChart) { rwActualChart.destroy(); rwActualChart = null; }
   const grid = { color: 'rgba(0,0,0,0.05)' }, leg = { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 }, padding: 10 } };
   const xs = { grid: { display: false }, ticks: { font: { size: 9 }, maxTicksLimit: 8, maxRotation: 0 } };
-  // Chart 1: past month-end money, then the future at target and at recent pace (withdrawals as markers).
-  const tr = V.target.rows, pr = V.pace.rows, nf = Math.max(tr.length, pr.length), np = V.past.length;
-  const labels = [...V.past.map(r => rwShort(r.mk)), 'Now', ...Array.from({ length: nf }, (_, i) => rwShort(rwMk(rwIdx(D.startMonth) + i)))];
-  const pad = (before, vals) => [...Array(before).fill(null), ...vals];
-  const nowMoney = V.now.money, tail = n => Array(Math.max(0, n)).fill(null);
-  const money = r => r.cash + r.inv;
-  const past = [...V.past.map(r => r.money), nowMoney, ...tail(nf)];
-  const atT = [...Array(np).fill(null), nowMoney, ...tr.map(money), ...tail(nf - tr.length)];
-  const atP = [...Array(np).fill(null), nowMoney, ...pr.map(money), ...tail(nf - pr.length)];
-  const wd = [...Array(np + 1).fill(null), ...tr.map(r => r.w > 0 ? money(r) : null), ...tail(nf - tr.length)];
+  // Chart 1 (19c): one 'Today' point, then the months from the one after today at target and at recent pace; only the first withdrawal gets a marker.
+  const tr = V.target.rows, pr = V.pace.rows, nf = Math.max(tr.length, pr.length);
+  const labels = ['Today', ...Array.from({ length: nf }, (_, i) => rwShort(rwMk(rwIdx(D.startMonth) + i)))];
+  const nowMoney = V.now.money, tail = n => Array(Math.max(0, n)).fill(null), money = r => r.cash + r.inv;
+  const atT = [nowMoney, ...tr.map(money), ...tail(nf - tr.length)];
+  const atP = [nowMoney, ...pr.map(money), ...tail(nf - pr.length)];
+  const wd = Array(nf + 1).fill(null); if (V.firstW >= 0) wd[V.firstW + 1] = money(tr[V.firstW]);
   const line = (label, color, data, extra = {}) => ({ label, data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.15, fill: false, spanGaps: true, ...extra });
   if (c1) runwayChart = new Chart(c1, {
     type: 'line',
-    data: { labels, datasets: [line('Past', '#64748b', past), line('At target', '#3b82f6', atT), line('At recent pace', '#d97706', atP, { borderDash: [5, 4] }),
-      line('Withdrawal', '#059669', wd, { showLine: false, pointRadius: 2, pointHoverRadius: 5 })] },
+    data: { labels, datasets: [line('At target', '#3b82f6', atT, { pointRadius: atT.map((_, i) => i === 0 ? 4 : 0) }), line('At recent pace', '#d97706', atP, { borderDash: [5, 4] }),
+      line('First withdrawal', '#059669', wd, { showLine: false, pointRadius: 6, pointHoverRadius: 8 })] },
     options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
       plugins: { legend: leg, tooltip: { callbacks: { label: c => c.raw == null ? null : ` ${c.dataset.label}: ${fmt(c.raw, 0)}` } } },
       scales: { x: xs, y: { grid, ticks: { font: { size: 9 }, callback: v => axisEur(v) } } } }
