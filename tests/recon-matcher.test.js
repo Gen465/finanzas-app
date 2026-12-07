@@ -479,6 +479,35 @@ t('balance: an ignored line is reported on its own, and an owner-typed bank bala
   eq([b.ignored_sum, b.unexplained, b.status], [-4.5, 0, 'explained']);
   eq(reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor: { as_of: '2026-09-30', balance: 100 }, bankBalance: 100, accounts: ACC, txs: [], lines: [] }).status, 'ok');
 });
+const DST = [{ period_from: '2026-10-01', period_to: '2026-10-31' }];
+const dRun = (o = {}) => reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor: { as_of: '2026-09-30', balance: 100 }, accounts: ACC, statements: DST, ...o });
+const nb = (id, d, a, o = {}) => L('CUR', d, a, { id, ...o });
+t('derived balance: file without balances, covered month, everything entered → ok and flagged derived', () => {
+  const lines = [nb('n1', '2026-10-03', -4.5, { tx_id: 'T1', tx_leg: 'from' }), nb('n2', '2026-10-09', -10, { tx_id: 'T2', tx_leg: 'from' })];
+  const txs = [X({ id: 'T1', date: '2026-10-03', account_id: 'CUR', category: 'Otros', amount: 4.5 }), X({ id: 'T2', date: '2026-10-09', account_id: 'CUR', category: 'Otros', amount: 10 })];
+  const b = dRun({ txs, lines });
+  eq([b.bank_balance, b.app_balance, b.status, b.bank_derived], [85.5, 85.5, 'ok', true]);
+});
+t('derived balance: a file line with no app entry is unexplained', () => {
+  const b = dRun({ txs: [], lines: [nb('n1', '2026-10-03', -4.5)] });
+  eq([b.bank_balance, b.status, b.unexplained, b.bank_derived], [95.5, 'unexplained', -4.5, true]);
+});
+t('derived balance: statements that stop before month end → no_bank', () => {
+  const b = dRun({ txs: [], lines: [nb('n1', '2026-10-03', -4.5)], statements: [{ period_from: '2026-10-01', period_to: '2026-10-20' }] });
+  eq([b.status, b.bank_balance, b.bank_derived], ['no_bank', null, undefined]);
+  eq(dRun({ txs: [], lines: [], statements: [] }).status, 'no_bank');
+});
+t('derived balance: lines with balance_after keep using them; a typed balance wins', () => {
+  const lines = [nb('n1', '2026-10-03', -4.5, { balance_after: 95.5 })];
+  const a = dRun({ txs: [], lines });
+  eq([a.bank_balance, a.bank_derived], [95.5, undefined]);
+  const t2 = dRun({ txs: [], lines: [nb('n1', '2026-10-03', -4.5)], bankBalance: 50 });
+  eq([t2.bank_balance, t2.bank_derived], [50, undefined]);
+});
+t('derived balance: an ignored line counts in the bank balance and is explained by the ignored term', () => {
+  const b = dRun({ txs: [], lines: [nb('n1', '2026-10-03', -4.5, { ignored: true })] });
+  eq([b.bank_balance, b.ignored_sum, b.unexplained, b.status, b.bank_derived], [95.5, -4.5, 0, 'explained', true]);
+});
 t('balance: the month-end bank balance is the end of the last day\'s chain, whichever way the file runs', () => {
   // three equal debits on the last day; anchor 100 → 90 → 80 → 70. Newest-first file: the latest line has the lowest line_no.
   const mk = nos => [-10, -10, -10].map((a, i) => L('CUR', '2026-10-29', a, { id: 'd' + i, balance_after: 90 - 10 * i, line_no: nos[i] }));

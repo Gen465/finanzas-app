@@ -7193,10 +7193,10 @@ function bcCompute(d) {
     const end = sts.length && covTo < M ? covTo : M;                                   // a statement that stops mid-month: check as of its last day
     const anchor = d.anchors.filter(a => a.account_id === aid && a.as_of <= end).sort((x, y) => (x.as_of < y.as_of ? -1 : 1)).pop() || null;
     const stored = checkOf.get(k) || null;
-    const base = { account_id: aid, monthEnd: end, anchor, accounts: ACCOUNTS, txs: d.txs, lines: d.lines, proposals: d.proposals };
+    const base = { account_id: aid, monthEnd: end, anchor, accounts: ACCOUNTS, txs: d.txs, lines: d.lines, proposals: d.proposals, statements: byAcct[aid] || [] };
     let out = reconBalance(base), source = out.bank_balance != null ? 'statement' : null;
     const typed = stored && stored.bank_source === 'owner' && stored.bank_balance != null ? Number(stored.bank_balance) : null;
-    if (out.bank_balance == null && typed != null) {                                  // a statement balance always wins over a typed one
+    if ((out.bank_balance == null || out.bank_derived) && typed != null) {            // a balance printed in the file wins over a typed one; a built one does not
       out = anchor ? reconBalance({ ...base, bankBalance: typed }) : { ...out, bank_balance: typed };
       source = 'owner';
     }
@@ -7268,6 +7268,7 @@ const bcSigned = (n, ccy) => (n > 0 ? '+' : '') + bcMoney(n, ccy);
 const bcDay = iso => rqDate(iso);
 function bcSourceText(r) {
   if (r.bank_balance == null) return '';
+  if (r.bank_derived && r.source !== 'owner') return "Built from the file's lines (the file has no balances).";
   return r.source === 'owner' ? `Typed by you for ${bcDay(r.end)}.` : `From the last statement line on or before ${bcDay(r.end)}.`;
 }
 function bcRowHtml(r) {
@@ -7959,7 +7960,16 @@ function reconBalance(input) {
   const sameDay = withBal.filter(l => l.date === lastDay);
   const ends = sameDay.filter(l => !sameDay.some(o => o !== l && rnCents(o.balance_after) - rnCents(o.amount) === rnCents(l.balance_after)));
   const last = ends.length === 1 ? ends[0] : sameDay[sameDay.length - 1];
-  const bank = input.bankBalance != null ? rnCents(input.bankBalance) : last ? rnCents(last.balance_after) : null;
+  let bank = input.bankBalance != null ? rnCents(input.bankBalance) : last ? rnCents(last.balance_after) : null;
+  // No balances in the file: build the bank balance from the file's own lines (all of them, ignored ones too), but only when the
+  // statements reach month end. Otherwise the file does not tell us yet, and the check stays 'no_bank'.
+  if (bank == null && !withBal.length) {
+    const covTo = (input.statements || []).reduce((m, s) => (s.period_to && s.period_to > m ? s.period_to : m), '');
+    if (covTo && covTo >= M) {
+      bank = rnCents(anchor.balance) + lines.filter(l => inP(l.date)).reduce((s, l) => s + rnCents(l.amount), 0);
+      out.bank_derived = true;
+    }
+  }
   const txById = {}; (input.txs || []).forEach(t => { txById[t.id] = t; });
   const legs = reconLegs(input.txs || [], acc).filter(g => g.account === account_id && g.status === 'confirmed' && g.cents != null);
   const app = rnCents(anchor.balance) + legs.filter(g => inP(g.tx.date)).reduce((s, g) => s + g.cents, 0);
