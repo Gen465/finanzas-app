@@ -7323,6 +7323,7 @@ const bcSettled = () => bcRunning || Promise.resolve();
 const bcMoney = (n, ccy) => fmt(Number(n) || 0, 2, ccy);           // `|| 0`: never show "-0,00"
 const bcSigned = (n, ccy) => (n > 0 ? '+' : '') + bcMoney(n, ccy);
 const bcDay = iso => rqDate(iso);
+const bcCountText = (k, n) => `${n} ${BC_STATUS[k].toLowerCase()}${k === 'gap' && n > 1 ? 's' : ''}`;   // "2 gaps"; the other labels read as they are ("2 unexplained")
 function bcSpan(a, b) {                              // "1–28 Feb 2026", or the two full dates when the span crosses a month
   if (a === b) return rqDate(a);
   return a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8)}–${rqDate(b)}` : `${rqDate(a)} – ${rqDate(b)}`;
@@ -7395,7 +7396,7 @@ function bcHtml() {
   const tally = {}; BC.rows.forEach(r => { if (!(r.stored && r.stored.closed_at)) tally[r.month] = (tally[r.month] || 0) + (r.status === 'unexplained' ? 1 : 0); });
   const opts = BC.months.map(m => `<option value="${m}"${m === BC.month ? ' selected' : ''}>${escHtml(bcMonthLabel(m))}${tally[m] ? ` · ${tally[m]} unexplained` : ''}</option>`).join('');
   const counts = {}; rows.forEach(r => { counts[r.status] = (counts[r.status] || 0) + 1; });
-  const summary = rows.length ? Object.keys(BC_STATUS).filter(k => counts[k]).map(k => `${counts[k]} ${BC_STATUS[k].toLowerCase()}`).join(' · ') : 'No accounts to check in this month.';
+  const summary = rows.length ? Object.keys(BC_STATUS).filter(k => counts[k]).map(k => bcCountText(k, counts[k])).join(' · ') : 'No accounts to check in this month.';
   const have = new Set(rows.map(r => r.account_id));
   const free = liveAccounts().filter(a => !have.has(a.id));
   const add = free.length ? `<form class="bc-form" data-bc-form="add" data-month="${BC.month}" novalidate style="padding:12px 16px 16px;border-top:1px solid var(--border)">
@@ -7414,7 +7415,7 @@ function bcDraw() {
   const keepMonth = document.activeElement && document.activeElement.id === 'bcMonth';
   const typed = [...box.querySelectorAll('input[name="bal"]')].map(i => [i.closest('form').dataset.acct || 'add', i.value]);
   const rowsM = BC.loaded ? BC.rows.filter(r => r.month === BC.month) : [], cnt = {}; rowsM.forEach(r => { cnt[r.status] = (cnt[r.status] || 0) + 1; });
-  const sumTxt = BC.loadError ? 'Could not load' : !BC.loaded ? 'Checking…' : rowsM.length ? `${bcMonthLabel(BC.month)} · ${Object.keys(BC_STATUS).filter(k => cnt[k]).map(k => `${cnt[k]} ${BC_STATUS[k].toLowerCase()}`).join(' · ')}` : 'Nothing to check';
+  const sumTxt = BC.loadError ? 'Could not load' : !BC.loaded ? 'Checking…' : rowsM.length ? `${bcMonthLabel(BC.month)} · ${Object.keys(BC_STATUS).filter(k => cnt[k]).map(k => bcCountText(k, cnt[k])).join(' · ')}` : 'Nothing to check';
   box.innerHTML = ibFold('bc', 'Balance check', escHtml(sumTxt), bcHtml(), false, cnt.unexplained ? 'warn' : '');
   typed.forEach(([k, v]) => { const f = box.querySelector(k === 'add' ? 'form[data-bc-form="add"]' : `form[data-acct="${k}"]`), i = f && f.querySelector('input[name="bal"]'); if (i && v && !i.value) i.value = v; });
   if (keepMonth) document.getElementById('bcMonth').focus();
