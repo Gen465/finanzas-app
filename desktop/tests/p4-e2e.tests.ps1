@@ -79,10 +79,17 @@ Copy-Item (Join-Path $fake "storage\$idL.png") (Join-Path $root ($leftRel -repla
 # known row whose filed copy is missing
 $backSha = Get-P4Sha256 (Join-Path $inbox 'i_back.png')
 $idM = [guid]::NewGuid().ToString(); [void]$rows.Add((New-Row $idM 'back.png' $backSha 'receipt' 'uploaded' 'desktop' $null 'Receipts/2025/09/2025-09-01 Receipt - Gone.png'))
+# old rows from before P4: status processed, storage object gone (bank and non-bank), plus rows whose object is missing
+$idO1 = [guid]::NewGuid().ToString(); [void]$rows.Add((New-Row $idO1 'old_bank.csv' ('a' * 64) 'bank_csv_current' 'processed' 'app' "$idO1.csv"))
+$idO2 = [guid]::NewGuid().ToString(); [void]$rows.Add((New-Row $idO2 'old_other.pdf' ('b' * 64) 'other' 'processed' 'app' "$idO2.pdf"))
+$idMiss1 = [guid]::NewGuid().ToString(); [void]$rows.Add((New-Row $idMiss1 'gone.png' ('c' * 64) 'receipt' 'uploaded' 'app' "$idMiss1.png"))
+$idMiss2 = [guid]::NewGuid().ToString(); [void]$rows.Add((New-Row $idMiss2 'gone_bank.csv' ('d' * 64) 'bank_csv_current' 'parsed' 'app' "$idMiss2.csv"))
+$oldRowsBefore = (@($rows | Where-Object { $_.id -in @($idO1, $idO2, $idMiss1, $idMiss2) }) | ConvertTo-Json -Depth 4)
 Write-P4Json (Join-Path $fake 'inbox_files.json') @($rows)
 $fa = [ordered]@{}
 $fa[$idB1] = [ordered]@{ accounts = @([ordered]@{ label = 'Current'; from = '2025-10-01'; to = '2025-10-31' }); unknown_lines = 0 }
 $fa[$idB2] = [ordered]@{ accounts = @([ordered]@{ label = 'Current'; from = '2025-10-01'; to = '2025-10-31' }); unknown_lines = 3 }
+$fa[$idMiss2] = [ordered]@{ accounts = @([ordered]@{ label = 'Current'; from = '2025-09-01'; to = '2025-09-30' }); unknown_lines = 0 }
 Write-P4Json (Join-Path $fake 'file_accounts.json') $fa
 
 # the Recycle Bin is mocked: record the path, delete nothing
@@ -107,6 +114,7 @@ Assert-True (-not (Test-Path (Join-Path $state 'work'))) 'collect -DryRun create
 
 # ================= 2. real collect =================
 $r = Run $collect
+$collectOut = $r.Out
 Assert-Eq $r.Code 0 'collect exit code'
 Write-Host $r.Out
 $pend = @(Read-P4Json (Join-Path $state 'work\pending.json'))
@@ -228,6 +236,14 @@ Assert-True ($iPatch -ge 0 -and $iDel -gt $iPatch -and $iNull -gt $iDel) "write 
 Assert-Eq ([IO.File]::ReadAllText((Join-Path $root 'OneMoneyApp\1money-export.csv'))) 'synthetic onemoney file' 'OneMoneyApp untouched'
 Assert-Eq @(Get-ChildItem -LiteralPath (Join-Path $root 'OneMoneyApp') -Recurse -Force).Count 1 'OneMoneyApp has no new files'
 Assert-True (-not (Get-ChildItem -LiteralPath $root -Recurse -Force | Where-Object { $_.FullName -match '\.\.' })) 'no path with ..'
+
+# old processed rows and rows with a missing storage object: untouched, not downloaded, no failure
+$oldRowsAfter = (@(Rows | Where-Object { $_.id -in @($idO1, $idO2, $idMiss1, $idMiss2) }) | ConvertTo-Json -Depth 4)
+Assert-Eq $oldRowsAfter $oldRowsBefore 'processed rows and missing-object rows are untouched'
+Assert-True (-not ($pend | Where-Object { $_.id -in @($idO1, $idO2, $idMiss1) })) 'processed / missing rows not offered to Claude'
+Assert-True (-not (@(Calls) -match "$idO1|$idO2|$idMiss1|$idMiss2")) 'no write touched processed / missing rows'
+Assert-True (($collectOut -replace 's+', ' ') -match 'stored file missing 1') 'collect counts the missing object separately'
+Assert-True (($r.Out -replace 's+', ' ') -match 'stored file missing 1') 'file counts the missing bank object separately'
 
 # ================= 6. second run: the app imports the desktop bank drop, the desktop files it =================
 $bd = Rows | Where-Object { $_.id -eq $bankRow.id } | Select-Object -First 1

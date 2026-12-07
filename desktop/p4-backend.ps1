@@ -165,7 +165,7 @@ function Get-P4StorageFile {
     }
     $uri = $script:P4B.Url + '/storage/v1/object/authenticated/inbox/' + (($StoragePath.Split('/') | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/')
     try { Invoke-WebRequest -Method Get -Uri $uri -Headers (Get-P4Headers) -OutFile $Dest -UseBasicParsing | Out-Null }
-    catch { throw ('storage download failed (' + (Get-P4HttpStatus $_) + ').') }
+    catch { $s = Get-P4HttpStatus $_; if ($s -eq '404' -or $s -eq '400') { throw 'storage object not found' }; throw ('storage download failed (' + $s + ').') }
 }
 
 function Send-P4StorageFile {

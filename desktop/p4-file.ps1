@@ -26,7 +26,7 @@ $importing = Join-Path $inbox '_Importing'
 $today = [datetime]::Today
 $tag = ''; if ($DryRun) { $tag = '[dry run] ' }
 
-$st = [ordered]@{ filed = 0; unsorted = 0; undecided = 0; bank_waiting = 0; storage_cleaned = 0; errors = 0 }
+$st = [ordered]@{ filed = 0; unsorted = 0; undecided = 0; bank_waiting = 0; missing = 0; storage_cleaned = 0; errors = 0 }
 $byFolder = @{}
 $taken = @{}
 
@@ -178,7 +178,8 @@ foreach ($row in $rows) {
             if (-not $bp -or -not (Test-P4SafeRelPath $bp)) { $st.bank_waiting++; continue }
             $last = @($fa.accounts | ForEach-Object { ConvertTo-P4Date $_.to } | Where-Object { $_ } | Sort-Object)[-1]
             $plan = [pscustomobject]@{ Unsorted = $false; Reason = ''; RelPath = $bp; Kind = $null; DocDate = $last.ToString('yyyy-MM-dd') }
-        } else { $st.bank_waiting++; continue }       # still 'uploaded': the app has not imported it yet
+        } elseif ($status -eq 'uploaded') { $st.bank_waiting++; continue }   # the app has not imported it yet
+        else { continue }                                                    # processed / archived: old rows, skipped silently
         if ($DryRun) {
             Complete-P4Item -Id $id -Source '' -Sha ([string]$row.sha256) -Row $row -Name ([string]$row.original_name) -Ext $ext -Size 0 -Plan $plan -RemoveSource $false -Item $row
             continue
@@ -187,6 +188,7 @@ foreach ($row in $rows) {
         if ((Get-P4Sha256 $loc.Path) -ne [string]$row.sha256) { throw 'bank file does not match its sha256' }
         Complete-P4Item -Id $id -Source $loc.Path -Sha ([string]$row.sha256) -Row $row -Name ([string]$row.original_name) -Ext $ext -Size 0 -Plan $plan -RemoveSource $loc.Remove -Item $row
     } catch {
+        if ($_.Exception.Message -eq 'storage object not found') { $st.missing++; Write-P4Log 'stored file missing; skipped'; continue }
         $st.errors++
         Write-P4Log "error filing bank file $($id.Substring(0, [Math]::Min(8, $id.Length))): $($_.Exception.Message)"
     }
@@ -199,7 +201,7 @@ if (-not $DryRun -and (Test-Path -LiteralPath $Work)) {
 
 $folders = ($byFolder.Keys | Sort-Object | ForEach-Object { "$_ $($byFolder[$_])" }) -join ', '
 if (-not $folders) { $folders = 'none' }
-Write-P4Log ("{0}file: filed {1} in total ({2}), of which unsorted {3}; no decision {4}; bank files waiting {5}; storage copies cleared {6}; errors {7}" -f `
-    $tag, $st.filed, $folders, $st.unsorted, $st.undecided, $st.bank_waiting, $st.storage_cleaned, $st.errors)
+Write-P4Log ("{0}file: filed {1} in total ({2}), of which unsorted {3}; no decision {4}; bank files waiting {5}; storage copies cleared {6}; stored file missing {8}; errors {7}" -f `
+    $tag, $st.filed, $folders, $st.unsorted, $st.undecided, $st.bank_waiting, $st.storage_cleaned, $st.errors, $st.missing)
 if ($st.errors -gt 0) { exit 1 }
 exit 0

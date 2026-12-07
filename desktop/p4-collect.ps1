@@ -25,7 +25,7 @@ $Root = $ctx.Root; $Work = $ctx.Work
 $inbox = Join-Path $Root '_Inbox'
 $importing = Join-Path $inbox '_Importing'
 
-$st = [ordered]@{ seen = 0; ignored = 0; duplicates_recycled = 0; bank_staged = 0; to_classify = 0; phone_downloaded = 0; known_pending = 0; errors = 0 }
+$st = [ordered]@{ seen = 0; ignored = 0; duplicates_recycled = 0; bank_staged = 0; to_classify = 0; phone_downloaded = 0; known_pending = 0; missing = 0; errors = 0 }
 $pending = New-Object System.Collections.ArrayList
 $seenSha = @{}
 $tag = ''; if ($DryRun) { $tag = '[dry run] ' }
@@ -97,6 +97,7 @@ $rows = @()
 try { $rows = @(Get-P4DbFiles) } catch { $st.errors++; Write-P4Log "${tag}error listing inbox files: $($_.Exception.Message)" }
 foreach ($row in $rows) {
     if ($row.onedrive_path) { continue }                                    # filed already; p4-file clears its storage copy
+    if (([string]$row.status) -ne 'uploaded') { continue }                 # processed / archived / parsed / failed rows are not waiting for a classification
     $ext = Get-P4Ext ([string]$row.original_name)
     if (([string]$row.kind) -like 'bank_csv_*' -or ([string]$row.kind) -eq 'onemoney_csv' -or (Test-P4BankExt $ext)) { continue }   # bank files need no Claude
     if ($seenSha.ContainsKey([string]$row.sha256)) { continue }
@@ -104,7 +105,7 @@ foreach ($row in $rows) {
     $local = Join-Path $Work ("$($row.id)$ext")
     if ($DryRun) { Write-P4Log "${tag}phone upload: would download and list for classifying"; $st.phone_downloaded++; $st.to_classify++; continue }
     try {
-        Get-P4StorageFile ([string]$row.storage_path) $local
+        try { Get-P4StorageFile ([string]$row.storage_path) $local } catch { if ($_.Exception.Message -eq 'storage object not found') { $st.missing++; Write-P4Log 'stored file missing; skipped'; continue }; throw }
         if ((Get-P4Sha256 $local) -ne [string]$row.sha256) { Remove-Item -LiteralPath $local -Force; throw 'download does not match its sha256' }
         $st.phone_downloaded++
         [void]$pending.Add([ordered]@{ id = [string]$row.id; origin = 'app'; path = $local; name = (ConvertTo-P4FileName ([string]$row.original_name)); ext = $ext;
@@ -118,7 +119,7 @@ foreach ($row in $rows) {
 
 if (-not $DryRun) { Write-P4Json (Join-Path $Work 'pending.json') @($pending) }
 
-Write-P4Log ("{0}collect: seen {1}, ignored {2}, duplicates to Recycle Bin {3}, bank files staged {4}, phone uploads downloaded {5}, to classify {6}, waiting {7}, errors {8}" -f `
-    $tag, $st.seen, $st.ignored, $st.duplicates_recycled, $st.bank_staged, $st.phone_downloaded, $st.to_classify, $st.known_pending, $st.errors)
+Write-P4Log ("{0}collect: seen {1}, ignored {2}, duplicates to Recycle Bin {3}, bank files staged {4}, phone uploads downloaded {5}, to classify {6}, waiting {7}, stored file missing {9}, errors {8}" -f `
+    $tag, $st.seen, $st.ignored, $st.duplicates_recycled, $st.bank_staged, $st.phone_downloaded, $st.to_classify, $st.known_pending, $st.errors, $st.missing)
 if ($st.errors -gt 0) { exit 1 }
 exit 0
