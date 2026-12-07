@@ -1497,7 +1497,13 @@ async function loadDebtIds() {
   } catch(e) { /* keep the last answer: a failed read must not switch the rule on or off */ }
 }
 async function loadAccounts() {
-  ACCOUNTS = await dbGet('accounts', `?select=${ACCT_SELECT}&order=sort.asc,name.asc`);
+  applyAccounts(await dbGet('accounts', `?select=${ACCT_SELECT}&order=sort.asc,name.asc`));
+  offlineMetaSave();
+  await loadDebtIds();
+  return ACCOUNTS.filter(a => a.in_net_worth !== false);   // callers feed totals with this: managed accounts are not in it
+}
+function applyAccounts(rows) {
+  ACCOUNTS = rows;
   ACCT_BY_ID = {}; ACCT_BY_NAME = {}; ACCT_SHORT = {};
   ACCOUNTS.forEach(a => {
     ACCT_BY_ID[a.id] = a; ACCT_BY_NAME[a.name] = a;
@@ -1514,8 +1520,29 @@ async function loadAccounts() {
   });
   MANAGED_ACCTS = ACCOUNTS.filter(a => a.in_net_worth === false && !a.archived);
   MANAGED_IDS = ACCOUNTS.filter(a => a.in_net_worth === false).map(a => a.id);
-  await loadDebtIds();
-  return ACCOUNTS.filter(a => a.in_net_worth !== false);   // callers feed totals with this: managed accounts are not in it
+}
+// Last-known lists for opening the Add screen with no connection: account names / kinds and category names only. NEVER balances or amounts.
+const OFFLINE_META_KEY = 'fin.offlineMeta';
+function offlineMetaSave() {
+  if (!ACCOUNTS.length || !CAT_ROWS || !CATS_SEEN) return;
+  try {
+    lsSet(OFFLINE_META_KEY, JSON.stringify({
+      accounts: ACCOUNTS.map(a => ({ id: a.id, name: a.name, short_name: a.short_name, type: a.type, currency: a.currency, archived: a.archived, in_net_worth: a.in_net_worth, sort: a.sort })),
+      cats: CAT_ROWS.map(r => ({ category: r.category, sub_category: r.sub_category })),
+      seen: { Expense: [...CATS_SEEN.Expense], Income: [...CATS_SEEN.Income] },
+      use: CAT_USE, acctUse: ACCT_USE }));
+  } catch (e) {}
+}
+function offlineMetaLoad() {   // fills the lists from the last-known copy; false when there is none
+  try {
+    const m = JSON.parse(lsGet(OFFLINE_META_KEY) || 'null');
+    if (!m || !Array.isArray(m.accounts) || !m.accounts.length || !Array.isArray(m.cats)) return false;
+    applyAccounts(m.accounts);
+    CAT_ROWS = m.cats;
+    CATS_SEEN = { Expense: new Set((m.seen || {}).Expense || []), Income: new Set((m.seen || {}).Income || []) };
+    CAT_USE = m.use || { Expense: {}, Income: {} }; ACCT_USE = m.acctUse || {};
+    return true;
+  } catch (e) { return false; }
 }
 const isBase      = a => a && a.currency === BASE_CCY;
 const baseTotal   = accts => accts.filter(a => isBase(a) && a.in_net_worth !== false).reduce((s, a) => s + +a.balance, 0);
@@ -3044,7 +3071,7 @@ async function editAccountBalance(id, current) {
   if (isNaN(num)) { toast('Invalid amount'); return; }
   try {
     await dbPatch('accounts', `?id=eq.${id}`,
-      { balance: num, last_updated: new Date().toISOString().split('T')[0] });
+      { balance: num, last_updated: isoLocal(new Date()) });
     toast(`✅ ${name} updated`);
     loadImportLog();   // refresh Settings
     if (activeTab === 'balances')   loadBalances();
@@ -3900,7 +3927,7 @@ async function budCarryApply() {
     if (!rows.length) { toast('Nothing to copy'); loadBudget(); return; }
     if (!window.confirm(`Copy ${rows.length} budget line${rows.length === 1 ? '' : 's'} from ${activeYear - 1} to ${activeYear}?`)) return;
     await dbPost('budget_targets', rows);
-    const today = new Date().toISOString().split('T')[0];
+    const today = isoLocal(new Date());
     await dbPost('budget_history', rows.map(r => ({ year: r.year, category: r.category, monthly_budget: r.monthly_budget, effective_from: today }))).catch(() => {});
     toast(`${activeYear} budget started ✓`);
     loadBudget();
@@ -3949,7 +3976,7 @@ async function editBudget(category) {
     } else {
       await dbPost('budget_targets', [{ year: activeYear, category, ...row }]);
     }
-    const today = new Date().toISOString().split('T')[0];
+    const today = isoLocal(new Date());
     await dbPost('budget_history', [{ year: activeYear, category, monthly_budget: num, effective_from: today }]).catch(() => {});
     toast('Budget updated ✓');
     loadBudget();
@@ -3970,7 +3997,7 @@ async function editGroupBudget(groupLabel) {
     } else {
       await dbPost('budget_targets', [{ year: activeYear, category: grpKey, monthly_budget: num }]);
     }
-    const today2 = new Date().toISOString().split('T')[0];
+    const today2 = isoLocal(new Date());
     await dbPost('budget_history', [{ year: activeYear, category: grpKey, monthly_budget: num, effective_from: today2 }]).catch(() => {});
     toast('Envelope updated ✓');
     loadBudget();
@@ -4586,7 +4613,7 @@ async function mtgClearCfg() {
 
 async function logMortgageEvent(type) {
   const label = type === 'rate' ? 'Rate' : 'House Value';
-  const dateStr = window.prompt(`${label} change — effective from (YYYY-MM-DD):`, new Date().toISOString().split('T')[0]);
+  const dateStr = window.prompt(`${label} change — effective from (YYYY-MM-DD):`, isoLocal(new Date()));
   if (!dateStr) return;
   let value, payment = null, notes;
   if (type === 'rate') {
@@ -4970,7 +4997,7 @@ async function updateAccountBalances(balances) {
     const a = ACCT_BY_NAME[b.name];
     if (!a || (b.currency && b.currency !== a.currency)) { skipped.push(b.name); continue; }
     await dbPatch('accounts', `?id=eq.${a.id}`,
-      { balance: b.balance, last_updated: new Date().toISOString().split('T')[0] });
+      { balance: b.balance, last_updated: isoLocal(new Date()) });
   }
   if (skipped.length) toast(`Balance not updated for ${skipped.length} account(s): unknown name or other currency`);
 }
@@ -4986,7 +5013,7 @@ async function syncMortgagePrincipal(newTx, csvBalances = []) {
   if (!paid) return;
   const newBal = +mtg.balance + paid; // liability is negative, paid reduces it toward 0
   await dbPatch('accounts', `?id=eq.${mtg.id}`,
-    { balance: newBal, last_updated: new Date().toISOString().split('T')[0] });
+    { balance: newBal, last_updated: isoLocal(new Date()) });
 }
 
 async function updateBalancesOnly() {
@@ -5259,6 +5286,7 @@ async function loadCategoryMeta(force = false) {
   const today = isoLocal(new Date());
   ACCT_USE = acctUseCounts(seen.filter(r => r.type === 'Expense'), today);
   CAT_USE = { Expense: catUseCounts(seen.filter(r => r.type === 'Expense'), today), Income: catUseCounts(seen.filter(r => r.type === 'Income'), today) };
+  offlineMetaSave();
 }
 function gridCategories(type) {
   const byName = (a, b) => a.localeCompare(b, 'es');
@@ -5280,10 +5308,16 @@ async function loadAdd() {
   const seq = ++_addSeq;
   if (!el.dataset.ready) el.innerHTML = '<div class="spinner"></div>';
   try {
-    if (!ACCOUNTS.length) await loadAccounts();
-    await loadCategoryMeta();
-    const mk   = monthKey(addState.m, addState.y);
-    const rows = await txGetAllCcy(`?month_year=eq.${mk}&type=eq.${addState.type}&select=category,amount,currency`);
+    let offline = false, rows = [];
+    try {
+      if (!ACCOUNTS.length) await loadAccounts();
+      await loadCategoryMeta();
+    } catch (e) { if (!dbIsAsleep(e) || !offlineMetaLoad()) throw e; offline = true; }   // no connection: the last-known lists, no totals
+    if (!offline) {
+      const mk = monthKey(addState.m, addState.y);
+      try { rows = await txGetAllCcy(`?month_year=eq.${mk}&type=eq.${addState.type}&select=category,amount,currency`); }
+      catch (e) { if (!dbIsAsleep(e)) throw e; offline = true; }
+    }
     if (seq !== _addSeq) return;   // a newer render started (fast month switching)
 
     const byCat = {}, otherCcy = {};
@@ -5303,10 +5337,10 @@ async function loadAdd() {
         <div class="month-name">${MONTHS_FULL[addState.m]} ${addState.y}</div>
         <button class="month-step" onclick="addStep(1)" aria-label="Next month">›</button>
       </div>
-      <div class="add-total">
+      <div class="add-total">${offline ? `<div class="lbl">Offline · totals will show when you're back online.</div>` : `
         <div class="lbl">All accounts · ${isExp ? 'spent' : 'received'} in ${MONTHS_ES[addState.m]}-${yy(addState.y)}</div>
         <div class="val">${fmt(total, 2)}</div>
-        ${ccyLine}
+        ${ccyLine}`}
       </div>
       <div class="add-bar">
         <div class="seg" role="tablist" aria-label="Entry type">
@@ -5538,9 +5572,10 @@ function outboxParse(str) {
 function outboxIsDup(e) { return !!e && e.status === 409 && /23505|duplicate key/i.test(e.message || ''); }
 // Sends in order. Stops at the first "database asleep / not signed in" answer (the rest stay waiting). Any other error
 // marks that entry rejected (kept for the owner to read and remove, never retried).
-async function outboxFlush(list, send, isStop, errText) {
+async function outboxFlush(list, send, isStop, errText, wanted) {   // wanted(it): false = removed while the send runs, so it is skipped
   const left = []; let sent = 0, stopped = false;
   for (const it of list) {
+    if (wanted && !stopped && !it.rejected && !wanted(it)) continue;
     if (stopped || it.rejected) { left.push(it); continue; }
     try { await send(it.body); sent++; }
     catch (e) {
@@ -5549,6 +5584,15 @@ async function outboxFlush(list, send, isStop, errText) {
     }
   }
   return { left, sent, stopped };
+}
+// What to store after a send. before = list when the send started, left = what the flush kept, current = the list stored now.
+// An entry removed during the send stays removed; one queued during the send is kept (in its order); no id twice.
+function outboxMerge(before, left, current) {
+  const was = new Set(before.map(x => x.body.id)), now = new Set(current.map(x => x.body.id)), out = [], seen = new Set();
+  const add = x => { if (!seen.has(x.body.id)) { seen.add(x.body.id); out.push(x); } };
+  left.forEach(x => { if (now.has(x.body.id)) add(x); });
+  current.forEach(x => { if (!was.has(x.body.id)) add(x); });
+  return out;
 }
 // </outbox-pure>
 const outboxGet = () => outboxParse(lsGet(OUTBOX_KEY));
@@ -5568,8 +5612,8 @@ async function outboxSend(manual) {
   if (_obBusy || !list.some(x => !x.rejected)) { if (manual) toast('Nothing waiting'); return; }
   _obBusy = true;
   try {
-    const r = await outboxFlush(list, async b => { const out = await dbPost('transactions', [b]); try { await debtApply(b, 1); } catch(e) {} return out; }, e => dbIsAsleep(e) || e.status === 401 || /not signed in/i.test(e.message || ''), dbErrText);
-    outboxSet(r.left);
+    const r = await outboxFlush(list, async b => { const out = await dbPost('transactions', [b]); try { await debtApply(b, 1); } catch(e) {} return out; }, e => dbIsAsleep(e) || e.status === 401 || /not signed in/i.test(e.message || ''), dbErrText, it => outboxGet().some(x => x.body.id === it.body.id));
+    outboxSet(outboxMerge(list, r.left, outboxGet()));
     if (r.sent) { toast(`Sent ${r.sent} ${r.sent === 1 ? 'entry' : 'entries'}`); afterMoneyWrite(); }
     else if (manual && r.stopped) toast(DB_ASLEEP_MSG.replace('Nothing was changed', 'Nothing was sent'));
   } finally { _obBusy = false; }
@@ -5589,7 +5633,7 @@ function renderOutbox() {
       <button onclick="outboxRemove(${i})" aria-label="Remove from the waiting list">Remove</button></div>`).join('')}
     ${waiting ? '<div style="margin-top:8px"><button onclick="outboxSend(true)">Send now</button></div>' : ''}</div>`;
 }
-window.addEventListener('online', () => outboxSend(false));
+window.addEventListener('online', () => { outboxSend(false); recoverStart(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') outboxSend(false); });
 
 async function saveSheet() {
@@ -5626,7 +5670,7 @@ async function saveSheet() {
   } catch(e) {
     s.saving = false; updSheet();
     const errEl = document.getElementById('sheetErr');
-    errEl.textContent = dbIsAsleep(e) ? DB_ASLEEP_MSG : 'Not saved: ' + e.message + '. Try again.';
+    errEl.textContent = dbIsAsleep(e) ? (navigator.onLine === false ? 'No internet connection. Nothing was saved.' : DB_ASLEEP_MSG) : 'Not saved: ' + e.message + '. Try again.';
     if (dbIsAsleep(e)) {   // the owner may keep it on this phone and send it later (never automatic)
       const b = document.createElement('button'); b.className = 'ob-save'; b.id = 'sheetKeep'; b.type = 'button';
       b.textContent = 'Keep on this phone, send later'; b.onclick = queueSheet;
@@ -6661,7 +6705,7 @@ async function mtgMoveDebt(delta) {
   await loadAccounts();
   const mtg = acctOfType('mortgage');
   if (!mtg || !delta) return;
-  await dbPatch('accounts', `?id=eq.${mtg.id}`, { balance: Number((+mtg.balance + delta).toFixed(2)), last_updated: new Date().toISOString().split('T')[0] });
+  await dbPatch('accounts', `?id=eq.${mtg.id}`, { balance: Number((+mtg.balance + delta).toFixed(2)), last_updated: isoLocal(new Date()) });
 }
 const mtgPrincipalOf = fix => (fix || []).filter(o => o.op === 'insert_tx' && o.values.category === 'Mortgage Principal').reduce((s, o) => s + Number(o.values.amount), 0);
 
@@ -8841,7 +8885,17 @@ async function skipExpected(id) {
 }
 
 // ── App start ───────────────────────────────────────────────────────────────
-let appStarted = false;
+let appStarted = false, startFailed = false;
+async function recoverStart() {   // back online after a failed start-up: load everything again, once
+  if (!startFailed) return;
+  const dot = document.getElementById('connDot');
+  try { await loadAccountConfig(); } catch (e) { return; }
+  startFailed = false;
+  dot.classList.remove('err'); dot.classList.add('ok'); dot.title = 'Connected';
+  outboxSend(false); generateExpected();
+  CAT_ROWS = null; CATS_SEEN = null;
+  loadAdd(); if (activeTab !== 'add') switchTab(activeTab);
+}
 async function startApp() {
   hideLogin();
   if (appStarted) return;
@@ -8855,14 +8909,17 @@ async function startApp() {
   } catch(e) {
     dot.classList.add('err');
     dot.title = 'Connection failed';
-    toast('Cannot connect to database');
+    startFailed = true;
+    toast(navigator.onLine === false ? 'No internet connection' : 'Cannot connect to database');
   }
   renderOutbox();
   loadAdd();
   if (dot.classList.contains('ok')) { outboxSend(false); generateExpected(); }   // expected entries from the recurring rules (never blocks the UI)
   renderSecurity();
-  const { data } = await sb.auth.passkey.list();
-  if (data && data.length === 0 && window.PublicKeyCredential) toast('Tip: add a passkey in Settings → Security');
+  try {
+    const { data } = await sb.auth.passkey.list();
+    if (data && data.length === 0 && window.PublicKeyCredential) toast('Tip: add a passkey in Settings → Security');
+  } catch (e) {}   // offline: the tip is not worth an error
 }
 
 sb.auth.onAuthStateChange((event, session) => {
@@ -8870,6 +8927,10 @@ sb.auth.onAuthStateChange((event, session) => {
   if (session && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) setTimeout(startApp, 0);
   if (!session && event === 'INITIAL_SESSION') showLogin();
 });
+// Offline shell (sw.js): GET-only, never sees Supabase or Microsoft. Relative path: GitHub Pages serves the app under /finanzas-app/.
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker not registered:', e && e.message));
+}
 </script>
 </body>
 </html>
