@@ -479,6 +479,19 @@ t('balance: an ignored line is reported on its own, and an owner-typed bank bala
   eq([b.ignored_sum, b.unexplained, b.status], [-4.5, 0, 'explained']);
   eq(reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor: { as_of: '2026-09-30', balance: 100 }, bankBalance: 100, accounts: ACC, txs: [], lines: [] }).status, 'ok');
 });
+t('balance: several lines on the last day of a newest-first file → the day\'s closing balance, not the highest line_no', () => {
+  // file order (line_no) is newest-first: line 1 is the last movement of the day
+  const lines = [L('CUR', '2026-10-27', -50, { id: 'n1', balance_after: 30, line_no: 1, tx_id: 'T1', tx_leg: 'from' }),
+                 L('CUR', '2026-10-27', -20, { id: 'n2', balance_after: 80, line_no: 2, tx_id: 'T2', tx_leg: 'from' })];
+  const txs = [X({ id: 'T1', date: '2026-10-27', account_id: 'CUR', category: 'Otros', amount: 50 }),
+               X({ id: 'T2', date: '2026-10-27', account_id: 'CUR', category: 'Otros', amount: 20 })];
+  const b = reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor: { as_of: '2026-09-30', balance: 100 }, accounts: ACC, txs, lines });
+  eq([b.bank_balance, b.app_balance, b.status], [30, 30, 'ok']);
+  // oldest-first file: the same rule picks the highest line_no
+  const asc = [L('CUR', '2026-10-27', -20, { id: 'a1', balance_after: 80, line_no: 1, tx_id: 'T2', tx_leg: 'from' }),
+               L('CUR', '2026-10-27', -50, { id: 'a2', balance_after: 30, line_no: 2, tx_id: 'T1', tx_leg: 'from' })];
+  eq(reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor: { as_of: '2026-09-30', balance: 100 }, accounts: ACC, txs, lines: asc }).bank_balance, 30);
+});
 
 // ── Contract over every result above ────────────────────────────────────────
 t('contract: no fix ever writes from_account / month_year / currency or a non-confirmed status', () => {
