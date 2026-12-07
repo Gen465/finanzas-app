@@ -118,8 +118,9 @@ A phone upload sent to `_Unsorted` is still recorded with its `onedrive_path` an
 
 ## 5. Database changes (draft for the owner's review: NOT applied)
 
-One migration, `supabase/migrations/<timestamp>_p4_desktop_inbox.sql`. Before applying, the planning session reads the live
-constraint names back (the kind CHECK is assumed to be called `inbox_files_kind_check`).
+One migration, `supabase/migrations/20261207120000_p4_desktop_inbox.sql` (written, **not applied**; it is the source of truth when it
+differs from the draft below: it also limits a robot-added row's `storage_path` to `desktop/…`). Live names were checked read-only on
+2026-12-07 and match. The bucket does not accept `text/tab-separated-values`: the scripts upload `.tsv` as `text/plain`.
 
 ```sql
 -- P4 milestone 1: files filed into OneDrive by the desktop, and the robot user.
