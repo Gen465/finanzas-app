@@ -18,11 +18,11 @@ const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if
 
 // opts.now  = fixed "today" for the page AND the fixtures (deterministic recurring dates)
 // opts.seed = (db) => void, adds synthetic rows before the page loads
-async function newPage(browser, { now, seed, down, defaultTabs, ...opts } = {}) {   // defaultTabs: keep the app's own default (Runway tab hidden); other tests turn it on so they can reach it
-  const net = { mode: down || null, hits: 0 };   // 'abort' = unreachable, 'gateway' = 540 HTML, 'perm' = 403 JSON
+async function newPage(browser, { now, seed, down, defaultTabs, sw, ...opts } = {}) {   // sw: let the page's service worker run (only the offlineShell step); every other step blocks it   // defaultTabs: keep the app's own default (Runway tab hidden); other tests turn it on so they can reach it
+  const net = { mode: down || null, hits: 0, hold: null, held: 0, posts: [] };   // 'abort' = unreachable, 'gateway' = 540 HTML, 'perm' = 403 JSON
   const rest = createFakeRest(fixtures(now));
   if (seed) seed(rest.db);
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, ...opts });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, serviceWorkers: sw ? 'allow' : 'block', ...opts });
   if (!defaultTabs) await ctx.addInitScript(() => { try { if (localStorage.getItem('fin.showRunway') === null) localStorage.setItem('fin.showRunway', '1'); } catch (e) {} });
   const csp = [];   // Content-Security-Policy violations seen on any page of this context: every one is a failure
   await ctx.exposeFunction('__cspReport', m => { csp.push(m); });
@@ -34,8 +34,10 @@ async function newPage(browser, { now, seed, down, defaultTabs, ...opts } = {}) 
   const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 200)); });
-  await page.route('**/*', async route => {
+  await (sw ? ctx : page).route('**/*', async route => {   // context level with a worker: its own fetches are routed too
     const req = route.request(), url = req.url();
+    if (net.mode === 'offline') return route.abort('internetdisconnected');   // everything: origin, CDN, REST
+    if (req.method() === 'POST' && url.includes('/rest/v1/transactions')) { net.posts.push(req.postData()); if (net.hold) { net.held++; await net.hold; } }
     if ((url.includes('/rest/v1/') || url.includes('/storage/v1/')) && net.mode) {
       net.hits++;
       if (net.mode === 'abort') return route.abort('failed');
@@ -3300,10 +3302,87 @@ async function balanceGaps(browser) {
   await ctx.close();
 }
 
+// Batch 6: the app opens with no signal, the outbox never loses an entry, "today" is local.
+async function offlineShell(browser) {
+  console.log('\n— Offline shell, outbox race, local date');
+  const { page, ctx, rest, net, errors } = await newPage(browser, { sw: true });
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 8000 });
+  await page.waitForFunction(() => !!localStorage.getItem('fin.offlineMeta'));
+  const cats = await page.$$eval('#addContent .cat .name', e => e.map(x => x.textContent));
+  ok(cats.length > 3, `online: Add grid has ${cats.length} categories; the worker controls the page`);
+  const cached = await page.evaluate(async () => { const out = {}; for (const k of await caches.keys()) out[k] = (await (await caches.open(k)).keys()).map(r => r.url); return out; });
+  console.log('      cache after install: ' + JSON.stringify(cached));
+  // lights out: origin, jsDelivr and REST all fail; the phone says it is offline
+  net.mode = 'offline'; await ctx.setOffline(true);
+  await page.reload();
+  await page.waitForSelector('#addContent .cat-grid', { timeout: 8000 });
+  ok(true, 'app shell renders with no network (from the cached copy)');
+  ok(JSON.stringify(await page.$$eval('#addContent .cat .name', e => e.map(x => x.textContent))) === JSON.stringify(cats), 'Add grid shows the categories from fin.offlineMeta, same order');
+  ok(/Offline · totals will show when you're back online\./.test(await page.textContent('#addContent .add-total')) && !(await page.$('#addContent .add-total .val')), 'Add: one offline line, no totals');
+  await page.waitForFunction(() => /No internet connection/.test(document.getElementById('toast').textContent), null, { timeout: 5000 }).then(() => ok(true, 'start-up toast: "No internet connection"'), () => ok(false, 'start-up toast: "No internet connection"'));
+  await shot(page, 'offline-add');
+  await page.click('.cat:has(.name:text-is("Super"))'); await settle(page);
+  await page.click('.key[data-k="7"]');
+  const before = rest.db.transactions.length;
+  await page.click('#sheetSave');
+  await page.waitForFunction(() => /Nothing was saved/.test(document.getElementById('sheetErr').textContent));
+  ok(/^No internet connection\. Nothing was saved\./.test(await page.textContent('#sheetErr')) && !!(await page.$('#sheetKeep')), 'offline save: "No internet connection. Nothing was saved." + keep-on-phone button');
+  await page.click('#sheetKeep'); await settle(page);
+  ok(/1 waiting to send/.test(await page.textContent('#outboxCard')), 'outbox card shows 1 waiting');
+  await shot(page, 'offline-outbox');
+  // back online: one POST, outbox empties
+  net.mode = null; net.posts.length = 0; await ctx.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForFunction(() => !document.querySelector('#outboxCard .outbox'), null, { timeout: 8000 });
+  await page.waitForTimeout(800);
+  ok(net.posts.length === 1 && rest.db.transactions.length === before + 1, `back online: exactly one POST of that entry (${net.posts.length}), outbox empty`);
+  // privacy: nothing financial in Cache Storage or in the offline copy
+  const urls = await page.evaluate(async () => { const out = []; for (const k of await caches.keys()) (await (await caches.open(k)).keys()).forEach(r => out.push(r.url)); return out; });
+  ok(urls.length > 0 && !urls.some(u => /\/rest\/|\/auth\/|\/storage\//.test(u)), `Cache Storage holds only the shell and scripts (${urls.length} URLs, none of /rest/ /auth/ /storage/)`);
+  const meta = await page.evaluate(() => localStorage.getItem('fin.offlineMeta'));
+  ok(!!meta && !/balance|amount|last_updated/i.test(meta), 'fin.offlineMeta has no balance key and no amount');
+  ok(errors.every(e => /Failed to load resource|ERR_|Database is asleep|Failed to fetch/.test(e)), 'no unexpected JS errors' + (errors.length ? ': ' + errors.join(' | ').slice(0, 300) : ''));
+  await ctx.close();
+
+  // race: an entry queued or removed while a send is in flight is neither lost nor brought back
+  const r = await newPage(browser);
+  await r.page.waitForSelector('#addContent .cat-grid');
+  const acct = r.rest.db.accounts.find(a => !a.archived && a.type === 'debit').id;
+  const entry = (id, amt) => ({ body: { id, date: '2026-12-05', type: 'Expense', account_id: acct, amount: amt, category: 'Super', source: 'manual', status: 'confirmed' }, what: 'Super', ccy: 'EUR', queued: '2026-12-05T10:00:00.000Z' });
+  const ids = () => r.page.evaluate(() => outboxGet().map(x => x.body.id).join());
+  await r.page.evaluate(e => outboxSet([e[0], e[1]]), [entry('race-1', 1.11), entry('race-2', 2.22)]);
+  let release; r.net.hold = new Promise(f => { release = f; }); r.net.held = 0;
+  await r.page.evaluate(() => { window.__send = outboxSend(false); });
+  await r.page.waitForFunction(() => true); while (r.net.held < 1) await r.page.waitForTimeout(50);
+  await r.page.evaluate(e => outboxSet([...outboxGet(), e]), entry('race-3', 3.33));      // queued mid-send
+  await r.page.evaluate(() => outboxRemove(1));                                          // race-2 removed mid-send
+  r.net.hold = null; release(); await r.page.evaluate(() => window.__send);
+  ok(await ids() === 'race-3', `race: queued-mid-send entry kept, removed-mid-send entry stays removed (${await ids()})`);
+  await r.page.evaluate(() => outboxSend(false)); await r.page.waitForFunction(() => !outboxGet().length);
+  const sent = r.rest.db.transactions.filter(t => /^race-/.test(t.id)).map(t => t.id).sort().join();
+  ok(sent === 'race-1,race-3', `race: the next send delivers it; the removed one was never sent (${sent})`);
+  await r.ctx.close();
+
+  // local date: 00:30 on 1 March in Madrid is still 28 February in UTC
+  const d = await newPage(browser, { now: new Date('2026-03-01T00:30:00+01:00'), timezoneId: 'Europe/Madrid' });
+  await d.page.waitForSelector('#addContent .cat-grid');
+  d.page.on('dialog', x => x.accept(x.defaultValue() || '123'));
+  const id = d.rest.db.accounts[0].id;
+  await d.page.evaluate(i => editAccountBalance(i, '100'), id);
+  await d.page.waitForFunction(() => /updated/.test(document.getElementById('toast').textContent));
+  ok(d.rest.db.accounts.find(a => a.id === id).last_updated === '2026-03-01', `local date: last_updated is 2026-03-01 at 00:30 local (${d.rest.db.accounts.find(a => a.id === id).last_updated})`);
+  let dflt = ''; d.page.removeAllListeners('dialog'); d.page.on('dialog', x => { dflt = x.defaultValue(); x.dismiss(); });
+  await d.page.evaluate(() => logMortgageEvent('rate')).catch(() => {});
+  ok(dflt === '2026-03-01', `local date: mortgage-event prompt defaults to 2026-03-01 (${dflt})`);
+  await d.ctx.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

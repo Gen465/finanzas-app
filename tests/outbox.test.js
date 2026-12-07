@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
 const m = html.match(/\/\/ <outbox-pure>([\s\S]*?)\/\/ <\/outbox-pure>/);
 if (!m) { console.error('outbox-pure block not found in index.html'); process.exit(1); }
-const { outboxParse, outboxIsDup, outboxFlush } = new Function(m[1] + '; return { outboxParse, outboxIsDup, outboxFlush };')();
+const { outboxParse, outboxIsDup, outboxFlush, outboxMerge } = new Function(m[1] + '; return { outboxParse, outboxIsDup, outboxFlush, outboxMerge };')();
 let failed = 0, passed = 0;
 async function t(name, fn) { try { await fn(); passed++; console.log('PASS  ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); } }
 const eq = assert.strictEqual;
@@ -38,6 +38,35 @@ const asleep = e => /asleep/.test(e.message), txt = e => e.message;
   await t('an entry that had already arrived (duplicate key) counts as sent, once', async () => {
     const r = await outboxFlush([item('a')], async () => { throw err(409, '{"code":"23505"}'); }, asleep, txt);
     eq(r.sent, 1); eq(r.left.length, 0);
+  });
+  await t('an entry removed while the send runs is skipped, not sent', async () => {
+    const seen = []; const gone = new Set(['b']);
+    const r = await outboxFlush([item('a'), item('b'), item('c')], async b => { seen.push(b.id); }, asleep, txt, it => !gone.has(it.body.id));
+    eq(seen.join(), 'a,c'); eq(r.sent, 2); eq(r.left.length, 0);
+  });
+  const ids = l => l.map(x => x.body.id).join();
+  await t('merge: an entry queued during the send survives, after the ones that stayed', () => {
+    const before = [item('a'), item('b')], left = [item('b')], current = [item('a'), item('b'), item('c')];
+    eq(ids(outboxMerge(before, left, current)), 'b,c');
+  });
+  await t('merge: an entry removed during the send stays removed', () => {
+    const before = [item('a'), item('b')], left = [item('a', { rejected: 'no' }), item('b')], current = [item('b')];
+    eq(ids(outboxMerge(before, left, current)), 'b');
+  });
+  await t('merge: a rejected entry is kept, with its reason', () => {
+    const out = outboxMerge([item('a')], [item('a', { rejected: 'bad' })], [item('a')]);
+    eq(out.length, 1); eq(out[0].rejected, 'bad');
+  });
+  await t('merge: nothing is duplicated, even when current repeats an id', () => {
+    const out = outboxMerge([item('a')], [item('a')], [item('a'), item('n'), item('n')]);
+    eq(ids(out), 'a,n');
+  });
+  await t('merge: order is kept (left first, then the new ones in stored order)', () => {
+    const out = outboxMerge([item('a'), item('b'), item('c')], [item('a'), item('c')], [item('a'), item('b'), item('c'), item('x'), item('y')]);
+    eq(ids(out), 'a,c,x,y');
+  });
+  await t('merge: nothing changed during the send gives what the flush kept', () => {
+    eq(ids(outboxMerge([item('a'), item('b')], [], [item('a'), item('b')])), '');
   });
   console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);
 })();
