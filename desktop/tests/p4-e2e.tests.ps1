@@ -40,6 +40,7 @@ New-Png (Join-Path $inbox 'g_dup.png') 'dup'            # byte-identical to the 
 New-Csv (Join-Path $inbox 'h_bank.csv') 'h'
 New-Png (Join-Path $inbox 'i_back.png') 'back'          # its filed copy is missing -> filed in place of it
 [IO.File]::WriteAllText((Join-Path $inbox '~$lock.docx'), 'temp')
+[IO.File]::WriteAllText((Join-Path $inbox '_notes.md'), 'owner notes')
 [IO.File]::WriteAllText((Join-Path $inbox '_Unsorted\old.txt'), 'earlier unsorted file')
 [void](New-Item -ItemType Directory -Path (Join-Path $root 'OneMoneyApp') -Force)
 [IO.File]::WriteAllText((Join-Path $root 'OneMoneyApp\1money-export.csv'), 'synthetic onemoney file')
@@ -122,6 +123,7 @@ Assert-Eq $bankRow.storage_path "desktop/$($bankRow.id).csv" 'bank drop row: sto
 Assert-True (Test-Path (Join-Path $fake "storage\desktop\$($bankRow.id).csv")) 'bank drop uploaded to storage'
 Assert-True (Test-Path (Join-Path $inbox "_Importing\$($bankRow.id).csv")) 'bank drop parked in _Importing'
 Assert-True (Test-Path (Join-Path $inbox '~$lock.docx')) 'temp file ignored'
+Assert-Eq ([IO.File]::ReadAllText((Join-Path $inbox '_notes.md'))) 'owner notes' '_notes.md untouched after collect'
 Assert-True (-not ($pend | Where-Object { $_.name -eq 'h_bank.csv' })) 'bank file is not offered to Claude'
 Assert-True (-not ($pend | Where-Object { $_.id -in @($idB1, $idB2, $idB3, $idL) })) 'bank / leftover rows are not offered to Claude'
 $ph = $pend | Where-Object { $_.origin -eq 'app' }
@@ -174,7 +176,7 @@ Assert-True (Has 'Bank statements/Current/2025/2025-10 Current.csv') 'imported p
 Assert-True (Has '_Inbox/_Unsorted/broken.csv') 'failed bank file -> _Unsorted'
 Assert-True (Has '_Inbox/_Unsorted/old.txt') 'earlier unsorted file untouched'
 $topLeft = @(Get-ChildItem -LiteralPath $inbox -File -Force | ForEach-Object Name | Sort-Object)
-Assert-Eq ($topLeft -join '|') '~$lock.docx|g_dup.png' '_Inbox top level: only the ignored temp file and the (mocked) recycled duplicate remain'
+Assert-Eq ($topLeft -join '|') '_notes.md|~$lock.docx|g_dup.png' '_Inbox top level: only the ignored temp file and the (mocked) recycled duplicate remain'
 Assert-Eq ((Get-ChildItem -LiteralPath (Join-Path $state 'work') -Force | Measure-Object).Count) 0 'work\ emptied'
 
 $rows = Rows

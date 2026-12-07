@@ -305,7 +305,7 @@ function Invoke-P4Recycle {
 function Test-P4IgnoredDrop {
     param([IO.FileInfo]$File, [int]$MinAgeSeconds = 30)
     if ($File.Attributes -band ([IO.FileAttributes]::Hidden -bor [IO.FileAttributes]::System)) { return $true }
-    if ($File.Name -match '^(~\$|\.)' -or $File.Name -match '(?i)^(desktop\.ini|thumbs\.db)$') { return $true }
+    if ($File.Name -match '^(~\$|\.|_)' -or $File.Name -match '(?i)^(desktop\.ini|thumbs\.db)$') { return $true }
     if ($File.Extension -match '(?i)^\.(tmp|crdownload|part|partial|download)$') { return $true }
     if ($File.Length -eq 0) { return $true }
     if (((Get-Date) - $File.LastWriteTime).TotalSeconds -lt $MinAgeSeconds) { return $true }

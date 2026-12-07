@@ -164,6 +164,9 @@ Assert-Eq (@(Read-P4Json (Join-Path $root 'nope.json'))).Count 0 'json missing f
 $fi = Get-Item -LiteralPath $a
 Assert-True (Test-P4IgnoredDrop $fi 3600) 'fresh file ignored by age'
 Assert-True (-not (Test-P4IgnoredDrop $fi 0)) 'old enough file taken'
+$u = Join-Path $root '_x.md'; $v = Join-Path $root 'a_b.pdf'; Set-Content -LiteralPath $u -Value 'n'; Set-Content -LiteralPath $v -Value 'n'
+Assert-True (Test-P4IgnoredDrop (Get-Item -LiteralPath $u) 0) 'file starting with _ is ignored'
+Assert-True (-not (Test-P4IgnoredDrop (Get-Item -LiteralPath $v) 0)) 'a_b.pdf is not ignored'
 Assert-True (Test-P4PathUnder (Join-Path $root 'sub\b.bin') $root) 'path under'
 Assert-True (-not (Test-P4PathUnder ($root + 'x\a') $root)) 'sibling prefix is not under'
 
