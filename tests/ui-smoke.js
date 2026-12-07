@@ -1732,6 +1732,126 @@ async function dbAsleep(browser) {
 }
 
 
+// ── P4: Inbox shows where files are (filed / waiting), imports desktop bank drops, re-reads from OneDrive ─────────────
+const P4_TSV = (() => {
+  const head = 'accountNumber\tmutationcode\ttransactiondate\tvaluedate\tstartsaldo\tendsaldo\tamount\tdescription';
+  const SEPA = 'SEPA Overboeking                 IBAN: XX00TESTBANK0000PAYER1    BIC: TESTXX2A                   Naam: Test Shop B.V.            Omschrijving: order 42';
+  return [head, ['111000111', 'EUR', '20260102', '20260102', '100,00', '70,00', '-30,00', SEPA].join('\t'),
+    ['111000111', 'EUR', '20260103', '20260103', '70,00', '1070,00', '1000,00', SEPA].join('\t')].join('\r\n') + '\r\n';
+})();
+const p4File = (id, o) => ({ id, original_name: id + '.x', mime: 'text/plain', size_bytes: 10, sha256: (id + 'a'.repeat(64)).replace(/[^0-9a-f]/g, 'b').slice(0, 64).padEnd(64, '0'),
+  kind: 'other', status: 'uploaded', parser: null, parser_version: null, error: null, line_count: null, uploaded_at: '2026-12-01T10:00:00Z',
+  processed_at: null, origin: 'app', storage_path: null, onedrive_path: null, doc_date: null, filed_at: null, ...o });
+const p4Seed = db => db.account_identifiers.push({ id: 'i1', account_id: 'a-deb1', kind: 'iban_suffix', value: '000111', created_at: '2026-01-01T00:00:00Z' });
+const p4Writes = rest => rest.log.filter(l => l.method !== 'GET' && l.method !== 'HEAD' && l.table !== undefined).length;
+
+async function inboxFiled(browser) {
+  console.log('\n— P4: Inbox: filed / waiting texts, delete of a filed row');
+  const { page, ctx, rest, errors } = await newPage(browser, { seed: db => {
+    db.inbox_files.push(
+      p4File('fa000001', { original_name: 'receipt-one.jpg', kind: 'receipt', origin: 'desktop', onedrive_path: 'Receipts/2026/12/2026-12-01 Test Shop.jpg', filed_at: '2026-12-02T08:00:00Z', uploaded_at: '2026-12-02T07:00:00Z' }),
+      p4File('fa000002', { original_name: 'photo-two.jpg', storage_path: '2026/fa000002.jpg', uploaded_at: '2026-12-03T07:00:00Z' }),
+      p4File('fa000003', { original_name: 'old-one.csv', kind: 'bank_csv_current', status: 'processed', storage_path: '2026/fa000003.csv', uploaded_at: '2026-11-03T07:00:00Z' }),
+      p4File('fa000004', { original_name: 'invest.pdf', kind: 'investment', onedrive_path: 'Investments/2026/test.pdf', uploaded_at: '2026-12-01T07:00:00Z' }),
+      p4File('fa000005', { original_name: 'doc.pdf', kind: 'document', onedrive_path: 'Documents/2026/doc.pdf', uploaded_at: '2026-11-30T07:00:00Z' }));
+  } });
+  await page.waitForSelector('#addContent .cat-grid');
+  await openInbox(page);
+  await page.waitForSelector('#ibList .bk-acct');
+  const meta = id => page.textContent(`.bk-acct[data-file="${id}"] .ae-meta`);
+  ok(/Receipt · Stored · Filed/.test(await meta('fa000001')), 'filed row says Filed');
+  ok(/Waiting for the desktop/.test(await meta('fa000002')) && !/Filed/.test(await meta('fa000002')), 'photo still in storage: Waiting for the desktop');
+  ok(!/Waiting|Filed/.test(await meta('fa000003')) && /Reconciled/.test(await meta('fa000003')), 'old processed row shows as before');
+  ok(/Investment statement · Stored · Filed/.test(await meta('fa000004')) && /Document · Stored · Filed/.test(await meta('fa000005')), 'new kinds have labels');
+  ok(await page.evaluate(() => ibWhere({ status: 'uploaded', origin: 'desktop', kind: 'other', storage_path: 'desktop/x.csv' }) === 'Waiting to import' && ibWhere({ status: 'uploaded', origin: 'app', kind: 'other', storage_path: '2026/x.csv' }) === null), 'a desktop bank drop not imported yet reads Waiting to import');
+  await page.click('.bk-acct[data-file="fa000001"] > .ae-row');
+  await page.waitForSelector('.bk-acct[data-file="fa000001"] [data-act="delete"]');
+  ok(/In OneDrive: Receipts\/2026\/12\/2026-12-01 Test Shop\.jpg/.test(await page.textContent('.bk-panel')) && !(await page.$('.bk-panel [data-act="reparse"]')), 'panel shows the OneDrive path');
+  const s0 = rest.storage.log.length;
+  await page.click('.bk-acct[data-file="fa000001"] [data-act="delete"]');
+  await page.click('.bk-acct[data-file="fa000001"] [data-act="delete"]');
+  await page.waitForFunction(() => /stays in OneDrive/.test(document.getElementById('toast').textContent));
+  ok(!rest.db.inbox_files.some(f => f.id === 'fa000001') && rest.storage.log.length === s0, 'delete of a filed row: record removed, storage not touched');
+  ok(/Removed from the app\. The file stays in OneDrive\./.test(await page.textContent('#toast')), 'toast says the file stays in OneDrive');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+async function inboxDesktopImport(browser) {
+  console.log('\n— P4: Inbox imports desktop bank drops once');
+  const { page, ctx, rest, errors } = await newPage(browser, { seed: db => {
+    p4Seed(db);
+    db.inbox_files.push(
+      p4File('de000001', { original_name: 'drop-good.tsv', origin: 'desktop', storage_path: 'desktop/de000001.tsv', uploaded_at: '2026-12-05T10:00:00Z' }),
+      p4File('de000002', { original_name: 'drop-money.csv', origin: 'desktop', storage_path: 'desktop/de000002.csv', uploaded_at: '2026-12-05T10:01:00Z' }),
+      p4File('de000003', { original_name: 'drop-odd.csv', origin: 'desktop', storage_path: 'desktop/de000003.csv', uploaded_at: '2026-12-05T10:02:00Z' }),
+      p4File('de000004', { original_name: 'drop-missing.csv', origin: 'desktop', storage_path: 'desktop/de000004.csv', uploaded_at: '2026-12-05T10:03:00Z' }),
+      p4File('de000005', { original_name: 'drop-photo.jpg', origin: 'desktop', storage_path: 'desktop/de000005.jpg', uploaded_at: '2026-12-05T10:04:00Z' }));
+  } });
+  const put = (path, text) => { rest.storage.objects[path] = { body: Buffer.from(text), ct: 'text/plain' }; };
+  put('desktop/de000001.tsv', P4_TSV);
+  put('desktop/de000002.csv', '"DATE","TYPE","FROM","TO","AMOUNT"\r\n"01/01/2026","Expense","x","y","1"\r\n');
+  put('desktop/de000003.csv', 'a;b;c\r\n1;2;3\r\n');
+  put('desktop/de000005.jpg', 'JPEG');
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.nav-btn[data-tab="inbox"]');
+  await page.waitForFunction(() => document.querySelectorAll('.ib-note').length >= 4 && document.querySelector('#rqBox .rq-run') && !document.querySelector('#rqBox .rq-run').disabled);
+  const db = rest.db, row = id => db.inbox_files.find(f => f.id === id);
+  ok(row('de000001').status === 'parsed' && row('de000001').kind === 'bank_csv_current' && row('de000001').parser === 'abn_account' && db.bank_lines.length === 2 && db.bank_lines.every(l => l.file_id === 'de000001' && l.account_id === 'a-deb1'), 'a good drop is imported like an upload: kind set, parsed, lines on the account');
+  ok(row('de000001').storage_path === 'desktop/de000001.tsv' && row('de000001').origin === 'desktop', 'the file keeps its storage path (the desktop files it later)');
+  ok(row('de000002').status === 'failed' && /1Money export/.test(row('de000002').error) && row('de000002').kind === 'other', 'a 1Money export fails with the upload wording');
+  ok(row('de000003').status === 'failed' && /not a recognised bank export/.test(row('de000003').error), 'an unknown header fails with the upload wording');
+  ok(row('de000004').status === 'uploaded' && row('de000005').status === 'uploaded' && row('de000005').kind === 'other', 'a missing object stays waiting; a photo is not touched');
+  const notes = await page.$$eval('.ib-note', e => e.map(x => x.textContent.replace(/\s+/g, ' ')));
+  ok(notes.length === 4 && notes.some(n => /drop-good\.tsv.*Read 2 lines: 2 new/.test(n)) && notes.some(n => /drop-money\.csv.*1Money/.test(n)) && notes.some(n => /drop-odd\.csv.*not a recognised/.test(n)) && notes.some(n => /drop-missing/.test(n)), 'one note per file');
+  ok(/Waiting to import/.test(await page.textContent('.bk-acct[data-file="de000004"] .ae-meta')) && /Waiting for the desktop/.test(await page.textContent('.bk-acct[data-file="de000005"] .ae-meta')), 'meta texts for what is still waiting');
+  ok(db.balance_checks.length > 0 || rest.log.some(l => l.table === 'recon_proposals' || l.table === 'balance_checks'), 'one reconcile run followed the batch');
+  // second open: nothing new, so no write
+  delete rest.storage.objects['desktop/de000004.csv'];
+  await page.click('.nav-btn[data-tab="add"]');
+  const w0 = p4Writes(rest), st0 = rest.storage.log.length;
+  await page.click('.nav-btn[data-tab="inbox"]');
+  await page.waitForSelector('#ibList .bk-acct');
+  await page.waitForTimeout(800);
+  ok(p4Writes(rest) === w0 && db.bank_lines.length === 2, 'a second open writes nothing and adds no lines');
+  ok(errors.length === 0 || errors.every(e => /404|Could not download/.test(e)), 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+async function inboxReparseOneDrive(browser) {
+  console.log('\n— P4: Re-parse reads a filed bank file from OneDrive (Graph stubbed)');
+  const { page, ctx, rest, errors } = await newPage(browser, { seed: db => {
+    p4Seed(db);
+    db.inbox_files.push(p4File('rp000001', { original_name: 'filed-bank.tsv', kind: 'bank_csv_current', status: 'failed', error: 'x', origin: 'desktop',
+      onedrive_path: 'Bank statements/Test Account/2026/2026-01 test.tsv', filed_at: '2026-12-02T08:00:00Z' }));
+  } });
+  await page.waitForSelector('#addContent .cat-grid');
+  await openInbox(page);
+  await page.click('.bk-acct[data-file="rp000001"] > .ae-row');
+  await page.waitForSelector('.bk-panel [data-act="reparse"]');
+  const db = rest.db;
+  await page.click('.bk-panel [data-act="reparse"]');
+  await page.waitForFunction(() => /Connect OneDrive under Settings/.test(document.getElementById('toast').textContent));
+  ok(/Connect OneDrive under Settings → imports to re-read this file/.test(await page.textContent('#toast')) && db.bank_lines.length === 0, 'no OneDrive sign-in: the toast, nothing written');
+  const calls = [];
+  await page.route('https://graph.microsoft.com/**', route => {
+    const req = route.request(), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
+    calls.push({ url: req.url(), auth: req.headers()['authorization'] });
+    return route.fulfill({ status: 200, headers: h, contentType: 'text/plain', body: P4_TSV });
+  });
+  await page.evaluate(() => { window.getODToken = async () => 'test-token'; });
+  await page.waitForFunction(() => !document.querySelector('.bk-panel [data-act="reparse"]:disabled'));
+  await page.click('.bk-panel [data-act="reparse"]');
+  await page.waitForFunction(() => /Re-parsed/.test(document.getElementById('toast').textContent));
+  ok(calls.length === 1 && calls[0].url === 'https://graph.microsoft.com/v1.0/me/drive/root:/Finanzas/Bank%20statements/Test%20Account/2026/2026-01%20test.tsv:/content' && calls[0].auth === 'Bearer test-token', 'Graph read of Finanzas/<path>, each segment encoded, with the existing token');
+  ok(db.bank_lines.length === 2 && db.bank_lines.every(l => l.account_id === 'a-deb1') && db.inbox_files[0].status === 'parsed' && db.inbox_files[0].storage_path === null, 'lines imported from the OneDrive copy; the row stays filed (no storage path)');
+  ok(!rest.storage.log.some(l => l.method === 'POST'), 'nothing was uploaded to storage');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+
 // ── P3b: Inbox layout (sections, Next line, compact cards, older months) ──
 async function inboxLayout(browser) {
   console.log('\n— Inbox layout: folding sections, Next line, compact cards, older months');
@@ -2835,7 +2955,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

@@ -4620,6 +4620,7 @@ const MSAL_CONFIG = {
   cache: { cacheLocation: 'localStorage', storeAuthStateInCookie: false }
 };
 const OD_SCOPES   = ['Files.Read'];
+const OD_ROOT     = 'Finanzas';          // the OneDrive folder that holds every filed document (P4)
 const OD_FOLDER   = 'Finanzas/OneMoneyApp';
 let msalInstance  = null;
 let msalReady     = false;
@@ -6180,7 +6181,8 @@ const IB_MAX = 25 * 1024 * 1024;
 const IB_TYPES = { csv: 'text/csv', txt: 'text/plain', tsv: 'text/plain', xls: 'application/vnd.ms-excel', pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg',
                    png: 'image/png', heic: 'image/heic', heif: 'image/heif', webp: 'image/webp' };
 const IB_KIND = { bank_csv_current: 'Current account CSV', bank_csv_savings: 'Savings CSV', card_pdf: 'Card PDF', onemoney_csv: '1Money CSV',
-                  receipt: 'Receipt', screenshot: 'Screenshot', other: 'Other file' };
+                  receipt: 'Receipt', screenshot: 'Screenshot', investment: 'Investment statement', document: 'Document', other: 'Other file' };
+const IB_BANK_EXT = /\.(csv|txt|tsv|xls)$/i;
 const IB_STATUS = { uploaded: 'Stored', parsed: 'Read', failed: 'Failed', processed: 'Reconciled', archived: 'Archived' };
 const IB_ROW_ERR = { bad_date: 'unreadable date', bad_direction: 'unknown Debit/credit value', bad_amount: 'unreadable amount',
   zero_amount: 'zero amount', bad_balance: 'unreadable balance', bad_currency: 'unreadable currency', short_row: 'row too short', bad_account: 'unreadable account number' };
@@ -6278,6 +6280,16 @@ async function ibStorageDelete(path) {
   if (!r.ok) throw new Error('Could not remove the stored file');
 }
 
+// Microsoft Graph read of a file the desktop filed in OneDrive (path relative to the Finanzas folder). null = no OneDrive sign-in here.
+async function ibOneDriveGet(rel) {
+  const token = await getODToken();
+  if (!token) return null;
+  const url = `https://graph.microsoft.com/v1.0/me/drive/root:/${OD_ROOT}/${String(rel).split('/').map(encodeURIComponent).join('/')}:/content`;
+  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+  if (!r.ok) throw new Error('Could not read the file from OneDrive');
+  const bytes = await r.arrayBuffer();
+  return ibExt(rel) === 'xls' ? ibXlsText(bytes) : csvDecode(new Uint8Array(bytes));
+}
 // Parse text → statements + lines. Returns { failed } or { total, inserted, unknown:[{ident, why, count}], warn }.
 async function ibParseStore(fileId, kind, text) {
   const q = `?id=eq.${encodeURIComponent(fileId)}`;
@@ -6359,7 +6371,7 @@ async function ibUploadAll(files) {
 }
 
 async function ibLoad() {
-  IB.files = await dbGet('inbox_files', '?select=id,storage_path,original_name,kind,status,line_count,error,uploaded_at&order=uploaded_at.desc&limit=30');
+  IB.files = await dbGet('inbox_files', '?select=id,storage_path,original_name,kind,status,line_count,error,uploaded_at,origin,onedrive_path,doc_date,filed_at&order=uploaded_at.desc&limit=30');
   const unk = await dbGet('bank_lines', '?select=file_id&account_id=is.null&limit=1000');
   IB.unknownN = {}; unk.forEach(l => { IB.unknownN[l.file_id] = (IB.unknownN[l.file_id] || 0) + 1; });
 }
@@ -6380,11 +6392,51 @@ async function renderInbox() {
   if (!IB.wired) { IB.wired = true; ibWire(box); }
   if (!RQ.wired) { RQ.wired = true; rqWire(box); }
   if (!BC.wired) { BC.wired = true; bcWire(box); }
+  if (!IB.loadError) await ibDesktopImport();
 }
 
+// Desktop bank drops (origin 'desktop', kind 'other', still 'uploaded', a bank file type): imported when the Inbox opens, like an upload.
+async function ibDesktopImport() {
+  if (IB.busy) return;
+  let rows;
+  try { rows = (await dbGet('inbox_files', '?select=id,storage_path,original_name&origin=eq.desktop&status=eq.uploaded&kind=eq.other&storage_path=not.is.null&order=uploaded_at.asc&limit=50')).filter(f => IB_BANK_EXT.test(f.storage_path)); }
+  catch(e) { return; }
+  if (!rows.length) return;
+  IB.busy = true; IB.notes = []; IB.parsed = false;
+  try {
+    for (let i = 0; i < rows.length; i++) {
+      const f = rows[i], q = `?id=eq.${encodeURIComponent(f.id)}`;
+      IB.progress = rows.length > 1 ? `Importing ${i + 1} of ${rows.length}…` : 'Importing…'; ibDraw();
+      const note = (text, tone = 'warn') => IB.notes.push({ name: f.original_name || 'File', text, tone });
+      const refuse = async msg => { await dbPatch('inbox_files', q, { status: 'failed', error: msg }); note(msg); };
+      try {
+        const text = await ibStorageGet(f.storage_path);
+        const kind = csvDetect(text);
+        if (kind === 'onemoney_csv') { await refuse('This is a 1Money export. Import it under Settings → Manual Import.'); continue; }
+        if (!kind) { await refuse('This file is not a recognised bank export (the header row is unknown). The desktop will file it in _Unsorted.'); continue; }
+        await dbPatch('inbox_files', q, { kind });
+        const res = await ibParseStore(f.id, kind, text);
+        IB.open = f.id; IB.detail[f.id] = { res };
+        if (res.failed) { note('Not read. ' + res.failed, 'err'); continue; }
+        IB.parsed = true;
+        note(`Read ${res.total} lines: ${res.inserted} new, ${res.total - res.inserted} already known.` + (res.unknown.length ? ' Some lines need an account identifier (see below).' : ''), res.unknown.length || res.warn ? 'warn' : 'ok');
+      } catch(e) { note('Something went wrong: ' + bkErrText(e), 'err'); }
+    }
+  } finally { IB.busy = false; IB.progress = ''; }
+  try { await ibLoad(); await ibLoadDetail(IB.open); } catch(e) {}
+  ibDraw();
+  if (IB.parsed) { IB.parsed = false; await rqRun(); }
+}
+
+// Where a file is in the desktop flow: filed into OneDrive, waiting for the desktop, or a desktop bank drop waiting for the app.
+function ibWhere(f) {
+  if (f.onedrive_path) return 'Filed';
+  if (!f.storage_path || f.status !== 'uploaded') return null;
+  return IB_BANK_EXT.test(f.storage_path) ? (f.origin === 'desktop' && f.kind === 'other' ? 'Waiting to import' : null) : 'Waiting for the desktop';
+}
 function ibRow(f) {
   const open = f.id === IB.open, unk = IB.unknownN[f.id] || 0;
-  const meta = [IB_KIND[f.kind] || f.kind, IB_STATUS[f.status] || f.status, f.line_count != null && f.status !== 'uploaded' ? `${f.line_count} line${f.line_count === 1 ? '' : 's'}` : null, ibWhen(f.uploaded_at)].filter(Boolean).join(' · ');
+  const meta = [IB_KIND[f.kind] || f.kind, IB_STATUS[f.status] || f.status, ibWhere(f), f.line_count != null && f.status !== 'uploaded' ? `${f.line_count} line${f.line_count === 1 ? '' : 's'}` : null, ibWhen(f.uploaded_at)].filter(Boolean).join(' · ');
   return `<div class="bk-acct" data-file="${f.id}">
     <button type="button" class="ae-row" data-act="open" data-id="${f.id}" aria-expanded="${open}">
       <span style="min-width:0"><span class="ae-name" style="overflow-wrap:anywhere">${escHtml(f.original_name || 'File')}${f.status === 'failed' ? '<span class="rec-tag">Failed</span>' : unk ? '<span class="rec-tag">Needs account</span>' : ''}</span>
@@ -6402,6 +6454,7 @@ function ibPanel(f, unk) {
         return `<li class="bk-item"><span class="bk-main"><span class="bk-val">${escHtml(a ? acctLabel(a) : '?')}</span>
           <span class="ae-meta">${escHtml(s.period_from)} → ${escHtml(s.period_to)} · ${s.line_count} line${s.line_count === 1 ? '' : 's'}: ${s.fresh} new, ${known} already known</span>
           <span class="ae-meta">${s.chain_ok === false ? `Balances break in ${s.chain_breaks} place${s.chain_breaks > 1 ? 's' : ''}: lines may be missing, so this period is not fully trusted.` : s.chain_ok ? 'Balances add up.' : 'No balances in this file.'}</span></span></li>`; }).join('')}</ul>` : ''}
+    ${f.onedrive_path ? `<p class="bk-help">In OneDrive: ${escHtml(f.onedrive_path)}</p>` : ''}
     ${unk ? `<div class="bk-h">${unk} line${unk > 1 ? 's' : ''} without an account</div>
       ${groups.length ? `<ul class="bk-list">${groups.map(g => `<li class="bk-item"><span class="bk-main"><span class="bk-val">${escHtml(g.ident || '(empty)')}</span><span class="ae-meta">${escHtml(g.why)} · ${g.count} line${g.count > 1 ? 's' : ''}</span></span></li>`).join('')}</ul>` : ''}
       <p class="bk-help">Add an identifier in Settings → Accounts, then Re-parse.${groups.length ? '' : ' Tap Re-parse to see which account text the file uses.'}</p>` : ''}
@@ -6419,7 +6472,7 @@ function ibDraw() {
     ${ibFold('up', 'Upload', IB.busy ? escHtml(IB.progress) : 'Choose files', `<div class="card ib-drop" id="ibDrop">
       <button type="button" class="btn btn-primary btn-block" data-act="pick"${IB.busy ? ' disabled' : ''}>${IB.busy ? escHtml(IB.progress) : 'Choose files'}</button>
       <p class="ib-hint">or drop files here</p>
-      <p class="bk-help">CSV, TXT or ABN .xls bank exports are read; PDFs and photos are stored for later. Up to 25 MB each. The same file is never added twice.</p>
+      <p class="bk-help">CSV, TXT or ABN .xls bank exports are read; PDFs and photos are stored, then filed into OneDrive by the desktop. Up to 25 MB each. The same file is never added twice.</p>
       <input type="file" id="ibInput" multiple accept=".csv,.txt,.tsv,.xls,.pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,text/csv,application/pdf,image/*" hidden>
     </div>`, !IB.files.length || IB.busy)}
     ${IB.notes.length ? `<div class="ib-notes" role="status">${IB.notes.map(n => `<div class="ib-note ${n.tone}"><b>${escHtml(n.name)}</b> ${escHtml(n.text)}</div>`).join('')}</div>` : ''}
@@ -6468,7 +6521,12 @@ async function ibReparse(id) {
   try {
     if (await dbCount('bank_lines', `?file_id=eq.${encodeURIComponent(id)}&link_kind=eq.accepted&select=id`)) {
       toast('Some lines of this file are linked to entries you accepted, so it cannot be re-parsed.'); return; }
-    const text = await ibStorageGet(f.storage_path);
+    let text;
+    if (f.storage_path) text = await ibStorageGet(f.storage_path);
+    else {
+      text = f.onedrive_path ? await ibOneDriveGet(f.onedrive_path) : null;
+      if (text == null) { toast('Connect OneDrive under Settings → imports to re-read this file'); return; }
+    }
     const oldIds = (await dbGetAll('bank_lines', `?file_id=eq.${encodeURIComponent(id)}&select=id&order=id.asc`)).map(x => x.id);
     await dbDelete('bank_lines', `?file_id=eq.${encodeURIComponent(id)}`);
     await dbDelete('bank_statements', `?file_id=eq.${encodeURIComponent(id)}`);
@@ -6497,9 +6555,9 @@ async function ibDelete(id) {
     await dbDelete('inbox_files', `?id=eq.${encodeURIComponent(id)}`);          // statements and lines go with it
     try { await rqSupersedeLines(oldIds); } catch(e) {}                          // open suggestions about the removed lines
     let kept = false;
-    try { await ibStorageDelete(f.storage_path); } catch(e) { kept = true; }
+    if (f.storage_path) { try { await ibStorageDelete(f.storage_path); } catch(e) { kept = true; } }
     if (IB.open === id) IB.open = null; delete IB.detail[id];
-    toast(kept ? 'File removed. The stored copy could not be deleted.' : 'File deleted');
+    toast(!f.storage_path ? 'Removed from the app. The file stays in OneDrive.' : kept ? 'File removed. The stored copy could not be deleted.' : 'File deleted');
   } catch(e) { toast('Could not delete: ' + bkErrText(e)); }
   finally {
     IB.busy = false;
