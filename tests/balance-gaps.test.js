@@ -65,4 +65,9 @@ t('a month inside a quiet span is not a gap', () => {
     statements: [S('2026-01-01', '2026-01-31'), S('2026-03-01', '2026-04-30')], quiet: [{ account_id: 'A', from: '2026-02-01', to: '2026-02-28' }] });
   assert(r.status !== 'gap', r.status);
 });
+t('a hole longer than the month checked: to is cut at the month end, hole_to keeps the whole hole', () => {
+  const g = G([S('2026-01-01', '2026-01-31'), S('2026-04-01', '2026-04-30')], {}, '2025-12-31', '2026-02-28');
+  eq([g[0].from, g[0].to, g[0].hole_to, g[0].reason], ['2026-02-01', '2026-02-28', '2026-03-31', 'no_file']);
+  eq(G([S('2026-01-01', '2026-01-31'), S('2026-04-01', '2026-04-30')], { quiet: [{ account_id: 'A', from: '2026-02-01', to: '2026-03-31' }] }, '2025-12-31', '2026-04-30'), []);
+});
 console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);

@@ -7245,7 +7245,7 @@ function bcCompute(d) {
       out = anchor ? reconBalance({ ...base, bankBalance: typed }) : { ...out, bank_balance: typed };
       source = 'owner';
     }
-    const entriesIn = g => d.txs.filter(t => (t.account_id === aid || t.to_account_id === aid) && t.date >= g.from && t.date <= g.to).length;
+    const entriesIn = g => d.txs.filter(t => (t.account_id === aid || t.to_account_id === aid) && t.date >= g.from && t.date <= (g.hole_to || g.to)).length;   // the whole hole, also past this month
     const gaps = (out.gaps || []).map(g => ({ ...g, entries: entriesIn(g) }));
     const quietUsed = anchor ? quiet.filter(q => q.account_id === aid && q.to > anchor.as_of && q.from <= end) : [];
     const flagIds = anchor ? d.proposals.filter(p => (p.effects || []).some(e => e.account_id === aid && e.date > anchor.as_of && e.date <= end)).map(p => p.id) : [];
@@ -7333,8 +7333,9 @@ function bcGapNote(r, ccy) {
   const g = r.gaps[0], more = r.gaps.length > 1 ? ` (and ${r.gaps.length - 1} more)` : '';
   if (g.reason === 'balances_break')
     return { text: `The files don't join between ${bcBetween(g.prev_end, g.next_start)}: the balance goes from ${bcMoney(g.from_balance, ccy)} to ${bcMoney(g.to_balance, ccy)}. A file or some lines are missing. Upload the missing file.${more}`, quiet: null };
-  const base = `No bank file covers ${bcSpan(g.from, g.to)} for this account, so entries in that span can't be checked. Upload that file.${more}`;
-  return g.entries ? { text: `${base} You have ${g.entries} ${g.entries > 1 ? 'entries' : 'entry'} in that span, so a file is missing.`, quiet: null } : { text: base, quiet: g };
+  const to = g.hole_to || g.to;                      // name (and mark quiet) the whole hole, not only the part up to this month's end
+  const base = `No bank file covers ${bcSpan(g.from, to)} for this account, so entries in that span can't be checked. Upload that file.${more}`;
+  return g.entries ? { text: `${base} You have ${g.entries} ${g.entries > 1 ? 'entries' : 'entry'} in that span, so a file is missing.`, quiet: null } : { text: base, quiet: { from: g.from, to } };
 }
 function bcSourceText(r) {
   if (r.bank_balance == null) return '';
@@ -8068,7 +8069,7 @@ function reconGaps(statements, accountId, fromExcl, toIncl, opts) {
       if (prevBal != null && has(v.opening)) { if (rnCents(prevBal) !== rnCents(v.opening)) reason = 'balances_break'; }
       else if (days > maxQ) reason = 'no_file';
       if (reason === 'no_file' && (opts.quiet || []).some(q => q.account_id === accountId && q.from <= holeFrom && q.to >= to)) reason = null;
-      if (reason) out.push({ from: holeFrom, to, days: rgDay(to) - rgDay(holeFrom) + 1, reason, prev_end: prevEnd, next_start: v.from,
+      if (reason) out.push({ from: holeFrom, to, hole_to: holeTo, days: rgDay(to) - rgDay(holeFrom) + 1, reason, prev_end: prevEnd, next_start: v.from,
         from_balance: prevBal != null ? Number(prevBal) : null, to_balance: has(v.opening) ? Number(v.opening) : null });
     }
     prevEnd = v.to > prevEnd ? v.to : prevEnd; prevBal = has(v.closing) ? v.closing : null;
