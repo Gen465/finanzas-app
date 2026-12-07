@@ -479,6 +479,15 @@ t('balance: an ignored line is reported on its own, and an owner-typed bank bala
   eq([b.ignored_sum, b.unexplained, b.status], [-4.5, 0, 'explained']);
   eq(reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor: { as_of: '2026-09-30', balance: 100 }, bankBalance: 100, accounts: ACC, txs: [], lines: [] }).status, 'ok');
 });
+t('balance: the month-end bank balance is the end of the last day\'s chain, whichever way the file runs', () => {
+  // three equal debits on the last day; anchor 100 → 90 → 80 → 70. Newest-first file: the latest line has the lowest line_no.
+  const mk = nos => [-10, -10, -10].map((a, i) => L('CUR', '2026-10-29', a, { id: 'd' + i, balance_after: 90 - 10 * i, line_no: nos[i] }));
+  const txs = [0, 1, 2].map(i => X({ id: 'D' + i, date: '2026-10-29', account_id: 'CUR', category: 'Otros', amount: 10 }));
+  const run = lines => reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor: { as_of: '2026-09-30', balance: 100 }, accounts: ACC, txs, lines });
+  const newestFirst = run(mk([3, 2, 1])), oldestFirst = run(mk([1, 2, 3]));
+  eq(newestFirst.app_balance, 70);
+  eq([newestFirst.bank_balance, oldestFirst.bank_balance], [70, 70]);
+});
 
 // ── Contract over every result above ────────────────────────────────────────
 t('contract: no fix ever writes from_account / month_year / currency or a non-confirmed status', () => {
