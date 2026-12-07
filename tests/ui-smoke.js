@@ -2705,7 +2705,7 @@ async function runwayV2(browser) {
   await page.waitForFunction(() => !document.getElementById('toast').classList.contains('show'), null, { timeout: 6000 });   // the "expected entries added" toast would sit on the screenshots
   const big = await txt('#rwBig'), until = await txt('#rwUntil'), paceH = await txt('#rwPaceHero');
   ok(/^(\d+\+?) months?$/.test(big) && /^(until [A-Z][a-z]{2} \d{4}|10\+ years|not next month) · at your target$/.test(until), `hero: months + until at target (${big} / ${until})`);
-  ok(/^At recent pace: \d+\+? months? \(/.test(paceH), `hero: at recent pace line (${paceH})`);
+  ok(/^At recent pace \(3 months\): \d+\+? months? \(/.test(paceH), `hero: at recent pace (3 months) line (${paceH})`);
   ok(!await page.$('.rw-grid') && !await page.$('.rw-cell'), 'the 2 × 2 grid is gone');
   ok(await page.evaluate(() => RW.scen === 'base') && await page.$eval('[data-scen="base"]', b => b.classList.contains('on')), 'Base | Cautious switch on the card, Base by default');
   // hero colour thresholds
@@ -2731,20 +2731,28 @@ async function runwayV2(browser) {
   ok(!await page.$eval('#rwReset', e => e.hidden), '"Reset to budget" appears');
   await page.waitForTimeout(800);
   let saved = JSON.parse(rest.db.app_settings.find(r => r.key === 'runway_settings').value);
-  ok(saved.target === 9000 && saved.paceWin === 3 && !('income' in saved), `the target is saved in runway_settings (${JSON.stringify(saved)})`);
+  ok(saved.target === 9000 && !('paceWin' in saved) && !('income' in saved), `the target is saved in runway_settings (${JSON.stringify(saved)})`);
   await page.click('#rwReset'); await settle(page);
   ok(await txt('#rwBig') === before && Math.abs(await page.inputValue('#rwTarget') - Math.round(plan)) < 1, 'Reset to budget brings the first numbers back');
-  // pace window
-  const pills = await page.$$eval('.rw-pill', e => e.map(x => x.dataset.pace + (x.classList.contains('on') ? '*' : '')).join());
-  ok(pills === '1,3*,6', `pace window pills 1 / 3 / 6, 3 on (${pills})`);
-  const pl3 = await txt('#rwPaceLine'), pace3 = await D(() => RW.d.pace.spend);
-  await page.click('.rw-pill[data-pace="1"]'); await settle(page);
-  const pace1 = await D(() => RW.d.pace.spend);
-  const novSp = await D(() => nwMonthFlow([], RW.d.expPace['Oct-26']).spend), three = await D(() => ['Ago-26', 'Sep-26', 'Oct-26'].reduce((x, k) => x + nwMonthFlow([], RW.d.expPace[k]).spend, 0) / 3);
-  ok(Math.abs(pace1 - novSp) < 0.01 && Math.abs(pace3 - three) < 0.01 && pace1 !== pace3 && pl3 !== await txt('#rwPaceLine'), `pace follows the window: 1 month ${Math.round(pace1)}, 3 months ${Math.round(pace3)}`);
+  // pace tiles (19c): three tiles, no pills, nothing to tap
+  ok(!await page.$('.rw-pill') && !await page.$('[data-pace]') && !await page.$('#rwPaceLine'), 'no pace pills, no "Recent pace: ..." line');
+  const tiles = await page.$$eval('.rw-tile', e => e.map(x => ({ win: x.dataset.win, tone: x.dataset.tone, top: Math.round(x.getBoundingClientRect().top), w: Math.round(x.getBoundingClientRect().width), text: x.innerText.replace(/\s+/g, ' ').trim() })));
+  ok(tiles.map(x => x.win).join() === '1,3,6' && new Set(tiles.map(x => x.top)).size === 1, `three tiles 1 / 3 / 6 side by side (${tiles.map(x => x.w).join('/')} px wide)`);
+  ok(tiles.every(x => /^(Last month|Last \d+ months) [\d.]+ ?€?\/mo \d+\+? months? (until [A-Z][a-z]{2} \d{4}|10\+ years|not next month)/i.test(x.text) || /No data yet/i.test(x.text)), `each tile: window, pace, months, until (${tiles.map(x => x.text).join(' | ')})`);
+  ok(/only 3 months of data/i.test(tiles[2].text) && !/only/i.test(tiles[0].text + tiles[1].text), 'the 6-month tile says "only 3 months of data" (the seed has 3 complete months)');
+  const tp = await D(() => RW.d.tiles.map(t => Math.round(t.spend)));
+  const oct = await D(() => nwMonthFlow([], RW.d.expPace['Oct-26']).spend), three = await D(() => ['Ago-26', 'Sep-26', 'Oct-26'].reduce((x, k) => x + nwMonthFlow([], RW.d.expPace[k]).spend, 0) / 3);
+  ok(Math.abs(tp[0] - oct) < 1 && Math.abs(tp[1] - three) < 1 && tp[0] !== tp[1] && Math.abs(tp[2] - three) < 1, `tile paces: last month ${tp[0]}, 3 months ${tp[1]}, 6 months ${tp[2]} (3 months of data)`);
+  ok((await txt('#rwPaceHero')).replace(/.*: /, '') === (await txt('.rw-tile[data-win="3"] .rw-tile-r')) + ' (' + (await txt('.rw-tile[data-win="3"] .rw-tile-u')) + ')', 'the 3-month tile matches the hero pace line');
+  const tBase = await page.$$eval('.rw-tile-r', e => e.map(x => x.textContent).join());
+  await page.click('[data-scen="cautious"]'); await settle(page);
+  ok(await page.$$eval('.rw-tile-r', e => e.map(x => x.textContent).join()) !== tBase, 'the tiles follow Base | Cautious');
+  await page.click('[data-scen="base"]'); await settle(page);
+  await D(() => { RW.d.expPace = {}; rwCalc(); rwRenderDyn(); });
+  ok(await page.$$eval('.rw-tile', e => e.every(x => /No data yet/.test(x.textContent))), 'no complete month: every tile says "No data yet"');
+  await D(() => { loadRunway(); }); await page.waitForSelector('#rwHeroCard'); await settle(page);
   await page.waitForTimeout(800); saved = JSON.parse(rest.db.app_settings.find(r => r.key === 'runway_settings').value);
-  ok(saved.paceWin === 1 && saved.target === null, 'the pace window is saved');
-  await page.click('.rw-pill[data-pace="3"]'); await settle(page);
+  ok(!('paceWin' in saved), 'no pace window is saved');
   // scenario switch
   const baseBig = await txt('#rwBig'), b1 = await D(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)));
   await page.click('[data-scen="cautious"]'); await settle(page);
@@ -2754,10 +2762,16 @@ async function runwayV2(browser) {
   const next = await txt('#rwNext');
   ok(/^Next withdrawal from the investments: ~[\d.]+ €?, request by (Mon|Tue|Wed|Thu|Fri) \d+ [A-Z][a-z]{2}$/.test(next) || /^No withdrawal needed yet/.test(next), `next withdrawal line (${next})`);
   // charts
-  const c1 = await D(() => runwayChart.config.data.datasets.map(d => d.label + ':' + d.data.length));
-  ok(c1.join().startsWith('Past:') && c1.some(x => x.startsWith('At target')) && c1.some(x => x.startsWith('At recent pace')) && c1.some(x => x.startsWith('Withdrawal')), `chart 1: past, at target, at recent pace, withdrawal markers (${c1.join()})`);
-  const c1past = await D(() => runwayChart.config.data.datasets[0].data.filter(v => v != null).length);
-  ok(c1past >= 2, `chart 1 has past months with money (${c1past} points incl. today)`);
+  const c1 = await D(() => runwayChart.config.data.datasets.map(d => d.label));
+  ok(c1.join() === 'At target,At recent pace,First withdrawal', `chart 1: at target, at recent pace, one first-withdrawal marker, no past line (${c1.join()})`);
+  const c1d = await D(() => ({ labels: runwayChart.config.data.labels, t: runwayChart.config.data.datasets[0].data, w: runwayChart.config.data.datasets[2].data, now: RW.d.money.cash + RW.d.money.investments, start: RW.d.startMonth }));
+  const nextShort = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'].length && await D(() => rwShort(RW.d.startMonth));
+  ok(c1d.labels[0] === 'Today' && c1d.labels[1] === nextShort && Math.abs(c1d.t[0] - c1d.now) < 0.01, `chart 1 starts with Today, then the month after today (${c1d.labels.slice(0, 3).join(', ')})`);
+  ok(c1d.w.filter(v => v != null).length <= 1, `at most one withdrawal marker (${c1d.w.filter(v => v != null).length})`);
+  await D(() => { RW.d.money = { ...RW.d.money, cash: 0, investments: 100000 }; rwCalc(); rwRenderDyn(); });
+  const w1 = await D(() => runwayChart.config.data.datasets[2].data.map((v, i) => v != null ? i : -1).filter(i => i >= 0));
+  ok(w1.length === 1 && w1[0] === 1, `with no cash the single marker sits on the first month (${w1})`);
+  await D(() => { loadRunway(); }); await page.waitForSelector('#rwHeroCard'); await settle(page);
   const c2 = await D(() => ({ labels: runwayChart && rwActualChart.config.data.labels.length, ds: rwActualChart.config.data.datasets.map(d => d.label + '/' + d.type + (d.stack ? '/' + d.stack : '')), mort: rwActualChart.config.data.datasets[0].data, spend: rwActualChart.config.data.datasets[1].data, tgt: rwActualChart.config.data.datasets[2].data }));
   ok(c2.ds.join() === 'Mortgage/bar/s,Spending/bar/s,Target/line', `chart 2: stacked mortgage block + spending bars + target line (${c2.ds.join()})`);
   ok(c2.mort.slice(0, 4).every(v => Math.abs(v - 1000) < 0.01) && Math.abs(c2.spend[0] - 1900) < 0.01, `chart 2: mortgage block ${c2.mort[0]} under each bar, spending without it (${c2.spend.slice(0, 4).join()})`);
@@ -2768,11 +2782,22 @@ async function runwayV2(browser) {
   ok(now > 0 && rows.slice(0, now).every(r => r === 'past') && rows.slice(now + 1).some(r => r === 'future') && rows.filter(r => r === 'now').length === 1, `table: past rows, one NOW row, then projected rows (${rows.length} rows, NOW at ${now})`);
   ok(rows.length <= 36 + now + 2, 'projection capped at 36 rows');
   const hdr = await page.$$eval('#rwTable thead th', e => e.map(x => x.textContent.trim()).join('|'));
-  ok(hdr === 'Month|Money|Spend|Mortg.|vs target|Withdr.', `table columns (${hdr})`);
-  const nowTxt = await txt('#rwTable tr[data-row="now"]'); ok(/NOW/.test(nowTxt) && /cash/.test(nowTxt), `NOW row shows today's money (${nowTxt})`);
-  ok((await page.$$eval('#rwTable tr[data-row="past"] td:nth-child(5)', e => e.some(x => x.style.color === 'var(--red)'))), 'a past month over target shows red');
-  ok(await page.$$eval('#rwTable tr[data-row="future"] td:nth-child(6)', e => e.some(x => /\d/.test(x.textContent))) || /No withdrawal/.test(next) || true, 'future rows list withdrawals');
-  ok(/no salary/.test(await txt('#rwAssume')) && /tax refund|recurring income/.test(await txt('#rwAssume')) && /10 working days/.test(await txt('#rwAssume')) && /amount unknown/.test(await txt('#rwAssume')), 'Assumptions line: no salary, tax refund, working days, unknown bills');
+  ok(hdr === 'Month|Money|Spend|Mortg.|vs target / bills|Withdr.', `table columns (${hdr})`);
+  const nowCells = await page.$$eval('#rwTable tr[data-row="now"] td', e => e.map(x => x.textContent.trim()));
+  ok(nowCells[0] === 'NOW' && /\d/.test(nowCells[1]) && nowCells.slice(2).every(x => x === ''), `NOW row: only NOW and the total money (${nowCells.join('|')})`);
+  const today = await txt('#rwToday'); ok(/^Today: bank [\d.,−-]+ ?€? · owed on cards [\d.,−-]+ ?€? · investments [\d.,−-]+/.test(today) && !/cash/.test(today), `Today line: bank · owed on cards · investments (${today})`);
+  ok(!await page.$('#rwNeg'), 'no "cards owed are more than the bank" line while cash is positive');
+  await D(() => { RW.d.money = { ...RW.d.money, cash: -500, owed: 900 }; rwRenderDyn(); });
+  ok(/more than the bank: the next withdrawal covers that too/.test(await txt('#rwNeg')), 'cash below zero adds the cards-owed line');
+  await D(() => { loadRunway(); }); await page.waitForSelector('#rwHeroCard'); await settle(page);
+  const pastVs = await page.$$eval('#rwTable tr[data-row="past"] td:nth-child(5)', e => e.map(x => x.textContent.trim()));
+  ok(pastVs.length > 0 && pastVs.every(x => /^(over \d+|under \d+|on target)$/.test(x)) && pastVs.some(x => /^over/.test(x)), `past rows say over / under / on target, never a bare + (${pastVs.join(', ')})`);
+  ok(!(await page.$$eval('#rwTable td', e => e.some(x => /^[+−]\s?\d/.test(x.textContent.trim())))), 'no cell starts with a bare + or −');
+  ok(await page.$$eval('#rwTable tr[data-row="past"] td:nth-child(5)', e => e.some(x => x.style.color === 'var(--red)' && /^over/.test(x.textContent))) && await page.$$eval('#rwTable tr[data-row="past"] td:nth-child(5)', e => e.filter(x => /^under/.test(x.textContent)).every(x => x.style.color === 'var(--muted)')), 'over is red, under is muted');
+  const futBills = await page.$$eval('#rwTable tr[data-row="future"] td:nth-child(5)', e => e.map(x => x.textContent.trim()));
+  ok(futBills.length > 0 && futBills.some(x => /[A-Za-z]/.test(x) && /\d/.test(x)) && futBills.every(x => x === '—' || /[A-Za-z]/.test(x)), `future rows list the yearly bills due (${futBills.filter(x => x !== '—').slice(0, 3).join(' | ')})`);
+  ok(/Future months: your target \+ the mortgage \+ yearly bills in their month − tax refund\./.test(await txt('#rwTable + div')), 'table foot explains the future months');
+  ok(/no salary/.test(await txt('#rwAssume')) && /tax refund|recurring income/.test(await txt('#rwAssume')) && /10 working days/.test(await txt('#rwAssume')) && /recent pace = last 3 months/.test(await txt('#rwAssume')) && /amount unknown/.test(await txt('#rwAssume')), 'Assumptions line: no salary, tax refund, working days, unknown bills');
   ok(!/7\.777|8\.777/.test(await txt('#runwayContent')), 'a managed account is not in the money');
   ok((await fitsPhone(page)).length === 0, `Runway fits the phone (${(await fitsPhone(page)).join('; ')})`);
   await page.evaluate(() => window.scrollTo(0, 0)); await shot(page, 'runway-top');
@@ -2788,7 +2813,7 @@ async function runwayV2(browser) {
   await page.fill('#rwS_buf', '500'); await page.fill('#rwS_days', '5'); await page.fill('#rwS_base', '7');
   await page.click('#rwSave'); await page.waitForFunction(() => !document.getElementById('rwSheet').classList.contains('open')); await settle(page);
   saved = JSON.parse(rest.db.app_settings.find(r => r.key === 'runway_settings').value);
-  ok(saved.buffer === 500 && saved.workdays === 5 && Math.abs(saved.baseRate - 0.07) < 1e-9 && saved.paceWin === 3 && !('income' in saved), `settings saved in app_settings.runway_settings (${JSON.stringify(saved)})`);
+  ok(saved.buffer === 500 && saved.workdays === 5 && Math.abs(saved.baseRate - 0.07) < 1e-9 && !('paceWin' in saved) && !('income' in saved), `settings saved in app_settings.runway_settings (${JSON.stringify(saved)})`);
   ok(/500/.test(await txt('#rwAssume')), 'the Assumptions line follows the new buffer');
   await page.click('#rwGear'); await page.waitForSelector('#rwSheet.open'); await page.keyboard.press('Escape');
   ok(!(await page.evaluate(() => document.getElementById('rwSheet').classList.contains('open'))), 'Escape closes the sheet');
