@@ -7193,7 +7193,7 @@ function bcCompute(d) {
     const end = sts.length && covTo < M ? covTo : M;                                   // a statement that stops mid-month: check as of its last day
     const anchor = d.anchors.filter(a => a.account_id === aid && a.as_of <= end).sort((x, y) => (x.as_of < y.as_of ? -1 : 1)).pop() || null;
     const stored = checkOf.get(k) || null;
-    const base = { account_id: aid, monthEnd: end, anchor, accounts: ACCOUNTS, txs: d.txs, lines: d.lines, proposals: d.proposals, statements: byAcct[aid] || [] };
+    const base = { account_id: aid, monthEnd: end, anchor, accounts: ACCOUNTS, txs: d.txs, lines: d.lines, proposals: d.proposals, statements: end < M ? [] : (byAcct[aid] || []) };   // a file that stops before month end cannot build a month-end balance
     let out = reconBalance(base), source = out.bank_balance != null ? 'statement' : null;
     const typed = stored && stored.bank_source === 'owner' && stored.bank_balance != null ? Number(stored.bank_balance) : null;
     if ((out.bank_balance == null || out.bank_derived) && typed != null) {            // a balance printed in the file wins over a typed one; a built one does not
