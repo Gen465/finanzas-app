@@ -10,6 +10,7 @@ const t = (name, fn) => { try { fn(); passed++; console.log('PASS  ' + name); } 
 const eq = assert.strictEqual;
 const S = 'https://owner.github.io/finanzas-app/';
 const r = (url, m = 'GET', mode = 'no-cors') => swRoute(url, m, mode, S);
+t('a navigation to another page in the scope is not the app (never stored as index.html)', () => { eq(r(S + 'docs/review.md', 'GET', 'navigate'), 'pass'); eq(r(S + 'sw.js', 'GET', 'navigate'), 'pass'); });
 t('page: navigation, scope root and index.html', () => { eq(r(S, 'GET', 'navigate'), 'page'); eq(r(S + 'index.html'), 'page'); eq(r(S + 'index.html?x=1'), 'page'); });
 t('shell: manifest and icons', () => { for (const f of ['manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png']) eq(r(S + f), 'shell', f); });
 t('cdn: each pinned jsDelivr URL', () => { CDN.forEach(u => eq(r(u), 'cdn', u)); });

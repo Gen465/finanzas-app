@@ -1,5 +1,5 @@
 // Offline shell for the Finanzas PWA. GET only, on an allowlist; everything else is NOT intercepted (the browser does what it does today).
-//   page   (navigation, ./, index.html) : network first, 4 s timeout, then the cached copy
+//   page   (./ and index.html only)    : network first, 4 s timeout, then the cached copy
 //   shell  (manifest, icons)            : cache first, refreshed in the background
 //   cdn    (the exact pinned jsDelivr URLs below) : cache first (the page's integrity attribute still checks the bytes)
 //   pass   (Supabase, Microsoft, anything else)   : never touched, never cached. Financial data must not land in Cache Storage.
@@ -30,7 +30,7 @@ function swRoute(url, method, mode, scope) {
   if (rel === null) return 'pass';
   if (rel === '' || rel === 'index.html') return 'page';
   if (SHELL.includes(rel)) return 'shell';
-  return mode === 'navigate' ? 'page' : 'pass';
+  return 'pass';   // any other page (e.g. a doc in the repo) is never stored as the app: swPage caches what it gets as index.html
 }
 
 async function swPage(req) {

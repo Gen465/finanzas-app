@@ -5337,7 +5337,7 @@ async function loadAdd() {
         <div class="month-name">${MONTHS_FULL[addState.m]} ${addState.y}</div>
         <button class="month-step" onclick="addStep(1)" aria-label="Next month">›</button>
       </div>
-      <div class="add-total">${offline ? `<div class="lbl">Offline · totals will show when you're back online.</div>` : `
+      <div class="add-total">${offline ? `<div class="lbl">${navigator.onLine === false ? "Offline · totals will show when you're back online." : "Can't reach the database · totals will show when it's back."}</div>` : `
         <div class="lbl">All accounts · ${isExp ? 'spent' : 'received'} in ${MONTHS_ES[addState.m]}-${yy(addState.y)}</div>
         <div class="val">${fmt(total, 2)}</div>
         ${ccyLine}`}
