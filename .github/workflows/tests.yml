@@ -101,6 +101,10 @@ jobs:
           git checkout -q FETCH_HEAD
       - name: Desktop tests (Windows PowerShell 5.1)
         run: |
+          # The runner's TEMP is an 8.3 short path (RUNNER~1); the e2e test compares it with the long
+          # path PowerShell resolves, so point TEMP at a plain long path for this step.
+          $t = 'C:\p4tmp'; New-Item -ItemType Directory -Force -Path $t | Out-Null
+          $env:TEMP = $t; $env:TMP = $t
           $ErrorActionPreference = 'Continue'
           $failed = $false
           foreach ($t in @('desktop/tests/p4-lib.tests.ps1', 'desktop/tests/p4-e2e.tests.ps1')) {
