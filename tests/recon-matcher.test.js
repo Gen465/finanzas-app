@@ -556,6 +556,27 @@ t('split: a fully explained line does not absorb an unrelated same-day entry', (
   eq(only(run(lines, txs), 'missing_in_bank').tx_ids, ['Z1']);
 });
 
+// ── Balance check with split legs (ABN shape: one bank line = principal + interest, linked to the principal only) ──
+const sb = (txs, lines) => reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor: { as_of: '2026-09-30', balance: 5000 }, accounts: ACC, txs, lines });
+const abnLine = () => [L('CUR', '2026-10-02', -1000, { id: 'm1', bank_ref: 'mref1', tx_id: 'P1', tx_leg: 'from', balance_after: 4000 })];
+t('balance: split interest leg with bank_ref "<line>#int" is not pending; unexplained 0', () => {
+  const b = sb([MP({ id: 'P1', category: 'Mortgage Principal', amount: 700, bank_ref: 'mref1' }),
+                MP({ id: 'I1', category: 'Mortgage Interest', amount: 300, bank_ref: 'mref1#int' })], abnLine());
+  eq([b.status, b.pending_sum, b.unexplained, b.timing_sum, b.flags_sum], ['ok', 0, 0, 0, 0]);
+});
+t('balance: split interest leg with no ref, same date, principal + interest = line → pending 0, unexplained 0', () => {
+  const b = sb([MP({ id: 'P1', category: 'Mortgage Principal', amount: 700 }), MP({ id: 'I1', category: 'Mortgage Interest', amount: 300 })], abnLine());
+  eq([b.status, b.pending_sum, b.unexplained], ['ok', 0, 0]);
+});
+t('balance: an unrelated unlinked entry still counts as pending', () => {
+  const txs = [MP({ id: 'P1', category: 'Mortgage Principal', amount: 1000 }), MP({ id: 'Z1', category: 'Super', amount: 300 })];
+  const b = sb(txs, abnLine());
+  eq([b.pending_sum, b.status], [300, 'explained']);
+  // also when the sum does not match the line (no ref): not a split leg
+  const c = sb([MP({ id: 'P1', category: 'Mortgage Principal', amount: 700 }), MP({ id: 'I1', category: 'Mortgage Interest', amount: 299 })], abnLine());
+  eq(c.pending_sum, 299);
+});
+
 // ── Contract over every result above ────────────────────────────────────────
 t('contract: no fix ever writes from_account / month_year / currency or a non-confirmed status', () => {
   const ops = ALL.flatMap(r => r.proposals.flatMap(p => [...p.fix, ...p.alternatives.flatMap(a => a.fix)]));

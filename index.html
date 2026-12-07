@@ -7552,6 +7552,37 @@ function reconLegs(txs, acc) {
   return out;
 }
 
+// Split legs: one bank line paid as several entries (a mortgage payment = principal + interest). The line is linked to one
+// entry only; the other legs are explained by it when (a) their bank_ref minus a '#suffix' is the linked line's bank_ref, or
+// (b) same account and date, confirmed, and the linked entry + these legs add up to the line exactly (older imports have no
+// bank_ref). Returns the Set of leg keys covered. `skip`: keys already settled (linked, out of scope); they are not covered again.
+function reconSplitLegs(legs, lines, skip) {
+  const done = new Set(skip || []), covered = new Set();
+  const legByKey = new Map(legs.map(g => [g.key, g]));
+  const linkedLines = (lines || []).filter(l => l.tx_id && l.account_id);
+  const refBase = r => String(r || '').replace(/#[^#]*$/, '');
+  for (const g of legs) {
+    if (done.has(g.key) || g.status !== 'confirmed' || g.cents == null) continue;
+    const ref = String(g.tx.bank_ref || '');
+    if (!ref.includes('#')) continue;
+    const base = refBase(ref);
+    if (base && linkedLines.some(l => l.account_id === g.account && l.bank_ref === base)) { done.add(g.key); covered.add(g.key); }
+  }
+  for (const l of linkedLines) {
+    const own = legByKey.get(l.tx_id + ':' + l.tx_leg);
+    if (!own || own.cents == null || own.account !== l.account_id) continue;
+    let gap = rnCents(l.amount) - own.cents;
+    if (gap === 0) continue;
+    const cand = legs.filter(g => !done.has(g.key) && g.status === 'confirmed' && g.cents != null && g.tx.id !== own.tx.id &&
+      g.account === l.account_id && g.anchor === l.date && Math.sign(g.cents) === Math.sign(gap) && Math.abs(g.cents) <= Math.abs(gap))
+      .sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents) || rnCmp(a.key, b.key));
+    const pick = [];
+    for (const g of cand) { if (Math.abs(g.cents) <= Math.abs(gap)) { pick.push(g); gap -= g.cents; } if (gap === 0) break; }
+    if (gap === 0) pick.forEach(g => { done.add(g.key); covered.add(g.key); });
+  }
+  return covered;
+}
+
 // What accepting a change does to confirmed balances: after − before, per account and date.
 function reconEffects(before, after, acc) {
   const m = new Map();
@@ -7591,34 +7622,7 @@ function reconcile(input) {
   const lines = allLines.filter(l => !l.tx_id && !l.ignored && l.account_id && inScope(l.account_id, l.date));
   const lineDone = new Set(), legDone = new Set(linked);
   legs.forEach(g => { if (!inScope(g.account, g.anchor)) legDone.add(g.key); });
-  // Split legs: one bank line paid as several entries (a mortgage payment = principal + interest). The line is linked to one
-  // entry only; the other legs are explained by it when (a) their bank_ref minus a '#suffix' is the linked line's bank_ref, or
-  // (b) same account and date, confirmed, and the linked entry + these legs add up to the line exactly (older imports have no
-  // bank_ref). They are then left out of every later step, so never flagged "in the app, not in the bank".
-  {
-    const legByKey = new Map(legs.map(g => [g.key, g]));
-    const linkedLines = allLines.filter(l => l.tx_id && l.account_id);
-    const refBase = r => String(r || '').replace(/#[^#]*$/, '');
-    for (const g of legs) {
-      if (legDone.has(g.key) || g.status !== 'confirmed' || g.cents == null) continue;
-      const ref = String(g.tx.bank_ref || '');
-      if (!ref.includes('#')) continue;
-      const base = refBase(ref);
-      if (base && linkedLines.some(l => l.account_id === g.account && l.bank_ref === base)) legDone.add(g.key);
-    }
-    for (const l of linkedLines) {
-      const own = legByKey.get(l.tx_id + ':' + l.tx_leg);
-      if (!own || own.cents == null || own.account !== l.account_id) continue;
-      let gap = rc(l) - own.cents;
-      if (gap === 0) continue;
-      const cand = legs.filter(g => !legDone.has(g.key) && g.status === 'confirmed' && g.cents != null && g.tx.id !== own.tx.id &&
-        g.account === l.account_id && g.anchor === l.date && Math.sign(g.cents) === Math.sign(gap) && Math.abs(g.cents) <= Math.abs(gap))
-        .sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents) || rnCmp(a.key, b.key));
-      const pick = [];
-      for (const g of cand) { if (Math.abs(g.cents) <= Math.abs(gap)) { pick.push(g); gap -= g.cents; } if (gap === 0) break; }
-      if (gap === 0) pick.forEach(g => legDone.add(g.key));
-    }
-  }
+  reconSplitLegs(legs, allLines, legDone).forEach(k => legDone.add(k));
   const links = [], props = [], patchByTx = {};
 
   // ── helpers ──
@@ -7987,7 +7991,9 @@ function reconBalance(input) {
     if (l.date <= M && t.date > M) timing += rnCents(l.amount);
     else if (t.date <= M && l.date > M && t.date > anchor.as_of) timing -= rnCents(l.amount);
   });
-  const pending = -legs.filter(g => inP(g.tx.date) && !linkedKeys.has(g.key) && !inProp.has(g.tx.id)).reduce((s, g) => s + g.cents, 0);
+  // Split legs of a linked line (mortgage interest paid inside the principal's bank line) are in the bank already: not pending.
+  reconSplitLegs(reconLegs(input.txs || [], acc), lines, linkedKeys).forEach(k => linkedKeys.add(k));
+  const pending = 0 - legs.filter(g => inP(g.tx.date) && !linkedKeys.has(g.key) && !inProp.has(g.tx.id)).reduce((s, g) => s + g.cents, 0);
   const ignored = lines.filter(l => l.ignored && inP(l.date)).reduce((s, l) => s + rnCents(l.amount), 0);
   out.app_balance = rnUnits(app); out.flags_sum = rnUnits(flags); out.timing_sum = rnUnits(timing);
   out.pending_sum = rnUnits(pending); out.ignored_sum = rnUnits(ignored);
