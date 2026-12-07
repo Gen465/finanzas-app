@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://amkactcllziblbxocoik.supabase.co wss://amkactcllziblbxocoik.supabase.co https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.sharepoint.com https://*.livefilestore.com; frame-src https://login.microsoftonline.com https://login.live.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Finanzas</title>
   <link rel="manifest" href="manifest.json">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.38.3/lib/msal-browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
   <meta name="theme-color" content="#1e40af" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#2f5fd6" media="(prefers-color-scheme: dark)">
@@ -1650,6 +1650,7 @@ function navFade() {   // more tabs off-screen? fade that edge so the bar reads 
 }
 document.addEventListener('DOMContentLoaded', () => {
   themeApply(themeMode(), false);
+  chartTheme();   // Chart.js is deferred: it exists by DOMContentLoaded, so apply the colour default now
   runwayApply();
   const rt = document.getElementById('runwayToggle');
   if (rt) rt.addEventListener('change', () => { lsSet(RUNWAY_KEY, rt.checked ? '1' : '0'); runwayApply(); });
@@ -1788,7 +1789,7 @@ async function loadDashboard() {
       const eq    = isEq ? homeEquity(accounts) : null;
       const total = isEq ? eq.equity : g.accounts.reduce((s, n) => s + (acctMap[n] || 0), 0);
       return `<div class="nw-row">
-        <div class="nw-label"><div class="nw-dot" style="background:${g.color}"></div>${g.label}${own ? ' <span style="color:var(--muted);font-size:0.7em;margin-left:6px">(not in net worth)</span>' : ''}${isEq ? ' <span class="nw-eq-sub" style="color:var(--muted);font-size:0.7em;margin-left:6px">house − debt</span>' : ''}</div>
+        <div class="nw-label"><div class="nw-dot" style="background:${g.color}"></div>${escHtml(g.label)}${own ? ' <span style="color:var(--muted);font-size:0.7em;margin-left:6px">(not in net worth)</span>' : ''}${isEq ? ' <span class="nw-eq-sub" style="color:var(--muted);font-size:0.7em;margin-left:6px">house − debt</span>' : ''}</div>
         <div class="nw-value nw-blur-val" style="${total < 0 ? 'color:var(--red)' : ''}">${fmt(total, 0, g.currency)}</div>
       </div>`;
     }).join('');
@@ -1929,8 +1930,8 @@ async function loadDashboard() {
         return `<tr>
           <td style="${TD2};font-size:var(--fs-xs);color:var(--muted);font-weight:600;width:24px">${i+1}</td>
           <td style="${TD2};font-size:var(--fs-2xs);color:var(--muted);white-space:nowrap">${d}</td>
-          <td style="${TD2};font-size:var(--fs-xs);font-weight:500">${r.category}</td>
-          <td style="${TD2};font-size:var(--fs-xs);color:var(--muted);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${desc || '—'}</td>
+          <td style="${TD2};font-size:var(--fs-xs);font-weight:500">${escHtml(r.category)}</td>
+          <td style="${TD2};font-size:var(--fs-xs);color:var(--muted);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(desc) || '—'}</td>
           <td style="${TD2};text-align:right;font-size:var(--fs-sm);font-weight:700;font-variant-numeric:tabular-nums">${fmt(+r.amount,0)}</td>
         </tr>`;
       }).join('');
@@ -1963,13 +1964,13 @@ async function loadDashboard() {
           const subRows = subCatActual[cat]
             ? Object.entries(subCatActual[cat]).sort((a,b) => b[1]-a[1]).map(([sub,amt]) =>
                 `<tr>
-                  <td style="${TD2};padding-left:20px;font-size:var(--fs-xs);color:var(--muted);${STKY};background:var(--card)">↳ ${sub}</td>
+                  <td style="${TD2};padding-left:20px;font-size:var(--fs-xs);color:var(--muted);${STKY};background:var(--card)">↳ ${escHtml(sub)}</td>
                   <td style="${TD2};text-align:right;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums">${fmt(amt,0)}</td>
                   <td style="${TD2}"></td><td style="${TD2}"></td><td style="${TD2}"></td>
                 </tr>`).join('')
             : '';
           return `<tr>
-            <td style="${TD2};font-size:var(--fs-sm);font-weight:500;${STKY};background:var(--card)">${cat}</td>
+            <td style="${TD2};font-size:var(--fs-sm);font-weight:500;${STKY};background:var(--card)">${escHtml(cat)}</td>
             <td style="${TD2};text-align:right;font-weight:700;font-size:var(--fs-sm);font-variant-numeric:tabular-nums">${fmt(actual,0)}</td>
             <td style="${TD2};text-align:right;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums">${budget ? fmt(budget,0) : '—'}</td>
             <td style="${TD2};text-align:right;font-weight:700;font-size:var(--fs-xs);color:${vsColor};font-variant-numeric:tabular-nums">${vsCat !== null ? pct(vsCat) : '—'}</td>
@@ -1993,7 +1994,7 @@ async function loadDashboard() {
 
       const mtgRows = Object.entries(mtgSub).map(([cat,amt]) =>
         `<tr>
-          <td style="${TD2};font-size:var(--fs-sm);font-weight:500;${STKY};background:var(--card)">${cat}</td>
+          <td style="${TD2};font-size:var(--fs-sm);font-weight:500;${STKY};background:var(--card)">${escHtml(cat)}</td>
           <td style="${TD2};text-align:right;font-weight:700;font-size:var(--fs-sm);font-variant-numeric:tabular-nums">${fmt(amt,0)}</td>
           <td style="${TD2}"></td><td style="${TD2}"></td><td style="${TD2}"></td>
         </tr>`).join('');
@@ -2058,7 +2059,7 @@ async function loadDashboard() {
               const pp   = otrosTotal > 0 ? (r.amount / otrosTotal * 100).toFixed(1) : '0';
               return `<tr>
                 <td style="${TD2};font-size:var(--fs-xs);color:var(--muted);white-space:nowrap">${d}</td>
-                <td style="${TD2};font-size:var(--fs-sm)">${desc}</td>
+                <td style="${TD2};font-size:var(--fs-sm)">${escHtml(desc)}</td>
                 <td style="${TD2};text-align:right;font-weight:600;font-size:var(--fs-sm);font-variant-numeric:tabular-nums">${fmt(+r.amount,0)}</td>
                 <td style="${TD2};text-align:right;font-size:var(--fs-xs);color:var(--muted)">${pp}%</td>
               </tr>`;
@@ -2211,7 +2212,7 @@ async function loadDashboard() {
             </td>`;
           }).join('');
           return `<tr>
-            <td style="padding:5px 8px;border-bottom:1px solid var(--border);font-size:var(--fs-xs);white-space:nowrap;${STICKY};background:var(--card)">${cat}</td>
+            <td style="padding:5px 8px;border-bottom:1px solid var(--border);font-size:var(--fs-xs);white-space:nowrap;${STICKY};background:var(--card)">${escHtml(cat)}</td>
             ${cells}
           </tr>`;
         }).filter(Boolean).join('');
@@ -2495,7 +2496,7 @@ async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
         <div class="wh-ret-more" ${open ? '' : 'hidden'}>${per('m6', '6 months')}${per('y3', '3 years')}${rl('Since the start, per year', r.ann ? pctSigned(r.ann.ret) : '—', wCol(r.ann && r.ann.ret))}</div>
         <div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:3px">${open ? 'Tap to close' : 'Tap for 6 months, 3 years, per year'}</div>
       </button>
-      ${a.last_updated ? `<div class="${late ? 'wh-late' : ''}" style="font-size:var(--fs-2xs);${late ? '' : 'color:var(--muted);'}margin-top:4px">as of ${a.last_updated}${late ? ' · over 6 weeks ago' : ''}</div>` : ''}
+      ${a.last_updated ? `<div class="${late ? 'wh-late' : ''}" style="font-size:var(--fs-2xs);${late ? '' : 'color:var(--muted);'}margin-top:4px">as of ${escHtml(a.last_updated)}${late ? ' · over 6 weeks ago' : ''}</div>` : ''}
       <button type="button" class="wh-upd${late ? ' due' : ''}" onclick="wealthUpdateOpen('${a.id}')">Update value</button></div>`;
   };
   const invGrid = bs => bs.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;margin-bottom:10px">${bs.map(card).join('')}</div>` : '';
@@ -2670,7 +2671,7 @@ function buildCatBars(topCats) {
   return topCats.map(([cat, amt]) => `
     <div style="margin-bottom:11px">
       <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:var(--fs-sm);margin-bottom:4px">
-        <span style="font-weight:500;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${cat}</span>
+        <span style="font-weight:500;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(cat)}</span>
         <span style="color:var(--muted);flex-shrink:0">${fmt(amt)} · ${(amt / total * 100).toFixed(0)}%</span>
       </div>
       <div style="background:var(--border);border-radius:4px;height:7px">
@@ -2885,7 +2886,7 @@ function acctGroupCard(g, histBal, colMks) {
   const ccy   = g.currency;
   const total = g.equity ? homeEquity(g.accts, ccy).equity : g.accts.reduce((s, a) => s + +a.balance, 0);
   const head  = `<div class="ov-head" style="--c:${g.color}">
-      <span>${escHtml(g.label)}${ccy !== BASE_CCY ? ` · ${ccy}` : ''}</span>
+      <span>${escHtml(g.label)}${ccy !== BASE_CCY ? ` · ${escHtml(ccy)}` : ''}</span>
       <span class="nw-blur-val ov-total${total < 0 ? ' neg' : ''}">${fmt(total, g.equity ? 0 : 2, ccy)}</span>
     </div>`;
   const nameCell = a => `<div class="ov-name">${escHtml(acctLabel(a))}</div><div class="ov-sub">${escHtml(acctSubLine(a))}</div>`;
@@ -3172,7 +3173,7 @@ async function loadTransactions() {
     const SEL = 'flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:var(--fs-sm);font-family:var(--font);background:var(--card);color:var(--text);cursor:pointer;min-width:0';
     const acctSel = `<select onchange="txAcctF=this.value;loadTransactions()" style="${SEL}">
       <option value="">All accounts</option>
-      ${uniqueAccts.map(a => `<option value="${a}" ${a===txAcctF?'selected':''}>${acctName(a)}</option>`).join('')}
+      ${uniqueAccts.map(a => `<option value="${escHtml(a)}" ${a===txAcctF?'selected':''}>${escHtml(acctName(a))}</option>`).join('')}
     </select>`;
     const catOpt = c => `<option value="${escHtml(c)}" ${c===txCatF?'selected':''}>${escHtml(c)}</option>`;
     const onlyT = txTypes.length === 1 ? txTypes[0] : '';
@@ -3213,10 +3214,10 @@ async function loadTransactions() {
             <div style="font-size:var(--fs-2xs);color:var(--muted);text-transform:uppercase;letter-spacing:0.04em">${monAbbr}</div>
           </div>
           <div style="min-width:0;padding-right:4px">
-            <div style="font-size:var(--fs-sm);font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${catLabel}</div>
-            ${subLabel ? `<div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${subLabel}</div>` : ''}
+            <div style="font-size:var(--fs-sm);font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(catLabel)}</div>
+            ${subLabel ? `<div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(subLabel)}</div>` : ''}
           </div>
-          <div style="font-size:var(--fs-2xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px">${acctShort}</div>
+          <div style="font-size:var(--fs-2xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px">${escHtml(acctShort)}</div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">
             ${badgeLbl === 'EXP' ? '' : `<span style="font-size:var(--fs-2xs);font-weight:700;letter-spacing:0.07em;padding:2px 5px;border-radius:4px;background:${badgeBg};color:${amtC}">${badgeLbl}</span>`}
             <span style="font-size:var(--fs-base);font-weight:700;color:${amtC};font-variant-numeric:tabular-nums;white-space:nowrap">${sign}${fmt(+r.amount, 0, r.currency)}</span>
@@ -3611,7 +3612,7 @@ function budNext() { if (budMonth < 11) { budMonth++; loadBudget(); } }
 function setBudView(v) { budView = v === 'year' ? 'year' : 'month'; loadBudget(); }
 const BUD_COLOR = { over: 'var(--red)', amber: 'var(--yellow)', warn: 'var(--yellow)', ok: 'var(--green)', none: 'var(--muted)' };
 const BUD_BTN = 'background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:var(--fs-xs);padding:4px 8px;min-height:36px;font-family:var(--font);white-space:nowrap';
-const budQ = c => c.replace(/'/g, "\\'");
+const budQ = c => escHtml(String(c).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));   // goes inside onclick="…('…')": JS-escape, then HTML-escape
 const budBar = (ratio, col) => `<div style="margin-top:4px;background:var(--border);border-radius:3px;height:4px;overflow:hidden"><div style="width:${Math.min(Math.max(ratio, 0), 1) * 100}%;height:100%;background:${col}"></div></div>`;
 const budDiffText = d => d >= 0 ? `≈ ${fmt(d, 0)} under plan` : `≈ ${fmt(-d, 0)} over plan`;
 async function loadBudget() {
@@ -3713,7 +3714,7 @@ function budMonthHTML(lines, spentBy, yearBy, planMonth) {
       const bar = monthly > 0 ? budBar(ratio, col) : '';
       return `<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 16px;border-top:1px solid var(--border)">
         <div style="flex:1;padding-right:10px">
-          <div style="font-size:var(--fs-sm);font-weight:500;color:var(--text)">${cat}</div>
+          <div style="font-size:var(--fs-sm);font-weight:500;color:var(--text)">${escHtml(cat)}</div>
           ${shareOfEnv && !flex ? `<div style="font-size:var(--fs-2xs);color:var(--muted)">${shareOfEnv}% of envelope</div>` : ''}
           ${spentLine}${bar}
         </div>
@@ -3738,7 +3739,7 @@ function budMonthHTML(lines, spentBy, yearBy, planMonth) {
         const target = lines.yearly[cat], used = yearBy[cat] || 0, ratio = target > 0 ? used / target : null, col = BUD_COLOR[budStatus(ratio)];
         return `<div class="bud-yearly-row" style="display:flex;align-items:center;justify-content:space-between;padding:9px 16px;border-top:1px solid var(--border)">
           <div style="flex:1;padding-right:10px">
-            <div style="font-size:var(--fs-sm);font-weight:500;color:var(--text)">${cat}</div>
+            <div style="font-size:var(--fs-sm);font-weight:500;color:var(--text)">${escHtml(cat)}</div>
             <div class="bud-yearly-used" style="font-size:var(--fs-2xs);margin-top:2px;color:${col};font-variant-numeric:tabular-nums">${fmt(used,0)} of ${fmt(target,0)} used this year${used > target ? ` · <b>${fmt(used-target,0)} over</b>` : ''}</div>
             ${budBar(ratio ?? 0, col)}
           </div>
@@ -3778,7 +3779,7 @@ function budYearHTML(lines, byCatMonth, toCome) {
       : `${fmt(l.spent,0)} of ${fmt(l.plan,0)} to date · ${fmt(l.target,0)}/mo`;
     return `<div class="bud-yr-line" style="padding:9px 16px;border-top:1px solid var(--border)">
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline">
-        <span style="font-size:var(--fs-sm);font-weight:500">${l.cat}${l.period === 'year' ? ' <span style="font-size:var(--fs-2xs);color:var(--muted)">yearly</span>' : ''}</span>
+        <span style="font-size:var(--fs-sm);font-weight:500">${escHtml(l.cat)}${l.period === 'year' ? ' <span style="font-size:var(--fs-2xs);color:var(--muted)">yearly</span>' : ''}</span>
         <span style="font-size:var(--fs-xs);font-weight:700;color:${l.diff >= 0 ? 'var(--green)' : 'var(--red)'};font-variant-numeric:tabular-nums;white-space:nowrap">${budDiffText(l.diff)}</span>
       </div>
       <div style="font-size:var(--fs-2xs);margin-top:2px;color:${col};font-variant-numeric:tabular-nums">${what}</div>
@@ -4205,7 +4206,7 @@ async function loadMortgage() {
         <td style="${TD}">${untilLabel(rateEvents, i)}</td>
         <td style="${TD};font-weight:600">${(ev.value * 100).toFixed(2)}%</td>
         <td style="${TD}">${ev.payment != null ? fmt(ev.payment, 2) : '—'}</td>
-        <td style="${TDL};color:var(--muted);font-size:var(--fs-xs)">${ev.notes || ''}</td>
+        <td style="${TDL};color:var(--muted);font-size:var(--fs-xs)">${escHtml(ev.notes || '')}</td>
       </tr>`).join('');
 
     const hvRows = hvEvents.map((ev, i) => {
@@ -4218,7 +4219,7 @@ async function loadMortgage() {
         <td style="${TD}">${untilLabel(hvEvents, i)}</td>
         <td style="${TD};font-weight:600">${fmt(ev.value, 0)}</td>
         <td style="${TD};color:${dColor}">${dStr}</td>
-        <td style="${TDL};color:var(--muted);font-size:var(--fs-xs)">${ev.notes || ''}</td>
+        <td style="${TDL};color:var(--muted);font-size:var(--fs-xs)">${escHtml(ev.notes || '')}</td>
       </tr>`;
     }).join('');
 
@@ -4476,8 +4477,20 @@ function isMobileOrPWA() {
          /Mobi|Android/i.test(navigator.userAgent);
 }
 
+// MSAL is loaded only when OneDrive is used (Settings / Inbox re-parse), pinned and integrity-checked.
+const MSAL_LIB = { src: 'https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.38.3/lib/msal-browser.min.js', sri: 'sha384-OJTwghM0Gh3Zc+gmd6l0lz1pFw9KuHHq0mSEZgmQEKgMnuSWWDb3bU9KzuD7w2hU', p: null };
+function loadMsalLib() {
+  if (globalThis.msal) return Promise.resolve();
+  return MSAL_LIB.p || (MSAL_LIB.p = new Promise((res, rej) => {
+    const el = document.createElement('script');
+    el.src = MSAL_LIB.src; el.crossOrigin = 'anonymous'; if (MSAL_LIB.sri) el.integrity = MSAL_LIB.sri;
+    el.onload = () => (globalThis.msal ? res() : rej(new Error('msal'))); el.onerror = () => rej(new Error('msal'));
+    document.head.appendChild(el);
+  }).catch(e => { MSAL_LIB.p = null; throw e; }));
+}
 async function getMSAL() {
   if (!msalInstance) {
+    await loadMsalLib();
     msalInstance = new msal.PublicClientApplication(MSAL_CONFIG);
     await msalInstance.initialize();
     // Must be called on every page load to complete redirect login flow
@@ -4728,7 +4741,7 @@ document.getElementById('csvInput').addEventListener('change', async (e) => {
     pendingImport = { newTx, balances, filename: file.name };
     renderImportPreview(file.name, transactions.length, newTx.length, balances);
   } catch(err) {
-    preview.innerHTML = `<div class="card" style="color:var(--red)">Error: ${err.message}</div>`;
+    preview.innerHTML = `<div class="card" style="color:var(--red)">Error: ${escHtml(err.message)}</div>`;
   }
 });
 
@@ -4736,7 +4749,7 @@ function renderImportPreview(filename, total, newCount, balances) {
   const skipped = total - newCount;
   const balRows = balances.map(b => `
     <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:var(--fs-base)">
-      <span>${b.name}</span>
+      <span>${escHtml(b.name)}</span>
       <span style="font-weight:600;${b.balance<0?'color:var(--red)':''}">${fmt(b.balance, 2, b.currency)}</span>
     </div>`).join('');
 
@@ -4744,7 +4757,7 @@ function renderImportPreview(filename, total, newCount, balances) {
     <div class="card" style="border-left:4px solid var(--accent-2)">
       <div class="card-title">Ready to import</div>
       <div style="font-size:var(--fs-base);line-height:2">
-        📄 <strong>${filename}</strong><br>
+        📄 <strong>${escHtml(filename)}</strong><br>
         ✅ <strong>${newCount}</strong> new transactions<br>
         ${skipped ? `⏭️ <strong>${skipped}</strong> already imported (skipped)` : ''}
       </div>
@@ -4848,7 +4861,7 @@ async function loadImportLog() {
       <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--border)">
         <div>
           <div style="font-size:var(--fs-sm);font-weight:500;color:var(--text)">${label}</div>
-          <div style="font-size:var(--fs-2xs);color:var(--muted)">${a.last_updated || 'never updated'} · ${sub}</div>
+          <div style="font-size:var(--fs-2xs);color:var(--muted)">${escHtml(a.last_updated || 'never updated')} · ${sub}</div>
         </div>
         <div style="display:flex;align-items:center;gap:10px">
           <div style="font-size:var(--fs-base);font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'}">${fmt(Math.abs(bal),0)}</div>
@@ -4871,7 +4884,7 @@ async function loadImportLog() {
         : '<div class="card">' + logs.map(l => `
             <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)">
               <div>
-                <div style="font-size:var(--fs-base);font-weight:500">${l.filename}</div>
+                <div style="font-size:var(--fs-base);font-weight:500">${escHtml(l.filename)}</div>
                 <div style="font-size:var(--fs-xs);color:var(--muted)">${new Date(l.imported_at).toLocaleDateString('es-ES')}</div>
               </div>
               <div style="font-size:var(--fs-sm);color:var(--muted)">${l.row_count} rows</div>
@@ -5174,7 +5187,7 @@ const PAY_TYPES = ['debit', 'credit_card'];
 const ACCT_GROUPS = [['debit', 'Debit'], ['credit_card', 'Cards'], ['savings', 'Savings'], ['investment', 'Investments']];
 function acctOptions(selId, disableId, placeholder) {   // <option>s grouped by account kind (transfer dropdowns)
   const live = liveAccounts(), known = ACCT_GROUPS.map(g => g[0]);
-  const opt = a => `<option value="${a.id}"${a.id === selId ? ' selected' : ''}${a.id === disableId ? ' disabled' : ''}>${escHtml(acctLabel(a))}${a.currency !== BASE_CCY ? ' (' + a.currency + ')' : ''}</option>`;
+  const opt = a => `<option value="${a.id}"${a.id === selId ? ' selected' : ''}${a.id === disableId ? ' disabled' : ''}>${escHtml(acctLabel(a))}${a.currency !== BASE_CCY ? ' (' + escHtml(a.currency) + ')' : ''}</option>`;
   return (placeholder ? `<option value=""${selId ? '' : ' selected'} disabled>${placeholder}</option>` : '') +
     [...ACCT_GROUPS, ['*', 'Other']].map(([t, label]) => {
       const list = t === '*' ? live.filter(a => !known.includes(a.type)) : live.filter(a => a.type === t);
@@ -5183,7 +5196,7 @@ function acctOptions(selId, disableId, placeholder) {   // <option>s grouped by 
 }
 function acctChips(selId, attr, disableId) {
   const chip = a => `<button class="chip${a.id === selId ? ' on' : ''}" data-${attr}="${a.id}"
-      aria-pressed="${a.id === selId}"${a.id === disableId ? ' disabled' : ''}>${escHtml(acctLabel(a))}${a.currency !== BASE_CCY ? ` <small>${a.currency}</small>` : ''}</button>`;
+      aria-pressed="${a.id === selId}"${a.id === disableId ? ' disabled' : ''}>${escHtml(acctLabel(a))}${a.currency !== BASE_CCY ? ` <small>${escHtml(a.currency)}</small>` : ''}</button>`;
   const live = liveAccounts();
   if (sheet.more) return live.map(chip).join('');
   const pay = live.filter(a => PAY_TYPES.includes(a.type) || a.id === selId);
@@ -8238,7 +8251,7 @@ function recAcctOptions(selId, exceptId) {
   const cur = selId && ACCT_BY_ID[selId];
   if (cur && cur.archived) opts.push(cur);      // keep a rule's current (since archived) account selectable
   return `<option value="">Choose…</option>` + opts.filter(a => a.id !== exceptId).map(a =>
-    `<option value="${a.id}"${a.id === selId ? ' selected' : ''}>${escHtml(acctLabel(a))}${a.currency !== BASE_CCY ? ' · ' + a.currency : ''}${a.archived ? ' (archived)' : ''}</option>`).join('');
+    `<option value="${a.id}"${a.id === selId ? ' selected' : ''}>${escHtml(acctLabel(a))}${a.currency !== BASE_CCY ? ' · ' + escHtml(a.currency) : ''}${a.archived ? ' (archived)' : ''}</option>`).join('');
 }
 function recForm(r) {
   const v = r || { type: 'Expense', account_id: defaultDebitId(), to_account_id: null, category: '', sub_category: null, amount: '', notes: '',
@@ -8560,6 +8573,7 @@ async function startApp() {
   hideLogin();
   if (appStarted) return;
   appStarted = true;
+  if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true }));   // deferred Chart.js has run by then
   const dot = document.getElementById('connDot');
   try {
     await loadAccountConfig();
