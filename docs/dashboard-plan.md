@@ -36,6 +36,7 @@ Valuacion, a one-off house adjustment category.
 | 17 | **Update investment values from the phone + reminder; one Savings box; period returns** (owner agreed 2026-12-05: b + c; a = values sent to Claude stays possible). Spec 17 below; after 12a and 15. | built (Sonnet), reviewed, merged 2026-12-05; returns chained over known value points (month by month where monthly values exist); 12 m / 6 m / 3 y fall back up to 3 months to the latest known value and say so |
 | 18 | **Activity tab: tiles like the Dashboard, "Selection" card, filters that follow the type** (owner agreed 2026-12-05). Spec 18 below; build after 15 is merged (15 may touch the Expected card shown in Activity). | built (Sonnet), reviewed, merged 2026-12-05; Selection card notes entries in another currency (not in the total) |
 | 19 | **Runway rebuilt: no income, cash first, then monthly withdrawals from the investments; two scenarios** (owner agreed 2026-12-05). Spec 19 below; build after 18. | built (Sonnet), reviewed, merged 2026-12-06; settings in `app_settings.runway_settings`; income falls back to the tax-refund category average |
+| 19b | **Runway v3: the old screen's structure (levers on screen, history + projection) on the new engine** (owner agreed 2026-12-07). Spec 19b below. | spec ready, building |
 | 14 | Known limit, owner's choice (2026-12-05): transfers between euro and pesos accounts are not in table 3 (pesos are transactional, small). House values: every change is logged in the Mortgage tab; the first one is the starting value. | accepted |
 | 13 | "Unexplained" row in the net worth table (month-end real balances vs entries). Parked by the owner 2026-12-05: the Inbox Balance check already does this per bank account; revisit after a few months of regular value updates (item 17). History values now live in `account_history`. | parked |
 | 11 | **Month view** (owner agreed 2026-12-05). Spec below. Same code as the Wealth build, so it is built after that merge. | built (Sonnet), reviewed, merged 2026-12-05 (owner moved the savings-rate banner under the first tile row; Valuacion / Intereses expenses not spending) |
@@ -490,3 +491,42 @@ with its own sub-category so a payment is recognised: Fixed / Income Tax; House 
 ("amount unknown"; its own sub-category so the monthly energy payment is not taken for it); Suscripciones / NFL Game Pass,
 Privium, Microsoft 365, Cookidoo (the matching 2026 entries got the same sub-categories). Start dates are their 2027 dates
 (no back-filled expected entries). "VvE owed" is listed in `account_config.debt_trackers`.
+
+## Spec: item 19b, Runway v3 (old structure, new engine)
+
+Owner (2026-12-07): the rebuilt Runway (19) is not useful enough: Plan and Pace give the same answer, "cash runs out" says
+"now", there is no "what if" on screen, and the mortgage (more than half of the outflow) is invisible. The old Runway was
+more useful (levers on screen, history + projection, spend vs target). Keep the 19 engine (`<runway-pure>`: cash first,
+then monthly withdrawals from the investments, 10 working days, growth, haircut, managed money never counted, debt trackers
+and cards subtracted); rebuild the screen around the old structure. **No income lever** (the owner expects no income; the
+next job should cover expenses): the only income is the automatic tax-refund average already in 19, shown in Assumptions.
+Runway tab only; no schema change; settings stay in `app_settings.runway_settings`.
+
+1. **Big number (hero card), coloured** (red < 6 months, amber < 12, otherwise the normal hero colour): "Money lasts
+   **N months**" + "until <Mon YYYY> · at your target"; under it "At recent pace: M months (until …)". A small
+   **Base | Cautious** switch on the card (default Base) changes every number and chart on the screen. The 2 × 2 grid goes.
+2. **Levers on the screen** (one card, saved on change to `runway_settings`, the numbers update immediately):
+   - **Target spend €/month, mortgage excluded** — default: the budget plan per month (monthly lines + yearly ÷ 12, item
+     12a); the owner can type any figure; a "Reset to budget" link.
+   - **Mortgage €/month** shown as a fixed, read-only line next to it ("+ mortgage ~€X/month, fixed": last complete
+     month's Mortgage Principal + Interest), and the total "= €Y/month going out".
+   - **Pace window 1 / 3 / 6 months** (pills): "recent pace" = average spending (mortgage excluded, the Cash flow rule) of
+     the last 1 / 3 / 6 complete months; the mortgage is added on top as above.
+   - Planned yearly bills (item 15) are added in their month in both runs; the pace excludes them (no double count).
+3. **Next withdrawal** line (as 19): "Next withdrawal from the investments: ~€X, request by <weekday d Mon>" (10 working
+   days before the 1st), or "No withdrawal needed yet (first one <Mon YYYY>)".
+4. **Chart 1, money journey:** past months (from April 2026, or the first month with entries) = cash + investments at
+   month end (cash walked back from today's balances with the entries; investments from `account_history` values /
+   the Wealth month-end values), then the future at target and at pace (two lines), withdrawals as small markers.
+5. **Chart 2, spend vs target:** bars of each past month's spending (mortgage excluded) and a target line; future months
+   as faded bars at target; the mortgage as a separate stacked block at the bottom of each bar (darker), so its weight is
+   visible.
+6. **History + NOW + projection table** (as the old one): Month · Money (cash + investments) · Spending · Mortgage · vs
+   target (spending − target, red when over) · Withdrawal (future months). Past months, a highlighted **NOW** row with
+   today's money, then projected months until the money lasts (max 36 rows, "…" after).
+7. **Settings sheet (gear)** keeps only: growth Base / Cautious, haircut, buffer, working days. No income field (removed).
+8. Assumptions line (muted): no salary; tax refund ~€X/month; growth; haircut; buffer; 10 working days; bills of unknown
+   amount not counted.
+Tests: update `tests/runway.test.js` (target excluding mortgage + mortgage added, pace window 1/3/6, no income lever,
+Base/Cautious switch) and ui-smoke `runwayV2` (hero colour thresholds, the levers update the numbers, mortgage line, pace pills,
+table with a NOW row, both charts' data incl. the mortgage block, fits the phone, no JS errors).
