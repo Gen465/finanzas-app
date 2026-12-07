@@ -838,7 +838,7 @@
     .bc-chip.ok { background:var(--green-light); color:var(--green); }
     .bc-chip.explained { background:var(--accent-light); color:var(--accent-text); }
     .bc-chip.unexplained { background:var(--red-light); color:var(--red); }
-    .bc-chip.no_anchor, .bc-chip.no_bank { background:var(--yellow-light); color:var(--yellow); }
+    .bc-chip.no_anchor, .bc-chip.no_bank, .bc-chip.gap { background:var(--yellow-light); color:var(--yellow); }
     .bc-tbl { width:100%; border-collapse:collapse; font-size:var(--fs-sm); font-variant-numeric:tabular-nums; margin:10px 0 6px; }
     .bc-tbl th { text-align:left; font-weight:600; padding:5px 0; }
     .bc-tbl td { padding:5px 0; text-align:right; white-space:nowrap; }
@@ -6218,6 +6218,9 @@ function ibNextInfo() {
   if (!IB.files.length) return { text: 'Upload a bank statement to begin.', go: 'up', label: 'Upload' };
   const n = RQ.open.length;
   if (n) return { text: `<b>Next:</b> review ${n} suggestion${n > 1 ? 's' : ''}. Nothing changes until you accept.`, go: 'rq', label: 'Review' };
+  const gap = BC.loaded ? BC.rows.filter(r => !(r.stored && r.stored.closed_at) && r.status === 'gap' && r.gaps && r.gaps.length)
+    .sort((x, y) => (x.month < y.month ? -1 : x.month > y.month ? 1 : 0))[0] : null;
+  if (gap) return { text: `<b>Next:</b> a bank file is missing for ${escHtml(acctLabel(ACCT_BY_ID[gap.account_id]))} (${escHtml(bcSpan(gap.gaps[0].from, gap.gaps[0].to))}).`, go: 'bc', label: 'Balance check' };
   const bad = BC.loaded ? new Set(BC.rows.filter(r => !(r.stored && r.stored.closed_at) && r.status === 'unexplained').map(r => r.month)).size : 0;
   if (bad) return { text: `<b>Next:</b> ${bad} month${bad > 1 ? 's have' : ' has'} an unexplained difference.`, go: 'bc', label: 'Balance check' };
   if (RQ.unk) return { text: `<b>Next:</b> ${RQ.unk} bank line${RQ.unk > 1 ? 's have' : ' has'} no account. Add an identifier in Settings → Accounts, then Re-parse.`, go: 'files', label: 'Files' };
@@ -7187,9 +7190,9 @@ function rqWire(box) {
 // Spec: docs/p2-matcher.md §9. reconBalance() (pure, above) does the arithmetic; this block loads its inputs, shows the result and
 // stores it in balance_checks (unique account + month). Every amount is in the account's own currency and nothing is ever added across
 // accounts. Nothing here changes an entry, a link or a proposal: the only writes are to balance_checks.
-const BC_STATUS = { ok: 'OK', explained: 'Explained', unexplained: 'Unexplained', no_anchor: 'No anchor', no_bank: 'No bank' };
+const BC_STATUS = { ok: 'OK', explained: 'Explained', unexplained: 'Unexplained', no_anchor: 'No anchor', no_bank: 'No bank', gap: 'Gap' };
 const BC_COLS = ['bank_balance', 'bank_source', 'app_balance', 'flags_sum', 'timing_sum', 'pending_sum', 'ignored_sum', 'unexplained', 'status'];
-let BC = { rows: [], month: null, months: [], loaded: false, loadError: '', saveError: '', wired: false, err: {}, busy: false };
+let BC = { quiet: [], rows: [], month: null, months: [], loaded: false, loadError: '', saveError: '', wired: false, err: {}, busy: false };
 let bcRunning = null, bcAgain = false;
 
 const bcMonthEnd = m => { const y = +m.slice(0, 4), mo = +m.slice(5, 7); return rcFmt(y, mo, rcDim(y, mo)); };
@@ -7199,15 +7202,33 @@ function bcMonthsBetween(from, to) {          // first-of-month keys from the mo
   return out;
 }
 const bcMonthLabel = m => `${MONTHS_FULL[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
-const bcSig = r => BC_COLS.map(k => (r[k] == null ? '' : typeof r[k] === 'string' ? r[k] : Number(r[k]).toFixed(2))).join('|');
+// balance_checks.status has a check constraint without 'gap' (no migration for it), so a gap row is stored as 'no_bank' with unexplained null.
+// One mapping, used for what is written and for the signature, so an unchanged gap row is never rewritten on a refresh.
+const bcStoredStatus = st => (st === 'gap' ? 'no_bank' : st);
+const bcSig = r => BC_COLS.map(k => { const v = k === 'status' ? bcStoredStatus(r[k]) : r[k]; return v == null ? '' : typeof v === 'string' ? v : Number(v).toFixed(2); }).join('|');
 
-// d = { statements, anchors, checks, txs, lines, proposals } → one row per account and month that has statements or a stored check.
+// 'account|first-of-month' keys of every month a statement touches, plus every month between an account's first and last statement that
+// none touches (a missing file). One helper for bcCompute and for the "drop" step of bcRefreshOnce, so a gap row is not dropped and re-added.
+function bcStatementMonths(statements) {
+  const keys = new Set(), span = {};
+  statements.forEach(s => {
+    if (!s.account_id) return;
+    bcMonthsBetween(s.period_from, s.period_to).forEach(m => keys.add(s.account_id + '|' + m));
+    const sp = span[s.account_id] = span[s.account_id] || { lo: s.period_from, hi: s.period_to };
+    if (s.period_from < sp.lo) sp.lo = s.period_from;
+    if (s.period_to > sp.hi) sp.hi = s.period_to;
+  });
+  Object.entries(span).forEach(([a, sp]) => bcMonthsBetween(sp.lo, sp.hi).forEach(m => keys.add(a + '|' + m)));
+  return keys;
+}
+// d = { statements, anchors, checks, txs, lines, proposals, quiet } → one row per account and month that has statements or a stored check.
 function bcCompute(d) {
   const byAcct = {};
   d.statements.forEach(s => { if (s.account_id) (byAcct[s.account_id] = byAcct[s.account_id] || []).push(s); });
   const checkOf = new Map(d.checks.map(c => [c.account_id + '|' + c.month, c]));
   const keys = new Set(d.checks.map(c => c.account_id + '|' + c.month));
-  Object.entries(byAcct).forEach(([a, sts]) => sts.forEach(s => bcMonthsBetween(s.period_from, s.period_to).forEach(m => keys.add(a + '|' + m))));
+  bcStatementMonths(d.statements).forEach(k => keys.add(k));
+  const quiet = d.quiet || [];
   const rows = [];
   for (const k of keys) {
     const [aid, month] = k.split('|'), acct = ACCT_BY_ID[aid];
@@ -7217,43 +7238,55 @@ function bcCompute(d) {
     const end = sts.length && covTo < M ? covTo : M;                                   // a statement that stops mid-month: check as of its last day
     const anchor = d.anchors.filter(a => a.account_id === aid && a.as_of <= end).sort((x, y) => (x.as_of < y.as_of ? -1 : 1)).pop() || null;
     const stored = checkOf.get(k) || null;
-    const base = { account_id: aid, monthEnd: end, anchor, accounts: ACCOUNTS, txs: d.txs, lines: d.lines, proposals: d.proposals, statements: byAcct[aid] || [] };   // a file without balances that stops mid-month builds its balance as of its last day (monthEnd = end)
+    const base = { account_id: aid, monthEnd: end, anchor, accounts: ACCOUNTS, txs: d.txs, lines: d.lines, proposals: d.proposals, statements: byAcct[aid] || [], quiet: quiet.filter(q => q.account_id === aid) };   // a file without balances that stops mid-month builds its balance as of its last day (monthEnd = end)
     let out = reconBalance(base), source = out.bank_balance != null ? 'statement' : null;
     const typed = stored && stored.bank_source === 'owner' && stored.bank_balance != null ? Number(stored.bank_balance) : null;
     if ((out.bank_balance == null || out.bank_derived) && typed != null) {            // a balance printed in the file wins over a typed one; a built one does not
       out = anchor ? reconBalance({ ...base, bankBalance: typed }) : { ...out, bank_balance: typed };
       source = 'owner';
     }
+    const entriesIn = g => d.txs.filter(t => (t.account_id === aid || t.to_account_id === aid) && t.date >= g.from && t.date <= (g.hole_to || g.to)).length;   // the whole hole, also past this month
+    const gaps = (out.gaps || []).map(g => ({ ...g, entries: entriesIn(g) }));
+    const quietUsed = anchor ? quiet.filter(q => q.account_id === aid && q.to > anchor.as_of && q.from <= end) : [];
     const flagIds = anchor ? d.proposals.filter(p => (p.effects || []).some(e => e.account_id === aid && e.date > anchor.as_of && e.date <= end)).map(p => p.id) : [];
     const row = { ...out, account_id: aid, month, end, partial: end < M, anchor, source: out.bank_balance != null ? source : null, bank_source: out.bank_balance != null ? source : null,
-      flagIds, hasStatements: sts.length > 0, stored };
+      flagIds, hasStatements: sts.length > 0, stored, gaps, quietUsed };
     row.drift = !!(stored && stored.closed_at && bcSig(stored) !== bcSig(row));
     rows.push(row);
   }
   return rows;
 }
 
+// Spans the owner marked "nothing is missing": app_settings key bc_quiet_spans = JSON [{ account_id, from, to }]. A missing key is [].
+async function bcLoadQuiet() {
+  const rows = await dbGet('app_settings', '?key=eq.bc_quiet_spans&select=value');
+  let v = rows[0] ? rows[0].value : null;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch(e) { v = null; } }
+  return Array.isArray(v) ? v.filter(q => q && q.account_id && q.from && q.to) : [];
+}
 async function bcLoadData() {
-  const [statements, anchors, checks, proposals] = await Promise.all([
-    dbGetAll('bank_statements', '?select=account_id,period_from,period_to&order=period_from.asc,id.asc'),
+  const [statements, anchors, checks, proposals, quiet] = await Promise.all([
+    dbGetAll('bank_statements', '?select=account_id,period_from,period_to,opening_balance,closing_balance&order=period_from.asc,id.asc'),
     dbGetAll('balance_anchors', '?select=account_id,as_of,balance&order=as_of.asc,id.asc'),
     dbGetAll('balance_checks', '?select=*&order=month.asc,id.asc'),
-    dbGetAll('recon_proposals', '?status=eq.open&select=id,tx_ids,effects&order=id.asc')]);
+    dbGetAll('recon_proposals', '?status=eq.open&select=id,tx_ids,effects&order=id.asc'),
+    bcLoadQuiet()]);
   const lo = anchors.length ? anchors[0].as_of : null;                               // nothing before the oldest anchor can matter
   const [lines, txs] = lo ? await Promise.all([
     dbGetAll('bank_lines', `?account_id=not.is.null&date=gt.${lo}&select=id,account_id,date,amount,balance_after,line_no,tx_id,tx_leg,ignored&order=date.asc,id.asc`),
     dbGetAll('transactions', `?status=eq.confirmed&date=gt.${lo}&select=id,date,type,status,account_id,to_account_id,amount,amount2,recurring_due&order=date.asc,id.asc`)]) : [[], []];
-  return { statements, anchors, checks, proposals, lines, txs };
+  return { statements, anchors, checks, proposals, lines, txs, quiet };
 }
 
 async function bcRefreshOnce() {
   if (!ACCOUNTS.length) await loadAccounts();
   const d = await bcLoadData();
   // derived rows nobody needs any more (their statements are gone; not typed by the owner, not closed) are removed
-  const covered = new Set(); d.statements.forEach(s => { if (s.account_id) bcMonthsBetween(s.period_from, s.period_to).forEach(m => covered.add(s.account_id + '|' + m)); });
+  const covered = bcStatementMonths(d.statements);
   const drop = d.checks.filter(c => !c.closed_at && c.bank_source !== 'owner' && !covered.has(c.account_id + '|' + c.month));
   d.checks = d.checks.filter(c => !drop.includes(c));
   const rows = bcCompute(d);
+  BC.quiet = d.quiet;
   BC.saveError = '';
   try {
     for (let i = 0; i < drop.length; i += 50) await dbDelete('balance_checks', `?id=in.(${drop.slice(i, i + 50).map(c => c.id).join(',')})&closed_at=is.null`);
@@ -7263,7 +7296,7 @@ async function bcRefreshOnce() {
       const part = todo.slice(i, i + 100);
       const saved = await dbPost('balance_checks', part.map(r => ({ account_id: r.account_id, month: r.month, bank_balance: r.bank_balance, bank_source: r.bank_source,
         app_balance: r.app_balance, flags_sum: r.flags_sum, timing_sum: r.timing_sum, pending_sum: r.pending_sum, ignored_sum: r.ignored_sum,
-        unexplained: r.unexplained, status: r.status, computed_at: now })), true, 'account_id,month');
+        unexplained: r.unexplained, status: bcStoredStatus(r.status), computed_at: now })), true, 'account_id,month');
       part.forEach(r => { r.stored = saved.find(x => x.account_id === r.account_id && x.month === r.month) || r.stored; });
     }
   } catch(e) { BC.saveError = 'Could not save the results: ' + bkErrText(e); }
@@ -7279,7 +7312,7 @@ function bcRefresh() {
     do {
       bcAgain = false;
       try { await bcRefreshOnce(); } catch(e) { BC.loadError = bkErrText(e); }
-      bcDraw();
+      bcDraw(); ibNextDraw();
     } while (bcAgain);
   })().finally(() => { bcRunning = null; });
   return bcRunning;
@@ -7290,6 +7323,20 @@ const bcSettled = () => bcRunning || Promise.resolve();
 const bcMoney = (n, ccy) => fmt(Number(n) || 0, 2, ccy);           // `|| 0`: never show "-0,00"
 const bcSigned = (n, ccy) => (n > 0 ? '+' : '') + bcMoney(n, ccy);
 const bcDay = iso => rqDate(iso);
+function bcSpan(a, b) {                              // "1–28 Feb 2026", or the two full dates when the span crosses a month
+  if (a === b) return rqDate(a);
+  return a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8)}–${rqDate(b)}` : `${rqDate(a)} – ${rqDate(b)}`;
+}
+const bcBetween = (a, b) => (a.slice(0, 4) === b.slice(0, 4) ? rqDate(a).replace(/ \d{4}$/, '') : rqDate(a)) + ' and ' + rqDate(b);
+// The note under a gap row (first gap, "and N more"), and the data of the "Nothing is missing" button when it applies.
+function bcGapNote(r, ccy) {
+  const g = r.gaps[0], more = r.gaps.length > 1 ? ` (and ${r.gaps.length - 1} more)` : '';
+  if (g.reason === 'balances_break')
+    return { text: `The files don't join between ${bcBetween(g.prev_end, g.next_start)}: the balance goes from ${bcMoney(g.from_balance, ccy)} to ${bcMoney(g.to_balance, ccy)}. A file or some lines are missing. Upload the missing file.${more}`, quiet: null };
+  const to = g.hole_to || g.to;                      // name (and mark quiet) the whole hole, not only the part up to this month's end
+  const base = `No bank file covers ${bcSpan(g.from, to)} for this account, so entries in that span can't be checked. Upload that file.${more}`;
+  return g.entries ? { text: `${base} You have ${g.entries} ${g.entries > 1 ? 'entries' : 'entry'} in that span, so a file is missing.`, quiet: null } : { text: base, quiet: { from: g.from, to } };
+}
 function bcSourceText(r) {
   if (r.bank_balance == null) return '';
   if (r.bank_derived && r.source !== 'owner') return "Built from the file's lines (the file has no balances).";
@@ -7308,7 +7355,7 @@ function bcRowHtml(r) {
       <tr class="sub"><th scope="row">Ignored (marked as not tracked in the app)</th><td>${bcSigned(r.ignored_sum, ccy)}</td></tr>
       <tr class="tot${r.unexplained !== 0 ? ' bad' : ''}"><th scope="row">Unexplained</th><td>${bcSigned(r.unexplained, ccy)}</td></tr>`;
   })() : '';
-  const typedForm = !closed && (r.status === 'no_bank' || r.source === 'owner') ? `
+  const typedForm = !closed && r.status !== 'gap' && (r.status === 'no_bank' || r.source === 'owner') ? `
     <form class="bc-form" data-bc-form="typed" data-acct="${r.account_id}" data-month="${r.month}" novalidate>
       <label>Bank balance${r.hasStatements ? '' : ' (this account has no statements)'}<span class="bk-amt"><span class="bk-sym" aria-hidden="true">${escHtml(ccySymbol(ccy))}</span>
         <input class="note-in" name="bal" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${r.source === 'owner' ? escHtml(rqAmtText(r.bank_balance)) : ''}"></span></label>
@@ -7323,6 +7370,8 @@ function bcRowHtml(r) {
     : r.partial && full ? `The statements stop on ${bcDay(r.end)}, before the month ends, so it cannot be closed yet.` : '';
   const note = r.status === 'no_anchor' ? `<p class="bc-note warn">No opening balance yet. Type one in Settings → Accounts, or accept the suggestion in Review.
         <button type="button" class="ex-btn bk-sm" data-act="settings">Open Settings</button></p>`
+    : r.status === 'gap' ? (() => { const n = bcGapNote(r, ccy);
+        return `<p class="bc-note warn">${escHtml(n.text)}${n.quiet ? ` <button type="button" class="ex-btn bk-sm" data-bc="quiet" data-acct="${escHtml(r.account_id)}" data-from="${escHtml(n.quiet.from)}" data-to="${escHtml(n.quiet.to)}"${dis}>Nothing is missing</button>` : ''}</p>`; })()
     : r.status === 'no_bank' ? '<p class="bc-note warn">No bank balance for this month. Upload a statement that has balances, or type the balance from your bank below.</p>' : '';
   return `<div class="bc-acct" data-acct="${r.account_id}" data-status="${r.status}">
     <div class="bc-head"><span class="bc-name">${escHtml(acctLabel(a))}<span class="ae-hint"> · ${escHtml(ccy)}</span></span><span class="bc-chip ${r.status}">${BC_STATUS[r.status]}</span></div>
@@ -7333,6 +7382,7 @@ function bcRowHtml(r) {
     ${r.status === 'no_anchor' && r.bank_balance != null ? `<p class="bc-note">Bank balance you typed: ${$(r.bank_balance)}</p>` : ''}
     ${r.status !== 'no_anchor' && r.bank_balance != null ? `<p class="bc-note">${escHtml(bcSourceText(r))}</p>` : ''}
     ${note}${typedForm}
+    ${(r.quietUsed || []).map(q => `<p class="bc-note">Includes ${escHtml(bcSpan(q.from, q.to))}, which you marked as having no bookings. <button type="button" class="ex-btn bk-sm" data-bc="unquiet" data-acct="${escHtml(q.account_id)}" data-from="${escHtml(q.from)}" data-to="${escHtml(q.to)}"${dis}>Remove</button></p>`).join('')}
     ${closed ? `<p class="bc-note">Closed on ${escHtml(bcDay(String(r.stored.closed_at).slice(0, 10)))}.${r.drift ? ' <b>The numbers changed since you closed it.</b> Reopen the month to update it.' : ''}</p>` : ''}
     ${why ? `<p class="bc-note">${escHtml(why)}</p>` : ''}
     ${BC.err[r.account_id + '|' + r.month] ? `<p class="rq-err" role="alert">${escHtml(BC.err[r.account_id + '|' + r.month])}</p>` : ''}
@@ -7404,7 +7454,7 @@ function bcSaveTyped(acct, month, text, form) {
   if (a.err) { err.textContent = a.err; return; }
   const r = bcRow(acct, month);
   return bcWrite(acct + '|' + month, async () => {
-    await dbPost('balance_checks', { account_id: acct, month, bank_balance: a.n, bank_source: 'owner', status: (r && r.status) || 'no_bank' }, true, 'account_id,month');
+    await dbPost('balance_checks', { account_id: acct, month, bank_balance: a.n, bank_source: 'owner', status: bcStoredStatus((r && r.status) || 'no_bank') }, true, 'account_id,month');
   });
 }
 function bcClear(acct, month) {
@@ -7414,6 +7464,20 @@ function bcClear(acct, month) {
     if (r.hasStatements) await dbPatch('balance_checks', `?id=eq.${encodeURIComponent(r.stored.id)}&closed_at=is.null`, { bank_balance: null, bank_source: null });
     else await dbDelete('balance_checks', `?id=eq.${encodeURIComponent(r.stored.id)}&closed_at=is.null`);
   });
+}
+// "Nothing is missing": the owner says a span had no bookings. Stored in app_settings.bc_quiet_spans; undo removes it again.
+async function bcSaveQuiet(list) { await dbPost('app_settings', [{ key: 'bc_quiet_spans', value: JSON.stringify(list) }], true); BC.quiet = list; }
+const bcSameSpan = (q, a, f, t) => q.account_id === a && q.from === f && q.to === t;
+function bcQuiet(acct, from, to) {
+  if (BC.quiet.some(q => bcSameSpan(q, acct, from, to))) return;
+  const before = BC.quiet;
+  return bcWrite(acct + '|' + from, async () => {
+    await bcSaveQuiet([...before, { account_id: acct, from, to }]);
+    showUndo('Marked as nothing missing', null, async () => { await bcSaveQuiet(BC.quiet.filter(q => !bcSameSpan(q, acct, from, to))); await bcRefresh(); });
+  });
+}
+function bcUnquiet(acct, from, to) {
+  return bcWrite(acct + '|' + from, async () => { await bcSaveQuiet(BC.quiet.filter(q => !bcSameSpan(q, acct, from, to))); toast('Removed'); });
 }
 function bcShowFlags(acct, month) {
   const r = bcRow(acct, month);
@@ -7434,6 +7498,8 @@ function bcWire(box) {
     else if (d.bc === 'reopen') bcReopen(d.id);
     else if (d.bc === 'clear') bcClear(d.acct, d.month);
     else if (d.bc === 'flags') bcShowFlags(d.acct, d.month);
+    else if (d.bc === 'quiet') bcQuiet(d.acct, d.from, d.to);
+    else if (d.bc === 'unquiet') bcUnquiet(d.acct, d.from, d.to);
   });
   box.addEventListener('change', ev => {
     if (ev.target.id === 'bcMonth') { BC.month = ev.target.value; bcDraw(); }
@@ -7970,6 +8036,47 @@ function reconcile(input) {
   return { links, proposals };
 }
 
+// Coverage gaps (docs/batch4-balance-gaps.md §A). The holes in one account's statement coverage between the day after `fromExcl`
+// (the anchor's as_of) and `toIncl`. statements: { account_id, period_from, period_to, opening_balance, closing_balance }.
+// opts: { anchorBalance, quiet: [{account_id, from, to}], maxQuietDays }. Returns [{ from, to, days, reason, prev_end, next_start,
+// from_balance, to_balance }] oldest first; reason is 'balances_break' (balances on both sides differ) or 'no_file' (no balances and
+// the hole is longer than maxQuietDays). Overlapping or touching periods merge first. The span after the last statement is not a gap
+// (the existing partial case) unless a later statement exists: then the hole up to toIncl counts, so a month nothing touches is a gap.
+const RECON_GAP_DAYS = 7;
+const rgDay = s => { const [y, m, d] = s.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000); };
+const rgIso = n => new Date(n * 86400000).toISOString().slice(0, 10);
+function reconGaps(statements, accountId, fromExcl, toIncl, opts) {
+  opts = opts || {};
+  const maxQ = opts.maxQuietDays != null ? opts.maxQuietDays : RECON_GAP_DAYS;
+  const sts = (statements || []).filter(s => s.account_id === accountId && s.period_from && s.period_to)
+    .sort((a, b) => rnCmp(a.period_from, b.period_from) || rnCmp(a.period_to, b.period_to));
+  const iv = [];                                         // merged intervals { from, to, opening, closing }
+  sts.forEach(s => {
+    const last = iv[iv.length - 1];
+    if (last && rgDay(s.period_from) <= rgDay(last.to) + 1) {
+      if (s.period_to > last.to) { last.to = s.period_to; last.closing = s.closing_balance; }
+    } else iv.push({ from: s.period_from, to: s.period_to, opening: s.opening_balance, closing: s.closing_balance });
+  });
+  const has = v => v != null && v !== '';
+  const out = [];
+  let prevEnd = fromExcl, prevBal = has(opts.anchorBalance) ? opts.anchorBalance : null;
+  for (const v of iv) {
+    if (v.to <= prevEnd) continue;                       // wholly before the span
+    const holeFrom = rgIso(rgDay(prevEnd) + 1), holeTo = rgIso(rgDay(v.from) - 1);
+    if (holeFrom <= holeTo && holeFrom <= toIncl && v.from > prevEnd) {
+      const days = rgDay(holeTo) - rgDay(holeFrom) + 1, to = holeTo < toIncl ? holeTo : toIncl;
+      let reason = null;
+      if (prevBal != null && has(v.opening)) { if (rnCents(prevBal) !== rnCents(v.opening)) reason = 'balances_break'; }
+      else if (days > maxQ) reason = 'no_file';
+      if (reason === 'no_file' && (opts.quiet || []).some(q => q.account_id === accountId && q.from <= holeFrom && q.to >= to)) reason = null;
+      if (reason) out.push({ from: holeFrom, to, hole_to: holeTo, days: rgDay(to) - rgDay(holeFrom) + 1, reason, prev_end: prevEnd, next_start: v.from,
+        from_balance: prevBal != null ? Number(prevBal) : null, to_balance: has(v.opening) ? Number(v.opening) : null });
+    }
+    prevEnd = v.to > prevEnd ? v.to : prevEnd; prevBal = has(v.closing) ? v.closing : null;
+  }
+  return out;
+}
+
 // Month-end check for one account (docs/p2-matcher.md §9). All in the account's currency.
 // input: { account_id, monthEnd, anchor: {as_of, balance} | null, bankBalance?, accounts, txs, lines, proposals (open) }
 function reconBalance(input) {
@@ -8021,6 +8128,9 @@ function reconBalance(input) {
   const ignored = lines.filter(l => l.ignored && inP(l.date)).reduce((s, l) => s + rnCents(l.amount), 0);
   out.app_balance = rnUnits(app); out.flags_sum = rnUnits(flags); out.timing_sum = rnUnits(timing);
   out.pending_sum = rnUnits(pending); out.ignored_sum = rnUnits(ignored);
+  // Statements that leave a hole between the anchor and this month end: nothing can be said about the difference, and it never closes.
+  const gaps = input.statements ? reconGaps(input.statements, account_id, anchor.as_of, M, { anchorBalance: anchor.balance, quiet: input.quiet }) : [];
+  if (gaps.length) { out.status = 'gap'; out.gaps = gaps; out.bank_balance = bank != null ? rnUnits(bank) : null; return out; }
   if (bank == null) { out.status = 'no_bank'; return out; }
   const diff = bank - app, unexplained = diff - flags - timing - pending - ignored;
   out.bank_balance = rnUnits(bank); out.unexplained = rnUnits(unexplained);
