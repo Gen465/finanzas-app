@@ -6338,7 +6338,7 @@ async function ibXlsText(bytes) {                                       // first
 async function ibStorageGet(path) {
   const h = await authHeaders(); delete h['Content-Type'];
   const r = await dbFetch(`${SB_URL}/storage/v1/object/authenticated/inbox/${path}`, { headers: h });
-  if (!r.ok) throw new Error('Could not download the stored file');
+  if (!r.ok) throw new Error(r.status === 400 || r.status === 404 ? 'the original file is not stored any more; upload it again to re-read it' : 'Could not download the stored file');   // Supabase answers 400 "not found" for a missing object
   const bytes = await r.arrayBuffer();
   return ibExt(path) === 'xls' ? ibXlsText(bytes) : csvDecode(new Uint8Array(bytes));
 }
