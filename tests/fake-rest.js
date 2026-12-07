@@ -143,20 +143,22 @@ function checkAnchor(db, r, staged = []) {
 }
 
 // Inbox tables (migration 20261201120000): inbox_files, bank_statements, bank_lines
-const FILE_KINDS = ['bank_csv_current','bank_csv_savings','card_pdf','onemoney_csv','receipt','screenshot','other'];
+const FILE_KINDS = ['bank_csv_current','bank_csv_savings','card_pdf','onemoney_csv','receipt','screenshot','investment','document','other'];
 const FILE_STATUS = ['uploaded','parsed','failed','processed','archived'];
 const LINE_COLS = new Set(['id','file_id','statement_id','line_no','account_id','date','value_date','amount','currency','balance_after',
   'counterparty_name','counterparty_ident','description','code','tx_kind','notifications','tag','bank_ref','tx_id','tx_leg','link_kind','ignored','created_at']);
 const ST_COLS = new Set(['id','file_id','account_id','period_from','period_to','opening_balance','closing_balance','line_count','chain_ok','chain_breaks','created_at']);
-const FILE_COLS = new Set(['id','storage_path','original_name','mime','size_bytes','sha256','kind','status','parser','parser_version','error','line_count','uploaded_at','processed_at']);
+const FILE_COLS = new Set(['id','storage_path','original_name','mime','size_bytes','sha256','kind','status','parser','parser_version','error','line_count','uploaded_at','processed_at','origin','onedrive_path','doc_date','filed_at']);
 const colCheck = (set, it) => Object.keys(it).forEach(k => { if (!set.has(k)) throw Object.assign(new Error(`PGRST204 column ${k} does not exist`), { status: 400 }); });
 function checkFile(db, r, staged = []) {
   const bad = m => Object.assign(new Error(m), { status: 400 });
   if (!FILE_KINDS.includes(r.kind)) throw bad('inbox_files_kind_check');
   if (!FILE_STATUS.includes(r.status)) throw bad('inbox_files_status_check');
   if (!/^[0-9a-f]{64}$/.test(r.sha256 || '')) throw bad('inbox_files_sha256_check');
-  if (!r.storage_path) throw bad('storage_path required');
-  if ([...db.inbox_files, ...staged].some(x => x !== r && (x.sha256 === r.sha256 || x.storage_path === r.storage_path))) throw dupErr('inbox_files_sha256_key');
+  if (!['app', 'desktop'].includes(r.origin)) throw bad('inbox_files_origin_check');
+  if (!r.storage_path && !r.onedrive_path) throw bad('inbox_files_somewhere');                      // storage_path null = filed in OneDrive
+  if (r.onedrive_path && (/^\//.test(r.onedrive_path) || /(^|\/)\.\.(\/|$)/.test(r.onedrive_path) || /^OneMoneyApp\//i.test(r.onedrive_path) || r.onedrive_path.length > 400)) throw bad('inbox_files_onedrive_path_ok');
+  if ([...db.inbox_files, ...staged].some(x => x !== r && (x.sha256 === r.sha256 || (r.storage_path && x.storage_path === r.storage_path) || (r.onedrive_path && x.onedrive_path === r.onedrive_path)))) throw dupErr('inbox_files_sha256_key');
 }
 function checkStatement(db, r, staged = []) {
   if (!db.inbox_files.some(f => f.id === r.file_id)) throw Object.assign(new Error('bank_statements file FK'), { status: 409 });
@@ -405,7 +407,8 @@ function createFakeRest(db) {
           } else if (table === 'inbox_files') {
             colCheck(FILE_COLS, it);
             const row = { id: crypto.randomUUID(), original_name: null, mime: null, size_bytes: null, kind: 'other', status: 'uploaded', parser: null,
-              parser_version: null, error: null, line_count: null, uploaded_at: new Date().toISOString(), processed_at: null, ...it };
+              parser_version: null, error: null, line_count: null, uploaded_at: new Date().toISOString(), processed_at: null,
+              origin: 'app', storage_path: null, onedrive_path: null, doc_date: null, filed_at: null, ...it };
             checkFile(db, row, staged); staged.push(row);
           } else if (table === 'bank_statements') {
             colCheck(ST_COLS, it);
