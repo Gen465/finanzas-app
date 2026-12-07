@@ -118,8 +118,14 @@ A phone upload sent to `_Unsorted` is still recorded with its `onedrive_path` an
 
 ## 5. Database changes (draft for the owner's review: NOT applied)
 
-One migration, `supabase/migrations/20261207120000_p4_desktop_inbox.sql` (written, **not applied**; it is the source of truth when it
-differs from the draft below: it also limits a robot-added row's `storage_path` to `desktop/…`). Live names were checked read-only on
+One migration, `supabase/migrations/20261207120000_p4_desktop_inbox.sql`, **applied 2026-12-07 with the owner's OK** (live version
+`p4_desktop_inbox`); robot user created by the owner and registered in `private.robot`. It is the source of truth when it differs from the
+draft below: it also limits a robot-added row's `storage_path` to `desktop/…`.
+Live checks (as the robot, rolled back): 0 rows in transactions, accounts, bank lines, statements, proposals, rules, app_settings; Inbox rows
+and storage objects visible; insert into transactions refused (42501); delete on `inbox_files` 0 rows; sha256 / status / new `storage_path`
+refused by the guard; `error` update allowed; insert outside `desktop/` refused, inside allowed; `p4_file_accounts` answers. As anon:
+everything refused, the functions too. No test leftovers. Advisors: only the expected "security definer callable by authenticated" note
+for `p4_file_accounts` (it returns null for anyone but the owner and the robot), plus two older notes. Live names were checked read-only on
 2026-12-07 and match. The bucket does not accept `text/tab-separated-values`: the scripts upload `.tsv` as `text/plain`.
 
 ```sql
