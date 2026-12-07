@@ -3209,10 +3209,101 @@ async function reduced(browser) {
   await ctx.close();
 }
 
+
+// ── Balance check sees missing statements (docs/batch4-balance-gaps.md): synthetic world with a hole in the coverage.
+// GAPA: opening 0 at 2025-12-31, files without balances for January, March and April (none for February), one confirmed entry in February.
+// GAPB: files with balances for January–March, then April from the 3rd with an opening balance that does not join.
+function seedGapWorld(db) {
+  const acct = (id, sort) => ({ id, name: 'Gap ' + id, type: 'debit', currency: 'EUR', sort, balance: 0, institution: 'Test Bank', short_name: id,
+    archived: false, last_updated: '2026-04-01', created_at: '2026-01-01T00:00:00Z', in_net_worth: true });
+  db.accounts.push(acct('GAPA', 31), acct('GAPB', 32));
+  db.inbox_files.push({ id: 'g-f', storage_path: '2026/g.csv', original_name: 'g.csv', mime: 'text/csv', size_bytes: 100, sha256: 'c'.repeat(64), kind: 'bank_csv_current',
+    status: 'parsed', parser: 'bank_csv_current', parser_version: 'c1', error: null, line_count: 0, uploaded_at: '2026-04-30T10:00:00Z', processed_at: null });
+  const an = (account_id, balance) => db.balance_anchors.push({ id: 'ga-' + account_id, account_id, as_of: '2025-12-31', balance, kind: 'opening', note: null, created_at: '2026-01-01T00:00:00Z' });
+  an('GAPA', 0); an('GAPB', 0);
+  let n = 0;
+  const st = (account_id, from, to, opening, closing) => { n++; db.bank_statements.push({ id: 'gs-' + n, file_id: 'g-f', account_id, period_from: from, period_to: to, opening_balance: opening, closing_balance: closing,
+    line_count: 0, chain_ok: true, chain_breaks: 0, created_at: '2026-04-30T10:00:00Z' }); };
+  st('GAPA', '2026-01-01', '2026-01-31', null, null); st('GAPA', '2026-03-01', '2026-03-31', null, null); st('GAPA', '2026-04-01', '2026-04-30', null, null);
+  st('GAPB', '2026-01-01', '2026-01-31', 0, 100); st('GAPB', '2026-02-01', '2026-02-28', 100, 100); st('GAPB', '2026-03-01', '2026-03-31', 100, 100); st('GAPB', '2026-04-03', '2026-04-30', 80, 80);
+  const line = (account_id, date, amount) => { n++; db.bank_lines.push({ id: 'gl-' + n, file_id: 'g-f', statement_id: null, line_no: n, account_id, date, value_date: null, amount, currency: 'EUR', balance_after: null,
+    counterparty_name: null, counterparty_ident: null, description: 'synthetic', code: null, tx_kind: null, notifications: null, tag: null, bank_ref: 'gap:' + n, tx_id: null, tx_leg: null,
+    link_kind: null, ignored: false, created_at: '2026-04-30T10:00:00Z' }); };
+  line('GAPA', '2026-01-10', -20); line('GAPA', '2026-03-10', -30); line('GAPA', '2026-04-10', -40);
+  db.transactions.push(syncTx(db, { id: 'g-t1', date: '2026-02-12', type: 'Expense', account_id: 'GAPA', amount: 500, category: 'Super', sub_category: null, notes: null, tags: null,
+    to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null, created_at: '2026-02-12T10:00:00Z' }));
+}
+async function balanceGaps(browser) {
+  console.log('\n— Balance check: months no statement covers are gaps (never closable), "Nothing is missing", Inbox Next line, no churn');
+  const { page, ctx, rest, errors } = await newPage(browser, { now: new Date(2026, 3, 30, 10, 0, 0), seed: seedGapWorld });
+  const db = rest.db;
+  await page.waitForSelector('#addContent .cat-grid');
+  await openInbox(page);
+  await page.waitForSelector('#bcBox .bc-acct');
+  const bcIdle = () => page.evaluate(() => bcSettled());
+  await bcIdle();
+  const card = id => `#bcBox .bc-acct[data-acct="${id}"]`;
+  const txt = async id => (await page.textContent(card(id))).replace(/\s+/g, ' ');
+  const chip = id => page.textContent(card(id) + ' .bc-chip');
+  const pick = async m => { await page.selectOption('#bcMonth', m); await page.waitForSelector(card('GAPA')); };
+  const check = (a, m) => db.balance_checks.find(c => c.account_id === a && c.month === m);
+  const bcWrites = from => rest.log.slice(from).filter(l => l.method !== 'GET' && l.method !== 'HEAD' && l.table === 'balance_checks');
+
+  // April: GAPA is a gap (February was never checked); GAPB's files do not join
+  ok(await chip('GAPA') === 'Gap' && !(await page.$(card('GAPA') + ' [data-bc="close"]')) && !(await page.$(card('GAPA') + ' form[data-bc-form="typed"]')), 'April: GAPA shows Gap, no Close button and no typed-balance form');
+  ok(/No bank file covers 1–28 Feb 2026/.test(await txt('GAPA')), 'April note names the missing span (first gap)');
+  ok(await chip('GAPB') === 'Gap' && /The files don't join between 31 Mar and 3 Apr 2026: the balance goes from 100,00.* to 80,00/.test(await txt('GAPB')), 'GAPB: balances_break note names the two dates and both balances');
+  ok(check('GAPA', '2026-04-01').status === 'no_bank' && check('GAPA', '2026-04-01').unexplained == null, 'a gap row is stored as no_bank with unexplained null (no schema change)');
+  await shot(page, 'balance-gap-1-break-april');
+  // February is listed although no file touches it
+  ok((await page.$$eval('#bcMonth option', o => o.map(x => x.value))).includes('2026-02-01') && !!check('GAPA', '2026-02-01') && check('GAPA', '2026-02-01').status === 'no_bank', 'February is listed and stored although no statement touches it');
+  await pick('2026-02-01');
+  ok(await chip('GAPA') === 'Gap' && /No bank file covers 1–28 Feb 2026 for this account, so entries in that span can't be checked\. Upload that file\./.test(await txt('GAPA')), 'February: Gap chip and the no-file note');
+  ok(/You have 1 entry in that span, so a file is missing/.test(await txt('GAPA')) && !(await page.$(card('GAPA') + ' [data-bc="quiet"]')), 'with an app entry in the span there is no "Nothing is missing" button');
+  await shot(page, 'balance-gap-2-no-file-feb');
+  // the Inbox Next line
+  const next = (await page.textContent('#ibNext')).replace(/\s+/g, ' ');
+  ok(/Next: a bank file is missing for GAPA \(1–28 Feb 2026\)\./.test(next) && /Balance check/.test(next), 'the Inbox Next line names the missing file');
+  await shot(page, 'balance-gap-3-inbox-next');
+
+  // no churn: refreshing twice writes nothing to balance_checks
+  const mark = rest.log.length;
+  await page.evaluate(() => bcRefresh()); await bcIdle(); await page.evaluate(() => bcRefresh()); await bcIdle();
+  ok(bcWrites(mark).length === 0, 'two more refreshes write nothing to balance_checks (gap rows are stable)');
+
+  // remove the entry: the button appears; tap it
+  db.transactions = db.transactions.filter(t => t.id !== 'g-t1');
+  await page.evaluate(() => bcRefresh()); await bcIdle();
+  ok(!!(await page.$(card('GAPA') + ' [data-bc="quiet"]')), 'no entry in the span: "Nothing is missing" appears');
+  await page.click(card('GAPA') + ' [data-bc="quiet"]'); await bcIdle();
+  await page.waitForFunction(() => document.querySelector('#bcBox .bc-acct[data-acct="GAPA"] .bc-chip').textContent !== 'Gap');
+  const q = JSON.parse((db.app_settings.find(r => r.key === 'bc_quiet_spans') || {}).value || 'null');
+  ok(Array.isArray(q) && q.length === 1 && q[0].account_id === 'GAPA' && q[0].from === '2026-02-01' && q[0].to === '2026-02-28', 'app_settings.bc_quiet_spans holds the span');
+  ok(/Includes 1–28 Feb 2026, which you marked as having no bookings\./.test(await txt('GAPA')) && !!(await page.$(card('GAPA') + ' [data-bc="unquiet"]')), 'the row says so and offers Remove');
+  ok(await chip('GAPA') !== 'Gap', 'the February row is no longer a gap');
+  // undo brings the gap back
+  await page.click('#undoBar button');
+  await page.waitForFunction(() => document.querySelector('#bcBox .bc-acct[data-acct="GAPA"] .bc-chip').textContent === 'Gap'); await bcIdle();
+  ok(await chip('GAPA') === 'Gap' && JSON.parse(db.app_settings.find(r => r.key === 'bc_quiet_spans').value).length === 0, 'Undo removes the span and the gap comes back');
+  // mark again, then Remove
+  await page.click(card('GAPA') + ' [data-bc="quiet"]'); await bcIdle();
+  await page.waitForSelector(card('GAPA') + ' [data-bc="unquiet"]');
+  await page.click(card('GAPA') + ' [data-bc="unquiet"]'); await bcIdle();
+  await page.waitForFunction(() => document.querySelector('#bcBox .bc-acct[data-acct="GAPA"] .bc-chip').textContent === 'Gap');
+  ok(JSON.parse(db.app_settings.find(r => r.key === 'bc_quiet_spans').value).length === 0, 'Remove deletes the span');
+  // a file for February arrives: April is checked again
+  db.bank_statements.push({ id: 'gs-feb', file_id: 'g-f', account_id: 'GAPA', period_from: '2026-02-01', period_to: '2026-02-28', opening_balance: null, closing_balance: null, line_count: 0, chain_ok: true, chain_breaks: 0, created_at: '2026-04-30T10:00:00Z' });
+  await page.evaluate(() => bcRefresh()); await bcIdle();
+  await pick('2026-04-01');
+  ok(['OK', 'Explained', 'Unexplained'].includes(await chip('GAPA')), 'with a February file, April is checked again (no Gap)');
+  ok(errors.length === 0, 'no JS errors (balance gaps)');
+  await ctx.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
