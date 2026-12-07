@@ -1540,8 +1540,16 @@ async function loadAccountConfig() {
 const txQs        = (qs, extra) => (qs ? qs + '&' : '?') + extra;
 // Entries on a managed account (in_net_worth = false) never reach these totals; the Wealth view reads them with wealthTx().
 const txNotManaged = () => MANAGED_IDS.length ? `&account_id=not.in.(${MANAGED_IDS.join(',')})` : '';
-const txGet       = (qs = '') => dbGet('transactions', txQs(qs, `status=eq.confirmed&currency=eq.${BASE_CCY}${txNotManaged()}`));
-const txGetAllCcy = (qs = '') => dbGet('transactions', txQs(qs, `status=eq.confirmed${txNotManaged()}`));
+// Both page through dbGetAll (the API caps one request at 1000 rows). Order is made stable and unique
+// (id.asc last) so pages never overlap or skip; a caller's own limit= is a total, not a page size.
+function txPaged(qs, extra) {
+  let lim = null;
+  qs = (qs || '').replace(/([?&])limit=(\d+)(&|$)/, (m, a, n, b) => { lim = +n; return b ? a : ''; }).replace(/[?&]$/, '');
+  qs = /[?&]order=/.test(qs) ? qs.replace(/([?&]order=[^&]*)/, '$1,id.asc') : txQs(qs, 'order=date.asc,id.asc');
+  return dbGetAll('transactions', txQs(qs, extra), lim);
+}
+const txGet       = (qs = '') => txPaged(qs, `status=eq.confirmed&currency=eq.${BASE_CCY}${txNotManaged()}`);
+const txGetAllCcy = (qs = '') => txPaged(qs, `status=eq.confirmed${txNotManaged()}`);
 
 const CAT_GROUPS = [
   { label:'Discretionary',      cats:['Comida Fuera','Cafe / Antojos','Dates','Fiesta','Hobbies','Ropa/Zapatos','Vacaciones','Otros'] },
@@ -1734,7 +1742,7 @@ async function plLoad(today, toISO, fromISO) {
     const from = fromISO && fromISO < rcAddDays(today, -150) ? fromISO : rcAddDays(today, -150);
     const [txs, expected] = await Promise.all([
       txGet(`?date=gte.${from}&date=lte.${rcAddDays(toISO, PL_NEAR)}&select=id,date,type,category,sub_category,amount,recurring_id,recurring_due`),
-      dbGet('transactions', `?status=eq.expected&recurring_id=in.(${rules.map(r => r.id).join(',')})&select=recurring_id,recurring_due,date,amount,status`)
+      dbGetAll('transactions', `?status=eq.expected&recurring_id=in.(${rules.map(r => r.id).join(',')})&select=recurring_id,recurring_due,date,amount,status&order=date.asc,id.asc`)
     ]);
     return { rules, txs, expected };
   } catch(e) { return empty; }
@@ -3080,8 +3088,8 @@ async function loadTransactions() {
 
     // expected (recurring) entries of the viewed month(s): shown in their own card, never summed
     const [expRaw, expMonths] = await Promise.all([
-      dbGet('transactions', `?${qMk}&status=eq.expected&order=date.asc,amount.desc&select=id,date,type,category,sub_category,amount,amount2,currency,account_id,to_account_id,notes,recurring_id,recurring_due`),
-      dbGet('transactions', '?status=eq.expected&select=month_year')
+      dbGetAll('transactions', `?${qMk}&status=eq.expected&order=date.asc,amount.desc,id.asc&select=id,date,type,category,sub_category,amount,amount2,currency,account_id,to_account_id,notes,recurring_id,recurring_due`),
+      dbGetAll('transactions', '?status=eq.expected&select=month_year&order=date.asc,id.asc')
     ]);
     EXPECTED = expRaw;
     const expByMonth = {};
@@ -4759,7 +4767,7 @@ async function importFromOneDrive() {
     btn.textContent = 'Importing…';
     // Deduplicate
     const dates = transactions.map(t => t.date).sort();
-    const existing = await dbGet('transactions', `?status=eq.confirmed&date=gte.${dates[0]}&date=lte.${dates[dates.length-1]}&select=date,type,from_account,category,amount`);
+    const existing = await dbGetAll('transactions', `?status=eq.confirmed&date=gte.${dates[0]}&date=lte.${dates[dates.length-1]}&select=date,type,from_account,category,amount&order=date.asc,id.asc`);
     const existingKeys = new Set(existing.map(dedupKey));
     const newTx = transactions.filter(t => !existingKeys.has(dedupKey(t)));
     // Insert in batches
@@ -4889,7 +4897,7 @@ document.getElementById('csvInput').addEventListener('change', async (e) => {
     if (transactions.length === 0) { toast('No transactions found in file'); preview.style.display='none'; return; }
 
     const dates = transactions.map(t => t.date).sort();
-    const existing = await dbGet('transactions', `?status=eq.confirmed&date=gte.${dates[0]}&date=lte.${dates[dates.length-1]}&select=date,type,from_account,category,amount`);
+    const existing = await dbGetAll('transactions', `?status=eq.confirmed&date=gte.${dates[0]}&date=lte.${dates[dates.length-1]}&select=date,type,from_account,category,amount&order=date.asc,id.asc`);
     const existingKeys = new Set(existing.map(dedupKey));
     const newTx = transactions.filter(t => !existingKeys.has(dedupKey(t)));
 
@@ -5243,7 +5251,7 @@ async function loadCategoryMeta(force = false) {
   if (CAT_ROWS && CATS_SEEN && !force) return;
   const [cats, seen] = await Promise.all([
     dbGet('categories', '?select=category,sub_category&order=category.asc,sub_category.asc'),
-    dbGet('transactions', '?type=in.(Expense,Income)&status=eq.confirmed&select=type,category,source,account_id,amount,date&order=date.desc&limit=5000')
+    dbGetAll('transactions', '?type=in.(Expense,Income)&status=eq.confirmed&select=type,category,source,account_id,amount,date&order=date.desc,id.asc', 5000)
   ]);
   CAT_ROWS = cats;
   CATS_SEEN = { Expense: new Set(), Income: new Set() };
@@ -5979,7 +5987,7 @@ async function bkLoad() {
   const [idents, anchors, rules] = await Promise.all([
     dbGet('account_identifiers', '?select=id,account_id,kind,value,created_at&order=created_at.asc'),
     dbGet('balance_anchors', '?select=id,account_id,as_of,balance,kind,note&kind=eq.opening&order=as_of.asc'),
-    dbGet('recon_rules', '?select=*&order=pinned.desc,hits.desc,last_seen.desc.nullslast'),
+    dbGetAll('recon_rules', '?select=*&order=pinned.desc,hits.desc,last_seen.desc.nullslast,id.asc'),
   ]);
   BK = { idents, anchors, rules };
 }
@@ -6600,12 +6608,15 @@ async function dbRpc(fn, args) {
   return r.json();
 }
 // All rows of a query, a page at a time (the API returns at most 1000 per request). qs needs a stable order.
-async function dbGetAll(table, qs) {
+// total (optional) caps the rows collected, for a caller that wants "the newest N".
+async function dbGetAll(table, qs, total = null) {
   const out = [];
   for (let off = 0; ; off += 1000) {
-    const rows = await dbGet(table, `${qs}&limit=1000&offset=${off}`);
+    const n = total == null ? 1000 : Math.min(1000, total - out.length);
+    if (n <= 0) return out;
+    const rows = await dbGet(table, `${qs}&limit=${n}&offset=${off}`);
     out.push(...rows);
-    if (rows.length < 1000) return out;
+    if (rows.length < n || (total != null && out.length >= total)) return out;
   }
 }
 async function rqByIds(table, select, ids) {

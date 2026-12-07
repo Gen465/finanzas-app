@@ -382,7 +382,7 @@ function createFakeRest(db) {
         }
         const total = rows.length, lim = u.searchParams.get('limit'), off = +(u.searchParams.get('offset') || 0);
         if (off) rows = rows.slice(off);
-        if (lim) rows = rows.slice(0, +lim);
+        rows = rows.slice(0, lim ? Math.min(+lim, 1000) : 1000);   // PostgREST max-rows: one GET never returns more than 1000
         return { status: 200, body: JSON.parse(JSON.stringify(rows)), count: total };
       }
       if (method === 'POST') {
