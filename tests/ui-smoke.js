@@ -1326,7 +1326,8 @@ function seedBalanceWorld(db) {
   seedReconWorld(db);
   const an = (id, account_id, balance) => db.balance_anchors.push({ id, account_id, as_of: '2026-09-30', balance, kind: 'opening', note: null, created_at: '2026-01-01T00:00:00Z' });
   an('an-cur', 'CUR', 1000); an('an-sav2', 'SAV2', 300); an('an-mxs', 'MXS', 2000);
-  db.bank_lines.find(l => l.id === 'l-e5b').balance_after = 750;            // SAV1's statement has a closing balance; CUR's has none yet
+  db.bank_lines.find(l => l.id === 'l-e5b').balance_after = 750;
+  db.bank_statements.filter(x => x.account_id === 'CUR').forEach(x => { x.period_to = '2026-10-30'; });   // CUR's file has no balances and stops on the 30th: its balance is built from the lines as of the 30th (SAV1's statement has a closing balance)
 }
 async function balanceCheck(browser) {
   console.log('\n— Balance check: bank vs app, split of the difference, chips, balance_checks, close / reopen, typed balances');
@@ -1347,18 +1348,24 @@ async function balanceCheck(browser) {
   // ── before any Reconcile: statements exist, no balances typed
   ok(/October 2026/.test(await page.$eval('#bcMonth', s => s.selectedOptions[0].textContent)), 'the newest month with statements is selected (October 2026)');
   ok((await page.$$eval('#bcBox .bc-acct', a => a.map(x => x.dataset.acct))).join() === 'CUR,SAV1', 'one block per account with statements, in account order (CUR, SAV1)');
-  ok(await chip('CUR') === 'No bank' && await chip('SAV1') === 'No anchor', 'status chips: CUR has an opening balance but no bank balance; SAV1 has no opening balance');
+  ok(await chip('CUR') === 'Unexplained' && await chip('SAV1') === 'No anchor', 'status chips: CUR (file without balances, stops on the 30th) is checked as of the 30th with a built balance; SAV1 has no opening balance');
   ok(/Settings → Accounts/.test(await txt('SAV1')) && /Open Settings/.test(await txt('SAV1')), 'no anchor: points to Settings → Accounts');
-  ok(check('CUR').status === 'no_bank' && check('SAV1').status === 'no_anchor' && db.balance_checks.length === 2, 'balance_checks has one row per account and month (2)');
-  ok(check('CUR').month === M && check('CUR').closed_at == null && check('CUR').bank_balance == null, 'rows store the first day of the month; not closed');
-  ok(!/Close month/.test(await txt('CUR')) || await page.$eval(card('CUR') + ' [data-bc="close"]', b => b.disabled), 'no Close month while there is no bank balance');
+  ok(check('CUR').status === 'unexplained' && check('SAV1').status === 'no_anchor' && db.balance_checks.length === 2, 'balance_checks has one row per account and month (2)');
+  ok(check('CUR').month === M && check('CUR').closed_at == null && check('CUR').bank_balance === -72.76 && check('CUR').bank_source === 'statement' && check('CUR').app_balance === 287.66, 'rows store the first day of the month; not closed; CUR built: opening 1.000,00 + the lines up to the 30th = −72,76 (source statement, nothing typed)');
+  ok(/Checked as of 30 Oct 2026: the statements stop there/.test(await txt('CUR')) && /Built from the file's lines/.test(await txt('CUR')) && !(await page.$(card('CUR') + ' form[data-bc-form="typed"]')), 'CUR: partial month built from the lines as of the 30th, said so, no typed field');
+  ok(await page.$eval(card('CUR') + ' [data-bc="close"]', b => b.disabled), 'a partial month cannot be closed yet');
   await shot(page, 'balance-1-initial');
 
-  // ── typed balance on an account WITH statements but no bank balance on them (bank_source owner)
-  await page.fill(card('CUR') + ' input[name="bal"]', '-72,76');
-  await page.click(card('CUR') + ' form[data-bc-form="typed"] button[type="submit"]');
-  await page.waitForFunction(() => document.querySelector('#bcBox .bc-acct[data-acct="CUR"] .bc-chip').textContent !== 'No bank');
-  await bcIdle();
+  // ── typed balance where there is genuinely no file for the month: CUR's file is removed (its stored row stays), so nothing can be built
+  const curStatements = db.bank_statements.filter(x => x.account_id === 'CUR');
+  db.bank_statements = db.bank_statements.filter(x => x.account_id !== 'CUR');
+  await page.evaluate(() => bcRefresh()); await bcIdle();
+  ok(!(await page.$(card('CUR'))) && !check('CUR'), 'without a file (and nothing typed) CUR has nothing to check: its stale row is dropped');
+  const addF = '#bcBox form[data-bc-form="add"]';
+  await page.selectOption(addF + ' select[name="acct"]', 'CUR');
+  await page.fill(addF + ' input[name="bal"]', '-72,76');
+  await page.click(addF + ' button[type="submit"]');
+  await page.waitForSelector(card('CUR')); await bcIdle();
   let c = check('CUR');
   ok(c.bank_source === 'owner' && c.bank_balance === -72.76 && c.app_balance === 267.66, 'typed -72,76: stored with bank_source owner; app balance = opening 1.000,00 + confirmed entries = 267,66');
   ok(await chip('CUR') === 'Unexplained' && c.unexplained === -1072.76 && c.flags_sum === 0 && c.pending_sum === 732.34, 'before Reconcile nothing is linked, so the whole bank movement stays unexplained: −1.072,76 (difference −340,42, pending 732,34)');
@@ -1371,11 +1378,21 @@ async function balanceCheck(browser) {
   await idle(); await bcIdle();
   c = check('CUR');
   ok(await chip('CUR') === 'Explained' && c.status === 'explained' && c.unexplained === 0, 'after Reconcile CUR is explained (unexplained 0,00)');
-  ok(c.bank_balance === -72.76 && c.app_balance === 267.66 && c.flags_sum === -347.42 && c.timing_sum === 0 && c.pending_sum === 7 && c.ignored_sum === 0, 'bank −72,76 · app 267,66 · flags −347,42 · timing 0 · pending +7,00 (the 30 Oct entry not on the bank yet) · ignored 0');
+  ok(c.bank_balance === -72.76 && c.app_balance === 267.66 && c.flags_sum === -392.32 && c.timing_sum === 0 && c.pending_sum === 51.9 && c.ignored_sum === 0, 'bank −72,76 · app 267,66 · flags −392,32 · timing 0 · pending +51,90 · ignored 0');
   const t = await txt('CUR');
-  ok(/Bank balance-72,76/.test(t) && /App balance267,66/.test(t) && /Difference \(bank − app\)-340,42/.test(t) && /Open flags-347,42/.test(t) && /Pending.*\+7,00/.test(t) && /Unexplained0,00/.test(t), 'the screen shows bank, app, difference, flags, pending and the unexplained rest');
+  ok(/Bank balance-72,76/.test(t) && /App balance267,66/.test(t) && /Difference \(bank − app\)-340,42/.test(t) && /Open flags-392,32/.test(t) && /Pending.*\+51,90/.test(t) && /Unexplained0,00/.test(t), 'the screen shows bank, app, difference, flags, pending and the unexplained rest');
   ok(/Typed by you/.test(t), 'the source of the bank balance is said (typed)');
   ok(/Timing/.test(t) && /Ignored/.test(t), 'timing and ignored are listed too');
+  // the file comes back (no balances, stops on the 30th): a built balance never replaces the typed one
+  db.bank_statements.push(...curStatements);
+  await page.evaluate(() => bcRefresh()); await bcIdle();
+  c = check('CUR');
+  ok(c.bank_source === 'owner' && c.bank_balance === -72.76 && c.app_balance === 287.66 && c.flags_sum === -392.32 && c.timing_sum === -20 && c.pending_sum === 51.9 && c.status === 'explained' && /Checked as of 30 Oct 2026/.test(await txt('CUR')) && /Typed by you/.test(await txt('CUR')), 'file back (stops on the 30th, no balances): the typed balance still wins over the built one; checked as of the 30th: app 287,66 · flags −392,32 · timing −20 · pending +51,90 · explained');
+  // the file now reaches month end: the typed balance still wins over a built one, so the rest of the flow is the full-month case
+  db.bank_statements.filter(x => x.account_id === 'CUR').forEach(x => { x.period_to = '2026-10-31'; });
+  await page.evaluate(() => bcRefresh()); await bcIdle();
+  c = check('CUR');
+  ok(c.bank_source === 'owner' && c.bank_balance === -72.76 && c.app_balance === 267.66 && c.timing_sum === 0 && c.status === 'explained', 'once the file reaches month end, the typed balance still wins over a built one (full-month numbers)');
   await (await page.$('#bcBox')).screenshot({ path: path.join(OUT, 'balance-2-explained.png') });
 
   // ── the flags link opens the review queue filtered on the entries behind that number
@@ -1734,6 +1751,126 @@ async function dbAsleep(browser) {
   await w.page.click('#sheetSave'); await w.page.waitForSelector('#undoBar.show');
   ok(w.rest.db.transactions.length === before3 + 2, 'saving normally still works after the outbox: saved exactly once');
   await w.ctx.close();
+}
+
+
+// ── P4: Inbox shows where files are (filed / waiting), imports desktop bank drops, re-reads from OneDrive ─────────────
+const P4_TSV = (() => {
+  const head = 'accountNumber\tmutationcode\ttransactiondate\tvaluedate\tstartsaldo\tendsaldo\tamount\tdescription';
+  const SEPA = 'SEPA Overboeking                 IBAN: XX00TESTBANK0000PAYER1    BIC: TESTXX2A                   Naam: Test Shop B.V.            Omschrijving: order 42';
+  return [head, ['111000111', 'EUR', '20260102', '20260102', '100,00', '70,00', '-30,00', SEPA].join('\t'),
+    ['111000111', 'EUR', '20260103', '20260103', '70,00', '1070,00', '1000,00', SEPA].join('\t')].join('\r\n') + '\r\n';
+})();
+const p4File = (id, o) => ({ id, original_name: id + '.x', mime: 'text/plain', size_bytes: 10, sha256: (id + 'a'.repeat(64)).replace(/[^0-9a-f]/g, 'b').slice(0, 64).padEnd(64, '0'),
+  kind: 'other', status: 'uploaded', parser: null, parser_version: null, error: null, line_count: null, uploaded_at: '2026-12-01T10:00:00Z',
+  processed_at: null, origin: 'app', storage_path: null, onedrive_path: null, doc_date: null, filed_at: null, ...o });
+const p4Seed = db => db.account_identifiers.push({ id: 'i1', account_id: 'a-deb1', kind: 'iban_suffix', value: '000111', created_at: '2026-01-01T00:00:00Z' });
+const p4Writes = rest => rest.log.filter(l => l.method !== 'GET' && l.method !== 'HEAD' && l.table !== undefined).length;
+
+async function inboxFiled(browser) {
+  console.log('\n— P4: Inbox: filed / waiting texts, delete of a filed row');
+  const { page, ctx, rest, errors } = await newPage(browser, { seed: db => {
+    db.inbox_files.push(
+      p4File('fa000001', { original_name: 'receipt-one.jpg', kind: 'receipt', origin: 'desktop', onedrive_path: 'Receipts/2026/12/2026-12-01 Test Shop.jpg', filed_at: '2026-12-02T08:00:00Z', uploaded_at: '2026-12-02T07:00:00Z' }),
+      p4File('fa000002', { original_name: 'photo-two.jpg', storage_path: '2026/fa000002.jpg', uploaded_at: '2026-12-03T07:00:00Z' }),
+      p4File('fa000003', { original_name: 'old-one.csv', kind: 'bank_csv_current', status: 'processed', storage_path: '2026/fa000003.csv', uploaded_at: '2026-11-03T07:00:00Z' }),
+      p4File('fa000004', { original_name: 'invest.pdf', kind: 'investment', onedrive_path: 'Investments/2026/test.pdf', uploaded_at: '2026-12-01T07:00:00Z' }),
+      p4File('fa000005', { original_name: 'doc.pdf', kind: 'document', onedrive_path: 'Documents/2026/doc.pdf', uploaded_at: '2026-11-30T07:00:00Z' }));
+  } });
+  await page.waitForSelector('#addContent .cat-grid');
+  await openInbox(page);
+  await page.waitForSelector('#ibList .bk-acct');
+  const meta = id => page.textContent(`.bk-acct[data-file="${id}"] .ae-meta`);
+  ok(/Receipt · Stored · Filed/.test(await meta('fa000001')), 'filed row says Filed');
+  ok(/Waiting for the desktop/.test(await meta('fa000002')) && !/Filed/.test(await meta('fa000002')), 'photo still in storage: Waiting for the desktop');
+  ok(!/Waiting|Filed/.test(await meta('fa000003')) && /Reconciled/.test(await meta('fa000003')), 'old processed row shows as before');
+  ok(/Investment statement · Stored · Filed/.test(await meta('fa000004')) && /Document · Stored · Filed/.test(await meta('fa000005')), 'new kinds have labels');
+  ok(await page.evaluate(() => ibWhere({ status: 'uploaded', origin: 'desktop', kind: 'other', storage_path: 'desktop/x.csv' }) === 'Waiting to import' && ibWhere({ status: 'uploaded', origin: 'app', kind: 'other', storage_path: '2026/x.csv' }) === null), 'a desktop bank drop not imported yet reads Waiting to import');
+  await page.click('.bk-acct[data-file="fa000001"] > .ae-row');
+  await page.waitForSelector('.bk-acct[data-file="fa000001"] [data-act="delete"]');
+  ok(/In OneDrive: Receipts\/2026\/12\/2026-12-01 Test Shop\.jpg/.test(await page.textContent('.bk-panel')) && !(await page.$('.bk-panel [data-act="reparse"]')), 'panel shows the OneDrive path');
+  const s0 = rest.storage.log.length;
+  await page.click('.bk-acct[data-file="fa000001"] [data-act="delete"]');
+  await page.click('.bk-acct[data-file="fa000001"] [data-act="delete"]');
+  await page.waitForFunction(() => /stays in OneDrive/.test(document.getElementById('toast').textContent));
+  ok(!rest.db.inbox_files.some(f => f.id === 'fa000001') && rest.storage.log.length === s0, 'delete of a filed row: record removed, storage not touched');
+  ok(/Removed from the app\. The file stays in OneDrive\./.test(await page.textContent('#toast')), 'toast says the file stays in OneDrive');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+async function inboxDesktopImport(browser) {
+  console.log('\n— P4: Inbox imports desktop bank drops once');
+  const { page, ctx, rest, errors } = await newPage(browser, { seed: db => {
+    p4Seed(db);
+    db.inbox_files.push(
+      p4File('de000001', { original_name: 'drop-good.tsv', origin: 'desktop', storage_path: 'desktop/de000001.tsv', uploaded_at: '2026-12-05T10:00:00Z' }),
+      p4File('de000002', { original_name: 'drop-money.csv', origin: 'desktop', storage_path: 'desktop/de000002.csv', uploaded_at: '2026-12-05T10:01:00Z' }),
+      p4File('de000003', { original_name: 'drop-odd.csv', origin: 'desktop', storage_path: 'desktop/de000003.csv', uploaded_at: '2026-12-05T10:02:00Z' }),
+      p4File('de000004', { original_name: 'drop-missing.csv', origin: 'desktop', storage_path: 'desktop/de000004.csv', uploaded_at: '2026-12-05T10:03:00Z' }),
+      p4File('de000005', { original_name: 'drop-photo.jpg', origin: 'desktop', storage_path: 'desktop/de000005.jpg', uploaded_at: '2026-12-05T10:04:00Z' }));
+  } });
+  const put = (path, text) => { rest.storage.objects[path] = { body: Buffer.from(text), ct: 'text/plain' }; };
+  put('desktop/de000001.tsv', P4_TSV);
+  put('desktop/de000002.csv', '"DATE","TYPE","FROM","TO","AMOUNT"\r\n"01/01/2026","Expense","x","y","1"\r\n');
+  put('desktop/de000003.csv', 'a;b;c\r\n1;2;3\r\n');
+  put('desktop/de000005.jpg', 'JPEG');
+  await page.waitForSelector('#addContent .cat-grid');
+  await page.click('.nav-btn[data-tab="inbox"]');
+  await page.waitForFunction(() => document.querySelectorAll('.ib-note').length >= 4 && document.querySelector('#rqBox .rq-run') && !document.querySelector('#rqBox .rq-run').disabled);
+  const db = rest.db, row = id => db.inbox_files.find(f => f.id === id);
+  ok(row('de000001').status === 'parsed' && row('de000001').kind === 'bank_csv_current' && row('de000001').parser === 'abn_account' && db.bank_lines.length === 2 && db.bank_lines.every(l => l.file_id === 'de000001' && l.account_id === 'a-deb1'), 'a good drop is imported like an upload: kind set, parsed, lines on the account');
+  ok(row('de000001').storage_path === 'desktop/de000001.tsv' && row('de000001').origin === 'desktop', 'the file keeps its storage path (the desktop files it later)');
+  ok(row('de000002').status === 'failed' && /1Money export/.test(row('de000002').error) && row('de000002').kind === 'other', 'a 1Money export fails with the upload wording');
+  ok(row('de000003').status === 'failed' && /not a recognised bank export/.test(row('de000003').error), 'an unknown header fails with the upload wording');
+  ok(row('de000004').status === 'uploaded' && row('de000005').status === 'uploaded' && row('de000005').kind === 'other', 'a missing object stays waiting; a photo is not touched');
+  const notes = await page.$$eval('.ib-note', e => e.map(x => x.textContent.replace(/\s+/g, ' ')));
+  ok(notes.length === 4 && notes.some(n => /drop-good\.tsv.*Read 2 lines: 2 new/.test(n)) && notes.some(n => /drop-money\.csv.*1Money/.test(n)) && notes.some(n => /drop-odd\.csv.*not a recognised/.test(n)) && notes.some(n => /drop-missing/.test(n)), 'one note per file');
+  ok(/Waiting to import/.test(await page.textContent('.bk-acct[data-file="de000004"] .ae-meta')) && /Waiting for the desktop/.test(await page.textContent('.bk-acct[data-file="de000005"] .ae-meta')), 'meta texts for what is still waiting');
+  ok(db.balance_checks.length > 0 || rest.log.some(l => l.table === 'recon_proposals' || l.table === 'balance_checks'), 'one reconcile run followed the batch');
+  // second open: nothing new, so no write
+  delete rest.storage.objects['desktop/de000004.csv'];
+  await page.click('.nav-btn[data-tab="add"]');
+  const w0 = p4Writes(rest), st0 = rest.storage.log.length;
+  await page.click('.nav-btn[data-tab="inbox"]');
+  await page.waitForSelector('#ibList .bk-acct');
+  await page.waitForTimeout(800);
+  ok(p4Writes(rest) === w0 && db.bank_lines.length === 2, 'a second open writes nothing and adds no lines');
+  ok(errors.length === 0 || errors.every(e => /404|Could not download/.test(e)), 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+async function inboxReparseOneDrive(browser) {
+  console.log('\n— P4: Re-parse reads a filed bank file from OneDrive (Graph stubbed)');
+  const { page, ctx, rest, errors } = await newPage(browser, { seed: db => {
+    p4Seed(db);
+    db.inbox_files.push(p4File('rp000001', { original_name: 'filed-bank.tsv', kind: 'bank_csv_current', status: 'failed', error: 'x', origin: 'desktop',
+      onedrive_path: 'Bank statements/Test Account/2026/2026-01 test.tsv', filed_at: '2026-12-02T08:00:00Z' }));
+  } });
+  await page.waitForSelector('#addContent .cat-grid');
+  await openInbox(page);
+  await page.click('.bk-acct[data-file="rp000001"] > .ae-row');
+  await page.waitForSelector('.bk-panel [data-act="reparse"]');
+  const db = rest.db;
+  await page.click('.bk-panel [data-act="reparse"]');
+  await page.waitForFunction(() => /Connect OneDrive under Settings/.test(document.getElementById('toast').textContent));
+  ok(/Connect OneDrive under Settings → imports to re-read this file/.test(await page.textContent('#toast')) && db.bank_lines.length === 0, 'no OneDrive sign-in: the toast, nothing written');
+  const calls = [];
+  await page.route('https://graph.microsoft.com/**', route => {
+    const req = route.request(), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
+    calls.push({ url: req.url(), auth: req.headers()['authorization'] });
+    return route.fulfill({ status: 200, headers: h, contentType: 'text/plain', body: P4_TSV });
+  });
+  await page.evaluate(() => { window.getODToken = async () => 'test-token'; });
+  await page.waitForFunction(() => !document.querySelector('.bk-panel [data-act="reparse"]:disabled'));
+  await page.click('.bk-panel [data-act="reparse"]');
+  await page.waitForFunction(() => /Re-parsed/.test(document.getElementById('toast').textContent));
+  ok(calls.length === 1 && calls[0].url === 'https://graph.microsoft.com/v1.0/me/drive/root:/Finanzas/Bank%20statements/Test%20Account/2026/2026-01%20test.tsv:/content' && calls[0].auth === 'Bearer test-token', 'Graph read of Finanzas/<path>, each segment encoded, with the existing token');
+  ok(db.bank_lines.length === 2 && db.bank_lines.every(l => l.account_id === 'a-deb1') && db.inbox_files[0].status === 'parsed' && db.inbox_files[0].storage_path === null, 'lines imported from the OneDrive copy; the row stays filed (no storage path)');
+  ok(!rest.storage.log.some(l => l.method === 'POST'), 'nothing was uploaded to storage');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
 }
 
 
@@ -2379,7 +2516,7 @@ async function managedAccounts(browser) {
   ok(await page.evaluate(async () => (await loadAccounts()).every(a => a.in_net_worth !== false)), 'loadAccounts() (what every total reads) holds no managed account');
   await page.click('.nav-btn[data-tab="balances"]'); await page.waitForSelector('.ov-card');
   ok(/107\.780/.test(await hero()) && !(await page.$$eval('.ov-head', h => h.some(x => /Managed/.test(x.textContent)))), 'Balances: total unchanged, no managed card by default');
-  await page.click('.nav-btn[data-tab="runway"]'); await page.waitForSelector('#runwayContent .rw-top');
+  await page.click('.nav-btn[data-tab="runway"]'); await page.waitForSelector('#rwHeroCard');
   const rwText = await page.textContent('#runwayContent');
   ok(!/7\.777|8\.777/.test(rwText), 'Runway: a managed account is never counted');
   await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#managedToggle');
@@ -2690,46 +2827,136 @@ async function activityTab(browser) {
   await ctx.close();
 }
 
+// Synthetic extras for Runway v3: a mortgage payment, spending and an investment value row in the past months.
+function seedRunway(db) {
+  seedPlanned(db);
+  const { syncTx } = require('./fake-rest');
+  const tx = o => db.transactions.push(syncTx(db, { id: require('crypto').randomUUID(), type: 'Expense', account_id: 'a-deb1', sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null,
+    source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z', ...o }));
+  tx({ date: '2026-08-05', amount: 1900, category: 'Super' }); tx({ date: '2026-08-01', amount: 600, category: 'Mortgage Principal' }); tx({ date: '2026-08-01', amount: 400, category: 'Mortgage Interest' });
+  tx({ date: '2026-09-07', amount: 1300, category: 'Super' }); tx({ date: '2026-10-07', amount: 1000, category: 'Super' }); tx({ date: '2026-11-07', amount: 900, category: 'Super' });
+  db.accounts.find(a => a.id === 'a-brk').balance = 120000;
+  [['2026-08-31', 100000], ['2026-09-30', 104000], ['2026-10-31', 112000]].forEach(([date, amount]) => db.account_history.push({ id: 'h-' + date, account_id: 'a-brk', date, kind: 'value', amount, note: null }));
+}
 async function runwayV2(browser) {
-  console.log('\n— Runway v2: cash first, then withdrawals');
-  const { page, ctx, errors, rest } = await newPage(browser, { now: NOW_MV, seed: seedPlanned, deviceScaleFactor: 2 });
+  console.log('\n— Runway v3: hero, levers, charts, table');
+  const { page, ctx, errors, rest } = await newPage(browser, { now: NOW_MV, seed: seedRunway, deviceScaleFactor: 2 });
   const txt = async sel => (await page.textContent(sel)).replace(/\s+/g, ' ').trim();
-  await page.click('.nav-btn[data-tab="runway"]'); await page.waitForSelector('#runwayContent .rw-top'); await settle(page);
+  const D = f => page.evaluate(f);
+  await page.click('.nav-btn[data-tab="runway"]'); await page.waitForSelector('#rwHeroCard'); await settle(page);
   await page.waitForFunction(() => !document.getElementById('toast').classList.contains('show'), null, { timeout: 6000 });   // the "expected entries added" toast would sit on the screenshots
-  const cells = await page.$$eval('.rw-cell', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  ok(cells.length === 4 && cells.every(c => /^\d+\+? mo ?(until [A-Z][a-z]{2} \d{4}|10\+ years|not next month)$/.test(c)), `2 × 2 grid: months and "until" in each cell (${cells.join(' | ')})`);
-  const heads = await page.$$eval('.rw-ch, .rw-rh', e => e.map(x => x.textContent.trim()).join());
-  ok(heads === 'Plan,Pace,Base,Cautious', `grid headings: Plan / Pace across, Base / Cautious down (${heads})`);
-  const cash = await txt('#rwCash'), next = await txt('#rwNext');
-  ok(/^Cash runs out: /.test(cash), `a "Cash runs out" line (${cash})`);
-  ok(/^Next withdrawal: ~[\d.]+ €?, request by (Mon|Tue|Wed|Thu|Fri) \d+ [A-Z][a-z]{2} \(Base · Pace\)$/.test(next) || /^No withdrawal needed yet/.test(next), `next withdrawal line (${next})`);
-  ok(/no salary/.test(await txt('#rwAssume')) && /10 working days/.test(await txt('#rwAssume')), 'Assumptions line lists no salary and the working days');
+  const big = await txt('#rwBig'), until = await txt('#rwUntil'), paceH = await txt('#rwPaceHero');
+  ok(/^(\d+\+?) months?$/.test(big) && /^(until [A-Z][a-z]{2} \d{4}|10\+ years|not next month) · at your target$/.test(until), `hero: months + until at target (${big} / ${until})`);
+  ok(/^At recent pace \(3 months\): \d+\+? months? \(/.test(paceH), `hero: at recent pace (3 months) line (${paceH})`);
+  ok(!await page.$('.rw-grid') && !await page.$('.rw-cell'), 'the 2 × 2 grid is gone');
+  ok(await page.evaluate(() => RW.scen === 'base') && await page.$eval('[data-scen="base"]', b => b.classList.contains('on')), 'Base | Cautious switch on the card, Base by default');
+  // hero colour thresholds
+  const tone = () => page.$eval('#rwHeroCard', e => e.dataset.tone);
+  const setMoney = async (cash, inv) => { await page.evaluate(([c, i]) => { RW.d.money = { ...RW.d.money, cash: c, investments: i }; rwCalc(); rwRenderDyn(); }, [cash, inv]); };
+  const baseTarget = await D(() => RW.d.target);
+  await setMoney(0, 3000);   ok(await tone() === 'red' && /^#dc2626$|rgb\(220, 38, 38\)/.test(await page.$eval('#rwHeroCard', e => e.style.backgroundColor) === '' ? '' : await page.$eval('#rwHeroCard', e => e.style.backgroundColor.replace('rgb(220, 38, 38)', '#dc2626'))), 'under 6 months: red hero');
+  await D(() => { RW.d.money = { ...RW.d.money, cash: 0, investments: 0 }; });
+  const monthly = await D(() => RW.d.target + RW.d.mortgage);
+  await setMoney(0, Math.round(monthly * 8)); ok(await tone() === 'amber', `6–11 months: amber hero (${await txt('#rwBig')})`);
+  await setMoney(0, Math.round(monthly * 40)); ok(await tone() === 'normal', `12+ months: normal hero (${await txt('#rwBig')})`);
+  await D(() => { loadRunway(); }); await page.waitForSelector('#rwHeroCard'); await settle(page);
+  // levers
+  ok(await page.inputValue('#rwTarget') !== '' && /^\+ mortgage ~.+\/month, fixed$/.test(await txt('#rwMtg')) && /^= .+\/month going out$/.test(await txt('#rwTotal')), `levers: target, fixed mortgage line, total (${await txt('#rwMtg')} · ${await txt('#rwTotal')})`);
+  const mtg = await D(() => RW.d.mortgage); ok(Math.abs(mtg - 1000) < 0.01, `mortgage = last complete month's principal + interest (${mtg})`);
+  ok(await page.$eval('#rwTarget', e => e.readOnly === false) && await page.$eval('#rwReset', e => e.hidden), 'target is editable; "Reset to budget" hidden while it is the budget');
+  const plan = await D(() => RW.d.planSpend); ok(Math.abs(await page.inputValue('#rwTarget') - Math.round(plan)) < 1, `target defaults to the budget plan (${plan})`);
+  const before = await txt('#rwBig'), j1 = await D(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)));
+  await page.fill('#rwTarget', '9000'); await settle(page);
+  const after = await txt('#rwBig');
+  ok(after !== before && /^= .*10\.000/.test(await txt('#rwTotal')), `typing a target updates the hero and the total at once (${before} → ${after}; ${await txt('#rwTotal')})`);
+  ok((await D(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)))) !== j1, 'the money journey chart follows the target');
+  ok(!await page.$eval('#rwReset', e => e.hidden), '"Reset to budget" appears');
+  await page.waitForTimeout(800);
+  let saved = JSON.parse(rest.db.app_settings.find(r => r.key === 'runway_settings').value);
+  ok(saved.target === 9000 && !('paceWin' in saved) && !('income' in saved), `the target is saved in runway_settings (${JSON.stringify(saved)})`);
+  await page.click('#rwReset'); await settle(page);
+  ok(await txt('#rwBig') === before && Math.abs(await page.inputValue('#rwTarget') - Math.round(plan)) < 1, 'Reset to budget brings the first numbers back');
+  // pace tiles (19c): three tiles, no pills, nothing to tap
+  ok(!await page.$('.rw-pill') && !await page.$('[data-pace]') && !await page.$('#rwPaceLine'), 'no pace pills, no "Recent pace: ..." line');
+  const tiles = await page.$$eval('.rw-tile', e => e.map(x => ({ win: x.dataset.win, tone: x.dataset.tone, top: Math.round(x.getBoundingClientRect().top), w: Math.round(x.getBoundingClientRect().width), text: x.innerText.replace(/\s+/g, ' ').trim() })));
+  ok(tiles.map(x => x.win).join() === '1,3,6' && new Set(tiles.map(x => x.top)).size === 1, `three tiles 1 / 3 / 6 side by side (${tiles.map(x => x.w).join('/')} px wide)`);
+  ok(tiles.every(x => /^(Last month|Last \d+ months) [\d.]+ ?€?\/mo \d+\+? months? (until [A-Z][a-z]{2} \d{4}|10\+ years|not next month)/i.test(x.text) || /No data yet/i.test(x.text)), `each tile: window, pace, months, until (${tiles.map(x => x.text).join(' | ')})`);
+  ok(/only 3 months of data/i.test(tiles[2].text) && !/only/i.test(tiles[0].text + tiles[1].text), 'the 6-month tile says "only 3 months of data" (the seed has 3 complete months)');
+  const tp = await D(() => RW.d.tiles.map(t => Math.round(t.spend)));
+  const oct = await D(() => nwMonthFlow([], RW.d.expPace['Oct-26']).spend), three = await D(() => ['Ago-26', 'Sep-26', 'Oct-26'].reduce((x, k) => x + nwMonthFlow([], RW.d.expPace[k]).spend, 0) / 3);
+  ok(Math.abs(tp[0] - oct) < 1 && Math.abs(tp[1] - three) < 1 && tp[0] !== tp[1] && Math.abs(tp[2] - three) < 1, `tile paces: last month ${tp[0]}, 3 months ${tp[1]}, 6 months ${tp[2]} (3 months of data)`);
+  ok((await txt('#rwPaceHero')).replace(/.*: /, '') === (await txt('.rw-tile[data-win="3"] .rw-tile-r')) + ' (' + (await txt('.rw-tile[data-win="3"] .rw-tile-u')) + ')', 'the 3-month tile matches the hero pace line');
+  const tBase = await page.$$eval('.rw-tile-r', e => e.map(x => x.textContent).join());
+  await page.click('[data-scen="cautious"]'); await settle(page);
+  ok(await page.$$eval('.rw-tile-r', e => e.map(x => x.textContent).join()) !== tBase, 'the tiles follow Base | Cautious');
+  await page.click('[data-scen="base"]'); await settle(page);
+  await D(() => { RW.d.expPace = {}; rwCalc(); rwRenderDyn(); });
+  ok(await page.$$eval('.rw-tile', e => e.every(x => /No data yet/.test(x.textContent))), 'no complete month: every tile says "No data yet"');
+  await D(() => { loadRunway(); }); await page.waitForSelector('#rwHeroCard'); await settle(page);
+  await page.waitForTimeout(800); saved = JSON.parse(rest.db.app_settings.find(r => r.key === 'runway_settings').value);
+  ok(!('paceWin' in saved), 'no pace window is saved');
+  // scenario switch
+  const baseBig = await txt('#rwBig'), b1 = await D(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)));
+  await page.click('[data-scen="cautious"]'); await settle(page);
+  ok(await page.evaluate(() => RW.scen === 'cautious') && (await D(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)))) !== b1, `Cautious changes the numbers and the chart (${baseBig} → ${await txt('#rwBig')})`);
+  await page.click('[data-scen="base"]'); await settle(page);
+  // next withdrawal
+  const next = await txt('#rwNext');
+  ok(/^Next withdrawal from the investments: ~[\d.]+ €?, request by (Mon|Tue|Wed|Thu|Fri) \d+ [A-Z][a-z]{2}$/.test(next) || /^No withdrawal needed yet/.test(next), `next withdrawal line (${next})`);
+  // charts
+  const c1 = await D(() => runwayChart.config.data.datasets.map(d => d.label));
+  ok(c1.join() === 'At target,At recent pace,First withdrawal', `chart 1: at target, at recent pace, one first-withdrawal marker, no past line (${c1.join()})`);
+  const c1d = await D(() => ({ labels: runwayChart.config.data.labels, t: runwayChart.config.data.datasets[0].data, w: runwayChart.config.data.datasets[2].data, now: RW.d.money.cash + RW.d.money.investments, start: RW.d.startMonth }));
+  const nextShort = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'].length && await D(() => rwShort(RW.d.startMonth));
+  ok(c1d.labels[0] === 'Today' && c1d.labels[1] === nextShort && Math.abs(c1d.t[0] - c1d.now) < 0.01, `chart 1 starts with Today, then the month after today (${c1d.labels.slice(0, 3).join(', ')})`);
+  ok(c1d.w.filter(v => v != null).length <= 1, `at most one withdrawal marker (${c1d.w.filter(v => v != null).length})`);
+  await D(() => { RW.d.money = { ...RW.d.money, cash: 0, investments: 100000 }; rwCalc(); rwRenderDyn(); });
+  const w1 = await D(() => runwayChart.config.data.datasets[2].data.map((v, i) => v != null ? i : -1).filter(i => i >= 0));
+  ok(w1.length === 1 && w1[0] === 1, `with no cash the single marker sits on the first month (${w1})`);
+  await D(() => { loadRunway(); }); await page.waitForSelector('#rwHeroCard'); await settle(page);
+  const c2 = await D(() => ({ labels: runwayChart && rwActualChart.config.data.labels.length, ds: rwActualChart.config.data.datasets.map(d => d.label + '/' + d.type + (d.stack ? '/' + d.stack : '')), mort: rwActualChart.config.data.datasets[0].data, spend: rwActualChart.config.data.datasets[1].data, tgt: rwActualChart.config.data.datasets[2].data }));
+  ok(c2.ds.join() === 'Mortgage/bar/s,Spending/bar/s,Target/line', `chart 2: stacked mortgage block + spending bars + target line (${c2.ds.join()})`);
+  ok(c2.mort.slice(0, 4).every(v => Math.abs(v - 1000) < 0.01) && Math.abs(c2.spend[0] - 1900) < 0.01, `chart 2: mortgage block ${c2.mort[0]} under each bar, spending without it (${c2.spend.slice(0, 4).join()})`);
+  ok(await D(() => rwActualChart.config.data.datasets[0].backgroundColor.some(c => /0\.35/.test(c))), 'chart 2: future months are faded bars at target');
+  // table
+  const rows = await page.$$eval('#rwTable tbody tr', e => e.map(r => r.dataset.row || 'more'));
+  const now = rows.indexOf('now');
+  ok(now > 0 && rows.slice(0, now).every(r => r === 'past') && rows.slice(now + 1).some(r => r === 'future') && rows.filter(r => r === 'now').length === 1, `table: past rows, one NOW row, then projected rows (${rows.length} rows, NOW at ${now})`);
+  ok(rows.length <= 36 + now + 2, 'projection capped at 36 rows');
+  const hdr = await page.$$eval('#rwTable thead th', e => e.map(x => x.textContent.trim()).join('|'));
+  ok(hdr === 'Month|Money|Spend|Mortg.|vs target / bills|Withdr.', `table columns (${hdr})`);
+  const nowCells = await page.$$eval('#rwTable tr[data-row="now"] td', e => e.map(x => x.textContent.trim()));
+  ok(nowCells[0] === 'NOW' && /\d/.test(nowCells[1]) && nowCells.slice(2).every(x => x === ''), `NOW row: only NOW and the total money (${nowCells.join('|')})`);
+  const today = await txt('#rwToday'); ok(/^Today: bank [\d.,−-]+ ?€? · owed on cards [\d.,−-]+ ?€? · investments [\d.,−-]+/.test(today) && !/cash/.test(today), `Today line: bank · owed on cards · investments (${today})`);
+  ok(!await page.$('#rwNeg'), 'no "cards owed are more than the bank" line while cash is positive');
+  await D(() => { RW.d.money = { ...RW.d.money, cash: -500, owed: 900 }; rwRenderDyn(); });
+  ok(/more than the bank: the next withdrawal covers that too/.test(await txt('#rwNeg')), 'cash below zero adds the cards-owed line');
+  await D(() => { loadRunway(); }); await page.waitForSelector('#rwHeroCard'); await settle(page);
+  const pastVs = await page.$$eval('#rwTable tr[data-row="past"] td:nth-child(5)', e => e.map(x => x.textContent.trim()));
+  ok(pastVs.length > 0 && pastVs.every(x => /^(over \d+|under \d+|on target)$/.test(x)) && pastVs.some(x => /^over/.test(x)), `past rows say over / under / on target, never a bare + (${pastVs.join(', ')})`);
+  ok(!(await page.$$eval('#rwTable td', e => e.some(x => /^[+−]\s?\d/.test(x.textContent.trim())))), 'no cell starts with a bare + or −');
+  ok(await page.$$eval('#rwTable tr[data-row="past"] td:nth-child(5)', e => e.some(x => x.style.color === 'var(--red)' && /^over/.test(x.textContent))) && await page.$$eval('#rwTable tr[data-row="past"] td:nth-child(5)', e => e.filter(x => /^under/.test(x.textContent)).every(x => x.style.color === 'var(--muted)')), 'over is red, under is muted');
+  const futBills = await page.$$eval('#rwTable tr[data-row="future"] td:nth-child(5)', e => e.map(x => x.textContent.trim()));
+  ok(futBills.length > 0 && futBills.some(x => /[A-Za-z]/.test(x) && /\d/.test(x)) && futBills.every(x => x === '—' || /[A-Za-z]/.test(x)), `future rows list the yearly bills due (${futBills.filter(x => x !== '—').slice(0, 3).join(' | ')})`);
+  ok(/Future months: your target \+ the mortgage \+ yearly bills in their month − tax refund\./.test(await txt('#rwTable + div')), 'table foot explains the future months');
+  ok(/no salary/.test(await txt('#rwAssume')) && /tax refund|recurring income/.test(await txt('#rwAssume')) && /10 working days/.test(await txt('#rwAssume')) && /recent pace = last 3 months/.test(await txt('#rwAssume')) && /amount unknown/.test(await txt('#rwAssume')), 'Assumptions line: no salary, tax refund, working days, unknown bills');
   ok(!/7\.777|8\.777/.test(await txt('#runwayContent')), 'a managed account is not in the money');
-  const labels0 = await page.evaluate(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)));
-  ok(await page.evaluate(() => runwayChart.config.data.datasets.length === 2 && RW.scen === 'base' && RW.basis === 'pace'), 'chart: cash and investments, Base · Pace by default');
-  await page.click('[data-scen="cautious"]');
-  ok(await page.evaluate(() => RW.scen === 'cautious') && (await page.evaluate(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)))) !== labels0, 'toggle Cautious redraws the chart with other numbers');
-  const l1 = await page.evaluate(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)));
-  await page.click('[data-basis="plan"]');
-  ok((await page.evaluate(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)))) !== l1 && await page.$eval('[data-basis="plan"]', b => b.classList.contains('on')), 'toggle Plan redraws it again');
-  await page.click('[data-scen="base"]'); await page.click('[data-basis="pace"]');
   ok((await fitsPhone(page)).length === 0, `Runway fits the phone (${(await fitsPhone(page)).join('; ')})`);
-  await shot(page, 'runway-top');
-  await page.evaluate(() => document.getElementById('runwayCanvas').scrollIntoView({ block: 'center' })); await settle(page);
-  await shot(page, 'runway-chart');
-  // settings sheet
+  await page.evaluate(() => window.scrollTo(0, 0)); await shot(page, 'runway-top');
+  await page.evaluate(() => document.getElementById('runwayCanvas').scrollIntoView({ block: 'start' })); await settle(page); await shot(page, 'runway-charts');
+  await page.evaluate(() => document.getElementById('rwTable').scrollIntoView({ block: 'start' })); await settle(page); await shot(page, 'runway-table');
+  // settings sheet: no income field
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.click('#rwGear'); await page.waitForSelector('#rwSheet.open');
-  ok(await page.inputValue('#rwS_base') === '5' && await page.inputValue('#rwS_caut') === '3' && await page.inputValue('#rwS_hair') === '15' && await page.inputValue('#rwS_buf') === '300' && await page.inputValue('#rwS_days') === '10' && await page.inputValue('#rwS_inc') === '', 'sheet shows the defaults (5 / 3 / 15 / 300 / 10 / automatic income)');
+  ok(await page.inputValue('#rwS_base') === '5' && await page.inputValue('#rwS_caut') === '3' && await page.inputValue('#rwS_hair') === '15' && await page.inputValue('#rwS_buf') === '300' && await page.inputValue('#rwS_days') === '10' && !await page.$('#rwS_inc'), 'sheet shows growth / drop / buffer / working days; no income field');
   ok((await fitsPhone(page)).length === 0, 'the sheet fits the phone');
-  await shot(page, 'runway-settings');
   await page.fill('#rwS_buf', 'abc'); await page.click('#rwSave');
-  ok(/Buffer/.test(await txt('#rwErr')) && !rest.db.app_settings.some(r => r.key === 'runway_settings'), 'a bad number is refused with a message and nothing is saved');
-  await page.fill('#rwS_buf', '500'); await page.fill('#rwS_inc', '400'); await page.fill('#rwS_days', '5'); await page.fill('#rwS_base', '7');
+  ok(/Buffer/.test(await txt('#rwErr')), 'a bad number is refused with a message');
+  await page.fill('#rwS_buf', '500'); await page.fill('#rwS_days', '5'); await page.fill('#rwS_base', '7');
   await page.click('#rwSave'); await page.waitForFunction(() => !document.getElementById('rwSheet').classList.contains('open')); await settle(page);
-  const saved = JSON.parse(rest.db.app_settings.find(r => r.key === 'runway_settings').value);
-  ok(saved.buffer === 500 && saved.income === 400 && saved.workdays === 5 && Math.abs(saved.baseRate - 0.07) < 1e-9, `settings saved in app_settings.runway_settings (${JSON.stringify(saved)})`);
-  ok(/income 400\/month/.test(await txt('#rwAssume')) || /income 400,00/.test(await txt('#rwAssume')) || /400/.test(await txt('#rwAssume')), 'the Assumptions line follows the new income');
-  await page.keyboard.press('Tab');
+  saved = JSON.parse(rest.db.app_settings.find(r => r.key === 'runway_settings').value);
+  ok(saved.buffer === 500 && saved.workdays === 5 && Math.abs(saved.baseRate - 0.07) < 1e-9 && !('paceWin' in saved) && !('income' in saved), `settings saved in app_settings.runway_settings (${JSON.stringify(saved)})`);
+  ok(/500/.test(await txt('#rwAssume')), 'the Assumptions line follows the new buffer');
   await page.click('#rwGear'); await page.waitForSelector('#rwSheet.open'); await page.keyboard.press('Escape');
   ok(!(await page.evaluate(() => document.getElementById('rwSheet').classList.contains('open'))), 'Escape closes the sheet');
   ok(errors.length === 0, `no JS errors (${errors.join('; ')})`);
@@ -2878,7 +3105,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

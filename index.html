@@ -531,15 +531,23 @@
     /* ── Runway (item 19) ── */
     .rw-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
     .rw-gear { width:36px; height:36px; border-radius:50%; border:none; background:var(--bg); color:var(--muted); font-size:var(--fs-md); cursor:pointer; }
-    .rw-grid { display:grid; grid-template-columns:auto 1fr 1fr; gap:6px 8px; align-items:center; margin-bottom:12px; }
-    .rw-ch { font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:var(--muted); text-align:center; }
-    .rw-rh { font-size:var(--fs-xs); font-weight:600; color:var(--muted); padding-right:2px; }
-    .rw-cell { background:var(--bg); border-radius:10px; padding:10px 6px; text-align:center; min-width:0; }
-    .rw-n { font-size:var(--fs-lg); font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:-0.02em; line-height:1.1; }
-    .rw-mo { font-size:var(--fs-xs); font-weight:600; color:var(--muted); }
-    .rw-u { font-size:var(--fs-xs); color:var(--muted); margin-top:3px; }
+    .rw-sw { display:inline-flex; background:rgba(255,255,255,0.2); border-radius:999px; padding:2px; margin-left:auto; margin-right:8px; }
+    .rw-sw button { border:none; background:none; color:#fff; font:inherit; font-size:var(--fs-xs); font-weight:600; padding:5px 12px; border-radius:999px; cursor:pointer; min-height:30px; }
+    .rw-sw button.on { background:#fff; color:#111827; }
     .rw-line { font-size:var(--fs-sm); margin-top:6px; line-height:1.4; }
     .rw-mut { color:var(--muted); font-size:var(--fs-xs); }
+    .rw-fixed { font-size:var(--fs-sm); color:var(--muted); margin:-2px 0 6px; font-variant-numeric:tabular-nums; }
+    .rw-total { color:var(--text); font-weight:700; margin-bottom:12px; }
+    .rw-tiles { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; margin-top:4px; }
+    .rw-tile { border:1.5px solid var(--border); border-radius:12px; padding:8px 6px; text-align:center; min-width:0; background:var(--card); }
+    .rw-tile[data-tone="red"] { border-color:#dc2626; } .rw-tile[data-tone="amber"] { border-color:#d97706; }
+    .rw-tile-h { font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; color:var(--muted); }
+    .rw-tile-p { font-size:var(--fs-sm); font-weight:600; font-variant-numeric:tabular-nums; margin-top:2px; } .rw-tile-p small { color:var(--muted); font-weight:400; }
+    .rw-tile-r { font-size:var(--fs-md); font-weight:800; margin-top:4px; }
+    .rw-tile[data-tone="red"] .rw-tile-r { color:#dc2626; } .rw-tile[data-tone="amber"] .rw-tile-r { color:#d97706; }
+    .rw-tile-u, .rw-tile-n { font-size:var(--fs-2xs); color:var(--muted); margin-top:2px; line-height:1.3; }
+    .rw-link { border:none; background:none; color:var(--accent); font:inherit; font-size:var(--fs-xs); text-decoration:underline; cursor:pointer; padding:4px 0 4px 6px; }
+    .rw-link[hidden] { display:none; }
     .rw-assume { font-size:var(--fs-xs); color:var(--muted); line-height:1.5; margin:4px 2px 16px; }
     .rw-f { display:block; margin-bottom:12px; font-size:var(--fs-sm); }
     .rw-f span { display:block; font-weight:600; margin-bottom:4px; }
@@ -3502,8 +3510,11 @@ function dbtDeltas(tx, ids) {
 // Runway (docs/dashboard-plan.md item 19): with no income, how many months can the money last? Cash is spent first, then the
 // investments are drawn down month by month. Pure: ISO dates, 'YYYY-MM' months, EUR numbers. Uses plBills / plAlive / plUnknown (<planned-pure>),
 // recurringOccurrences / rcAddDays / rcDays (<recurring-pure>), nwMonthFlow (<nwflow-pure>), incKind (<inc-pure>), budYearPlan (<budget-pure>).
+// Item 19b: the target (spending without the mortgage) and the recent pace are both given without the mortgage; the last month's mortgage is added on top.
 const RW_MAX = 120;      // the result stops at 10 years
-const RW_DEFAULTS = { baseRate: 0.05, cautiousRate: 0.03, haircut: 0.15, buffer: 300, income: null, workdays: 10 };   // income null = worked out from the data
+const RW_DEFAULTS = { baseRate: 0.05, cautiousRate: 0.03, haircut: 0.15, buffer: 300, workdays: 10, target: null };   // target null = the budget plan; no income setting (item 19b); an old saved paceWin is ignored (19c)
+const RW_PACE_WINS = [1, 3, 6];   // the three pace tiles (19c); the hero uses 3
+const RW_HERO_WIN = 3;
 const rwIdx  = mk => { const [y, m] = mk.split('-').map(Number); return y * 12 + m - 1; };
 const rwMk   = i => `${String(Math.floor(i / 12)).padStart(4, '0')}-${String(i % 12 + 1).padStart(2, '0')}`;
 const rwNextMonth = todayISO => rwMk(rwIdx(todayISO.slice(0, 7)) + 1);
@@ -3513,7 +3524,8 @@ function rwSettings(raw) {
   let o = raw; if (typeof raw === 'string') { try { o = JSON.parse(raw); } catch(e) { o = {}; } }
   o = o && typeof o === 'object' ? o : {}; const D = RW_DEFAULTS;
   return { baseRate: rwNum(o.baseRate, -0.5, 0.5, D.baseRate), cautiousRate: rwNum(o.cautiousRate, -0.5, 0.5, D.cautiousRate), haircut: rwNum(o.haircut, 0, 1, D.haircut),
-    buffer: rwNum(o.buffer, 0, 1e7, D.buffer), income: o.income == null || o.income === '' ? null : rwNum(o.income, 0, 1e7, null), workdays: Math.round(rwNum(o.workdays, 0, 60, D.workdays)) };
+    buffer: rwNum(o.buffer, 0, 1e7, D.buffer), workdays: Math.round(rwNum(o.workdays, 0, 60, D.workdays)),
+    target: o.target == null || o.target === '' ? null : rwNum(o.target, 0, 1e7, null) };
 }
 // Money today. Only EUR accounts that count (in_net_worth, not archived: managed money is never in). Cash = debit + savings, minus what is owed
 // on credit cards and debt trackers (credit-card-type accounts: their balance is negative when owed, so it is simply added). Investments = investment accounts.
@@ -3523,14 +3535,14 @@ function rwMoney(accounts) {
   const owed = -sum(a => a.type === 'credit_card');
   return { cash: sum(a => a.type === 'debit' || a.type === 'savings') - owed, investments: sum(a => a.type === 'investment'), owed };
 }
-// Planned yearly bills (known amounts) by month 'YYYY-MM' between two dates; bills of unknown amount are listed, not counted.
+// Planned yearly bills (known amounts) by month 'YYYY-MM' between two dates, with their names per month (19c); bills of unknown amount are listed, not counted.
 function rwBills(rules, fromISO, toISO) {
-  const byMonth = {}, unknown = [];
+  const byMonth = {}, names = {}, unknown = [];
   plBills(rules).filter(r => r.type === 'Expense' && plAlive(r, fromISO)).forEach(r => {
     if (plUnknown(r)) { unknown.push(plName(r)); return; }
-    recurringOccurrences(r, fromISO, toISO).forEach(d => { const mk = d.slice(0, 7); byMonth[mk] = (byMonth[mk] || 0) + (+r.amount || 0); });
+    recurringOccurrences(r, fromISO, toISO).forEach(d => { const mk = d.slice(0, 7); byMonth[mk] = (byMonth[mk] || 0) + (+r.amount || 0); (names[mk] = names[mk] || []).push({ name: plName(r), amount: +r.amount || 0 }); });
   });
-  return { byMonth, unknown };
+  return { byMonth, names, unknown };
 }
 // Regular income that continues (recurring Income rules, cash income only: no interest, no market gains) by month 'YYYY-MM'.
 function rwIncomeRules(rules, fromISO, toISO) {
@@ -3595,14 +3607,64 @@ function rwSimulate(p) {
   const first = rows.find(r => r.w > 0) || null;
   return { rows, lasts, capped: lasts >= RW_MAX, untilMk: lasts > 0 ? rows[lasts - 1].mk : null, cashOut: first ? first.mk : null, firstWithdrawal: first ? { mk: first.mk, amount: first.w } : null, start: { cash: p.cash, inv: p.inv } };
 }
-// The four runs: Base / Cautious × Plan / Pace. Cautious = investments −haircut at the start and the lower growth.
-// m = { cash, investments, mortgage, cardPay, plan, pace (spending per month, mortgage not included), bills, incomeBy, incomeFlat, startMonth }.
+// The four runs: Base / Cautious × At target / At pace. Cautious = investments −haircut at the start and the lower growth.
+// m = { cash, investments, mortgage (last complete month, fixed), cardPay, target (spending per month, mortgage excluded), pace { spend (mortgage excluded) }, bills, incomeBy, incomeFlat, startMonth }.
 function rwRun(m, st) {
   const common = { cash: m.cash, bills: m.bills, incomeBy: m.incomeBy, incomeFlat: m.incomeFlat, fixed: m.mortgage + m.cardPay, buffer: st.buffer, startMonth: m.startMonth };
-  const planOut = m.plan + m.mortgage, paceOut = m.pace.spend + m.pace.mortgage;   // Plan: budget + last month's mortgage; Pace: the 3-month average of both
+  const targetOut = m.target + m.mortgage, paceOut = m.pace.spend + m.mortgage;   // the mortgage is added on top of both
   const run = (rate, haircut, outBase) => rwSimulate({ ...common, rate, inv: m.investments * (1 - haircut), outBase });
-  return { base: { plan: run(st.baseRate, 0, planOut), pace: run(st.baseRate, 0, paceOut) },
-           cautious: { plan: run(st.cautiousRate, st.haircut, planOut), pace: run(st.cautiousRate, st.haircut, paceOut) } };
+  return { base: { target: run(st.baseRate, 0, targetOut), pace: run(st.baseRate, 0, paceOut) },
+           cautious: { target: run(st.cautiousRate, st.haircut, targetOut), pace: run(st.cautiousRate, st.haircut, paceOut) } };
+}
+// The three pace tiles (19c): for each window of 1 / 3 / 6 complete months, the pace (mortgage excluded) and the result of the four-run engine at that pace.
+// m = the rwRun input (its own pace is replaced); expPace = expense rows by 'Ene-26' key without planned bills. n = months of data really used (fewer than the window = "only N months").
+function rwPaceTiles(m, st, expPace, todayMk) {
+  return RW_PACE_WINS.map(win => {
+    const months = rwLastMonths(expPace, todayMk, win), pace = rwPace(expPace, months);
+    if (!months.length) return { win, n: 0, spend: 0, base: null, cautious: null };
+    const r = rwRun({ ...m, pace }, st);
+    return { win, n: months.length, spend: pace.spend, base: r.base.pace, cautious: r.cautious.pace };
+  });
+}
+// A past month against the target in words, never a bare sign (19c).
+function rwVsWord(v) { return Math.abs(v) < 0.5 ? { text: 'on target', tone: '' } : v > 0 ? { text: 'over ' + Math.round(v), tone: 'over' } : { text: 'under ' + Math.round(-v), tone: 'under' }; }
+// Hero colour: red under 6 months, amber under 12, otherwise the normal hero colour ('').
+const rwTone = lasts => lasts < 6 ? 'red' : lasts < 12 ? 'amber' : '';
+// Past months for the table and charts. expByMonth = every expense row by 'Ene-26' key (planned bills included: it is what was spent);
+// months = those keys, oldest first; moneyByYm = { 'YYYY-MM': { cash, inv, money } | null }. Spending is without the mortgage (the Cash flow rule).
+function rwPast(expByMonth, months, moneyByYm, target) {
+  return months.map(mk => {
+    const f = nwMonthFlow([], expByMonth[mk] || []), ym = rwMkIdx(mk), key = rwMk(ym), mo = (moneyByYm || {})[key] || null;
+    return { mk: key, spend: f.spend, mortgage: f.mortgage, money: mo ? mo.money : null, cash: mo ? mo.cash : null, inv: mo ? mo.inv : null, vs: f.spend - target };
+  });
+}
+// Month-end money by month from per-account month-end values: accts = [{ kind: 'cash' | 'card' | 'inv', values: { 'YYYY-MM': { value } } }].
+// Cash and cards: the balance at each month end, walked back from today's balance through the confirmed entries (an account with no entries has not moved).
+// ents = whEntries rows { ym, change }; yms = months before the current one.
+function rwWalkBack(balance, ents, yms) {
+  const out = {};
+  yms.forEach(ym => { out[ym] = { value: Math.round(((+balance || 0) - (ents || []).filter(e => e.ym > ym).reduce((x, e) => x + e.change, 0)) * 100) / 100 }; });
+  return out;
+}
+// A month where any account is unknown is null (never guessed). Cards and debt trackers hold a negative balance when owed, so they are simply added to cash.
+function rwMoneyByMonth(accts, yms) {
+  const out = {};
+  yms.forEach(ym => {
+    let cash = 0, inv = 0, known = accts.length > 0;
+    accts.forEach(a => { const v = (a.values || {})[ym]; if (!v || v.value === null || v.value === undefined) known = false; else if (a.kind === 'inv') inv += +v.value; else cash += +v.value; });
+    out[ym] = known ? { cash, inv, money: cash + inv } : null;
+  });
+  return out;
+}
+// What the screen shows for one scenario: hero numbers, the table (past rows, NOW, projected rows at target, max 36) and the series for both charts.
+// past = rwPast rows; res = rwRun result; sc = 'base' | 'cautious'; today = { cash, investments }; target = spending per month without the mortgage.
+function rwView(past, res, sc, today, m, target) {
+  const t = res[sc].target, p = res[sc].pace, TBL_MAX = 36;
+  const bn = m.billNames || {}, fut = t.rows.map(r => ({ mk: r.mk, money: r.cash + r.inv, spend: r.out - m.mortgage, mortgage: m.mortgage, vs: r.out - m.mortgage - target, bills: bn[r.mk] || [], w: r.w }));
+  return { target: t, pace: p, past, now: { money: today.cash + today.investments, cash: today.cash, inv: today.investments },
+    firstW: t.rows.find(r => r.w > 0) ? t.rows.findIndex(r => r.w > 0) : -1,
+    future: fut.slice(0, TBL_MAX), more: fut.length > TBL_MAX,
+    tone: rwTone(t.lasts), toneP: rwTone(p.lasts) };
 }
 // </runway-pure>
 let budMonth = new Date().getMonth();
@@ -3907,10 +3969,13 @@ async function editGroupBudget(groupLabel) {
   } catch(e) { toast('Error: ' + dbErrText(e)); }
 }
 
-// ── Runway (item 19): living on cash first, then on the investments. Logic: <runway-pure>. Settings: app_settings.runway_settings (JSON). ──
-const RW = { scen: 'base', basis: 'pace', d: null };
+// ── Runway (items 19, 19b): living on cash first, then on the investments. Logic: <runway-pure>. Settings and levers: app_settings.runway_settings (JSON). ──
+const RW = { scen: 'base', d: null };
 const rwMon = mk => MONTHS_FULL[+mk.slice(5, 7) - 1].slice(0, 3) + ' ' + mk.slice(0, 4);
+const rwShort = mk => MONTHS_FULL[+mk.slice(5, 7) - 1].slice(0, 3) + ' ' + mk.slice(2, 4);
 const rwDay = iso => { const d = new Date(rcDays(iso) * 86400000); return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MONTHS_FULL[d.getUTCMonth()].slice(0, 3); };
+const rwN = v => new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 }).format(Math.round(v));
+let rwActualChart = null, rwSaveTimer = null;
 
 async function loadRunway() {
   const el = document.getElementById('runwayContent');
@@ -3919,104 +3984,195 @@ async function loadRunway() {
   try {
     const now = new Date(), today = isoLocal(now), yr = now.getFullYear(), mo = now.getMonth();
     const todayMk = monthKey(mo, yr), startMonth = rwNextMonth(today), startFirst = startMonth + '-01';
-    const from = isoLocal(new Date(yr, mo - 4, 1)), prevFirst = isoLocal(new Date(yr, mo - 1, 1)), prevLast = isoLocal(new Date(yr, mo, 0));
-    const [accounts, exp, inc, xfers, budgets, rules, sRows] = await Promise.all([
+    const from = isoLocal(new Date(Math.min(new Date(2026, 3, 1), new Date(yr, mo - 6, 1)))), prevFirst = isoLocal(new Date(yr, mo - 1, 1)), prevLast = isoLocal(new Date(yr, mo, 0));
+    const [accounts, exp, inc, xfers, budgets, rules, sRows, hist] = await Promise.all([
       loadAccounts(),
       txGet(`?type=eq.Expense&date=gte.${from}&select=amount,month_year,category,sub_category,date,type,recurring_id`),
       txGet(`?type=eq.Income&date=gte.${from}&select=amount,month_year,category,sub_category`),
       txGet(`?type=eq.Transfer&date=gte.${prevFirst}&date=lte.${prevLast}&select=amount,to_account_id`),
       dbGet('budget_targets', `?year=eq.${yr}&select=category,monthly_budget,period`),
       dbGet('recurring_rules', `?select=${REC_SELECT}`),
-      dbGet('app_settings', '?key=eq.runway_settings&select=value').catch(() => [])
+      dbGet('app_settings', '?key=eq.runway_settings&select=value').catch(() => []),
+      dbGetAll('account_history', '?select=account_id,date,kind,amount,note&order=date.asc,id.asc').catch(() => [])
     ]);
     const bud = budgets.length ? budgets : await dbGet('budget_targets', `?year=eq.${yr - 1}&select=category,monthly_budget,period`).catch(() => []);   // a new year with no lines yet: last year's
     const st = rwSettings(sRows.length ? sRows[0].value : null);
     const money = rwMoney(accounts), toISO = rcAddDays(today, 3700);
 
-    // Spending: planned yearly bills are added in their own month, so they are left out of the 3-month pace.
-    const expByMonth = {};
-    exp.filter(r => !plPlannedBy(rules, r)).forEach(r => { (expByMonth[r.month_year] = expByMonth[r.month_year] || []).push(r); });
-    const months = rwLastMonths(expByMonth, todayMk, 3), pace = rwPace(expByMonth, months);
+    // Spending. History shows what was spent (planned bills included); the pace leaves the planned yearly bills out because they are added in their own month.
+    const expAll = {}, expPace = {};
+    exp.forEach(r => { (expAll[r.month_year] = expAll[r.month_year] || []).push(r); if (!plPlannedBy(rules, r)) (expPace[r.month_year] = expPace[r.month_year] || []).push(r); });
+    const APR = 2026 * 12 + 3;
+    const pastMonths = rwLastMonths(expAll, todayMk, 99).filter(mk => rwMkIdx(mk) >= APR);
+    const mortgage = rwPace(expAll, rwLastMonths(expAll, todayMk, 99)).lastMortgage;   // the last complete month's Mortgage Principal + Interest
     const cardIds = new Set(accounts.filter(a => a.type === 'credit_card' && a.currency === BASE_CCY).map(a => a.id));
     const cardPay = xfers.filter(r => cardIds.has(r.to_account_id)).reduce((s, r) => s + (+r.amount || 0), 0);   // last month's card payments: the estimate for next month
     const bills = rwBills(rules, startFirst, toISO);
 
-    // Income that continues: the setting, else the recurring Income rules, else the last 3 months of the tax-refund category.
-    let incomeFlat = null, incomeBy = {}, incomeMonthly = 0, incomeSrc = 'setting';
-    if (st.income != null) { incomeFlat = st.income; incomeMonthly = st.income; }
-    else {
-      const ir = rwIncomeRules(rules, startFirst, toISO);
-      if (ir.n) { incomeBy = ir.byMonth; incomeSrc = 'rules'; incomeMonthly = Array.from({ length: 12 }, (_, i) => ir.byMonth[rwMk(rwIdx(startMonth) + i)] || 0).reduce((s, v) => s + v, 0) / 12; }
-      else { incomeFlat = rwRefundAvg(inc, months); incomeMonthly = incomeFlat; incomeSrc = 'refund'; }
-    }
-    const m = { cash: money.cash, investments: money.investments, mortgage: pace.lastMortgage, cardPay, plan: rwPlanSpend(bud, CAT_GROUPS), pace, bills: bills.byMonth, incomeBy, incomeFlat, startMonth };
-    RW.d = { res: rwRun(m, st), money, st, m, incomeMonthly, incomeSrc, unknown: bills.unknown, months };
+    // Month-end money in the past: cash (debit + savings − cards and debt trackers) and investments, from the Wealth month-end values.
+    const live = accounts.filter(a => a && !a.archived && a.in_net_worth !== false && a.currency === BASE_CCY && ['debit', 'savings', 'credit_card', 'investment'].includes(a.type));
+    const txs = await wealthTx(live.map(a => a.id)).catch(() => []);
+    const yms = pastMonths.map(mk => rwMk(rwMkIdx(mk)));
+    const accts = live.map(a => a.type === 'investment' ? { kind: 'inv', values: whAccount(a, hist, txs, today).values }   // investments: value rows, else walked back
+      : { kind: a.type === 'credit_card' ? 'card' : 'cash', values: rwWalkBack(a.balance, whEntries(a.id, txs), yms) });
+    const moneyByYm = rwMoneyByMonth(accts, yms);
+
+    // Income that continues (no lever): the recurring Income rules, else the last 3 months of the tax-refund category.
+    const m3 = rwLastMonths(expPace, todayMk, 3);
+    let incomeFlat = null, incomeBy = {}, incomeMonthly = 0, incomeSrc = 'refund';
+    const ir = rwIncomeRules(rules, startFirst, toISO);
+    if (ir.n) { incomeBy = ir.byMonth; incomeSrc = 'rules'; incomeMonthly = Array.from({ length: 12 }, (_, i) => ir.byMonth[rwMk(rwIdx(startMonth) + i)] || 0).reduce((s, v) => s + v, 0) / 12; }
+    else { incomeFlat = rwRefundAvg(inc, m3); incomeMonthly = incomeFlat; }
+    RW.d = { st, money, billNames: bills.names, expAll, expPace, pastMonths, moneyByYm, todayMk, mortgage, cardPay, bills: bills.byMonth, unknown: bills.unknown, planSpend: rwPlanSpend(bud, CAT_GROUPS), incomeBy, incomeFlat, incomeMonthly, incomeSrc, startMonth };
+    rwCalc();
     rwRender();
   } catch(e) {
     el.innerHTML = dbErrCard(e);
   }
 }
 
-function rwSet(k, v) { RW[k] = v; rwRender(); }
+// Recompute everything from the data and the levers (no database call).
+function rwCalc() {
+  const D = RW.d, st = D.st;
+  D.paceMonths = rwLastMonths(D.expPace, D.todayMk, RW_HERO_WIN);
+  D.pace = rwPace(D.expPace, D.paceMonths);
+  D.target = st.target != null ? st.target : D.planSpend;
+  D.m = { cash: D.money.cash, investments: D.money.investments, mortgage: D.mortgage, cardPay: D.cardPay, target: D.target, pace: D.pace, bills: D.bills, billNames: D.billNames, incomeBy: D.incomeBy, incomeFlat: D.incomeFlat, startMonth: D.startMonth };
+  D.res = rwRun(D.m, st);
+  D.tiles = rwPaceTiles(D.m, st, D.expPace, D.todayMk);
+  D.past = rwPast(D.expAll, D.pastMonths, D.moneyByYm, D.target);
+}
+function rwSet(k, v) { RW[k] = v; rwRenderDyn(); }
+
+// The settings object that is stored: the sheet's values and the two levers (no income).
+const rwStored = st => ({ baseRate: st.baseRate, cautiousRate: st.cautiousRate, haircut: st.haircut, buffer: st.buffer, workdays: st.workdays, target: st.target });
+async function rwStore() {
+  try { await dbPost('app_settings', [{ key: 'runway_settings', value: JSON.stringify(rwStored(RW.d.st)) }], true); }
+  catch(e) { toast('Not saved: ' + dbErrText(e)); }
+}
+function rwSaveSoon() { clearTimeout(rwSaveTimer); rwSaveTimer = setTimeout(rwStore, 500); }
+function rwTargetInput(raw) {
+  const s = String(raw).trim().replace(',', '.'), n = +s;
+  if (s === '' || !isFinite(n) || n < 0 || n > 1e7) return;   // wait for a valid figure
+  RW.d.st.target = n; rwCalc(); rwRenderDyn(); rwSaveSoon();
+  const r = document.getElementById('rwReset'); if (r) r.hidden = false;
+}
+function rwTargetReset() { RW.d.st.target = null; rwCalc(); rwRenderLevers(); rwRenderDyn(); rwSaveSoon(); }
+
 function rwRender() {
-  const el = document.getElementById('runwayContent'), D = RW.d;
-  if (!el || !D) return;
-  const { res, money, st, m } = D, pct1 = v => (Math.round(v * 1000) / 10) + '%';
-  const cell = (sc, basis) => {
-    const r = res[sc][basis], n = r.capped ? RW_MAX + '+' : r.lasts, col = r.lasts < 6 ? 'var(--red)' : r.lasts < 12 ? 'var(--yellow)' : 'var(--text)';
-    const sub = r.capped ? '10+ years' : r.untilMk ? 'until ' + rwMon(r.untilMk) : 'not next month';
-    return `<div class="rw-cell" data-cell="${sc}-${basis}"><div class="rw-n" style="color:${col}">${n}<span class="rw-mo"> mo</span></div><div class="rw-u">${sub}</div></div>`;
-  };
-  const co = res.base.pace.cashOut, coPlan = res.base.plan.cashOut, lab = k => k ? rwMon(k) : 'not within 10 years';
-  const cashLine = co === coPlan ? lab(co) : `${lab(co)} <span class="rw-mut">(Pace)</span> · ${lab(coPlan)} <span class="rw-mut">(Plan)</span>`;
-  const fw = res.base.pace.firstWithdrawal, soon = fw && rwIdx(fw.mk) <= rwIdx(m.startMonth) + 1;
-  const nextLine = soon ? `Next withdrawal: <b>~${fmt(fw.amount, 0)}</b>, request by <b>${rwDay(rwRequestDate(fw.mk + '-01', st.workdays))}</b> <span class="rw-mut">(Base · Pace)</span>`
-    : `No withdrawal needed yet${fw ? ` <span class="rw-mut">(first one ${rwMon(fw.mk)})</span>` : ''}`;
-  const seg = (k, opts) => `<div class="seg" role="group" aria-label="${k === 'scen' ? 'Scenario' : 'Spending'}">${opts.map(([v, l]) => `<button type="button" data-${k}="${v}" class="${RW[k] === v ? 'on' : ''}" onclick="rwSet('${k}','${v}')">${l}</button>`).join('')}</div>`;
-  const incTxt = D.incomeSrc === 'setting' ? `income ${fmt(D.incomeMonthly, 0)}/month (your setting)` : `income ~${fmt(D.incomeMonthly, 0)}/month${D.incomeSrc === 'rules' ? ' (recurring Income rules)' : ' (tax refund, last 3 months)'}`;
-  const assume = `Assumes no salary · ${incTxt} · Plan = budget ${fmt(m.plan, 0)}/month + mortgage ${fmt(m.mortgage, 0)}; Pace = last ${D.months.length || 3} months ${fmt(m.pace.spend + m.pace.mortgage, 0)}/month · yearly bills in their month${D.unknown.length ? ' (amount unknown, not counted: ' + D.unknown.map(escHtml).join(', ') + ')' : ''} · growth ${pct1(st.baseRate)} / ${pct1(st.cautiousRate)} a year · Cautious: investments −${pct1(st.haircut)} at the start · cash buffer ${fmt(st.buffer, 0)} + fixed payments ${fmt(m.mortgage + m.cardPay, 0)} · withdrawals requested ${st.workdays} working days before the 1st.`;
-  el.innerHTML = `
-    <div class="card rw-top">
-      <div class="rw-head"><div class="card-title" style="margin:0">Money lasts</div>
-        <button type="button" class="rw-gear" id="rwGear" onclick="openRwSheet()" aria-label="Runway settings">⚙</button></div>
-      <div class="rw-grid">
-        <div></div><div class="rw-ch">Plan</div><div class="rw-ch">Pace</div>
-        <div class="rw-rh">Base</div>${cell('base', 'plan')}${cell('base', 'pace')}
-        <div class="rw-rh">Cautious</div>${cell('cautious', 'plan')}${cell('cautious', 'pace')}
-      </div>
-      <div class="rw-line" id="rwCash">Cash runs out: <b>${cashLine}</b></div>
-      <div class="rw-line" id="rwNext">${nextLine}</div>
-      <div class="rw-line rw-mut">Today: cash ${fmt(money.cash, 0)}${money.owed ? ` (after ${fmt(money.owed, 0)} owed on cards)` : ''} · investments ${fmt(money.investments, 0)}</div>
-    </div>
-    <div class="card" style="padding:12px 14px">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-        ${seg('scen', [['base', 'Base'], ['cautious', 'Cautious']])}${seg('basis', [['plan', 'Plan'], ['pace', 'Pace']])}
-      </div>
-      <div style="position:relative;height:230px"><canvas id="runwayCanvas" role="img" aria-label="Cash and investments month by month"></canvas></div>
-    </div>
-    <p class="rw-assume" id="rwAssume">${assume}</p>`;
-  rwDrawChart();
+  const el = document.getElementById('runwayContent');
+  if (!el || !RW.d) return;
+  el.innerHTML = `<div id="rwHero"></div><div id="rwLevers"></div><div id="rwRest"></div>`;
+  rwRenderLevers(); rwRenderDyn();
 }
 
-function rwDrawChart() {
-  const canvas = document.getElementById('runwayCanvas');
-  if (!canvas || !RW.d) return;
+function rwRenderLevers() {
+  const D = RW.d, st = D.st, el = document.getElementById('rwLevers');
+  if (!el) return;
+  el.innerHTML = `<div class="card rw-levers">
+      <div class="card-title">What if</div>
+      <label class="rw-f" for="rwTarget"><span>Target spend €/month, mortgage excluded</span>
+        <input class="note-in" id="rwTarget" type="text" inputmode="decimal" value="${Math.round(D.target)}" oninput="rwTargetInput(this.value)" onchange="rwTargetInput(this.value)">
+        <small>${st.target == null ? 'From your budget plan (monthly lines + yearly lines ÷ 12).' : `Your figure. Budget plan: ${fmt(D.planSpend, 0)}/month.`} <button type="button" class="rw-link" id="rwReset" onclick="rwTargetReset()" ${st.target == null ? 'hidden' : ''}>Reset to budget</button></small></label>
+      <div class="rw-fixed" id="rwMtg"><span>+ mortgage ~${fmt(D.mortgage, 0)}/month, fixed</span></div>
+      <div class="rw-fixed rw-total" id="rwTotal"></div>
+      <div class="rw-tiles" id="rwTiles"></div>
+    </div>`;
+}
+
+function rwRenderDyn() {
+  const D = RW.d, hero = document.getElementById('rwHero'), rest = document.getElementById('rwRest');
+  if (!D || !hero || !rest) return;
+  const { st, money, m } = D, sc = RW.scen, V = rwView(D.past, D.res, sc, money, m, D.target), pct1 = v => (Math.round(v * 1000) / 10) + '%';
+  const t = V.target, p = V.pace;
+  const months = r => (r.capped ? RW_MAX + '+' : r.lasts) + (r.lasts === 1 ? ' month' : ' months');
+  const until = r => r.capped ? '10+ years' : r.untilMk ? 'until ' + rwMon(r.untilMk) : 'not next month';
+  const bg = { red: '#dc2626', amber: '#d97706', '': '' }[V.tone];
+  hero.innerHTML = `<div class="hero-card" id="rwHeroCard" data-tone="${V.tone || 'normal'}" style="${bg ? 'background:' + bg : ''}">
+      <div class="rw-head"><div class="hero-label" style="margin:0">Money lasts</div>
+        <div class="rw-sw" role="group" aria-label="Scenario">${[['base', 'Base'], ['cautious', 'Cautious']].map(([v, l]) => `<button type="button" data-scen="${v}" class="${sc === v ? 'on' : ''}" aria-pressed="${sc === v}" onclick="rwSet('scen','${v}')">${l}</button>`).join('')}</div>
+        <button type="button" class="rw-gear" id="rwGear" onclick="openRwSheet()" aria-label="Runway settings">⚙</button></div>
+      <div class="hero-value" id="rwBig">${months(t)}</div>
+      <div class="hero-sub" id="rwUntil">${until(t)} · at your target</div>
+      <div class="hero-sub" id="rwPaceHero">At recent pace (${RW_HERO_WIN} months): ${months(p)} (${until(p)})</div>
+    </div>`;
+  const tot = document.getElementById('rwTotal'); if (tot) tot.textContent = `= ${fmt(D.target + D.mortgage, 0)}/month going out`;
+  const tl = document.getElementById('rwTiles'); if (tl) tl.innerHTML = D.tiles.map(x => {
+    const r = x.n ? x[sc] : null, tone = r ? rwTone(r.lasts) : '';
+    return `<div class="rw-tile" data-win="${x.win}" data-tone="${tone || 'normal'}"><div class="rw-tile-h">${x.win === 1 ? 'Last month' : 'Last ' + x.win + ' months'}</div>
+      ${r ? `<div class="rw-tile-p">${fmt(x.spend, 0)}<small>/mo</small></div><div class="rw-tile-r">${months(r)}</div><div class="rw-tile-u">${until(r)}</div>${x.n < x.win ? `<div class="rw-tile-n">only ${x.n} ${x.n === 1 ? 'month' : 'months'} of data</div>` : ''}`
+        : '<div class="rw-tile-n">No data yet</div>'}</div>`; }).join('');
+  const fw = t.firstWithdrawal, soon = fw && rwIdx(fw.mk) <= rwIdx(m.startMonth) + 1;
+  const nextLine = soon ? `Next withdrawal from the investments: <b>~${fmt(fw.amount, 0)}</b>, request by <b>${rwDay(rwRequestDate(fw.mk + '-01', st.workdays))}</b>`
+    : `No withdrawal needed yet${fw ? ` <span class="rw-mut">(first one ${rwMon(fw.mk)})</span>` : ''}`;
+  const incTxt = D.incomeSrc === 'rules' ? 'recurring income ~' + fmt(D.incomeMonthly, 0) + '/month' : 'tax refund ~' + fmt(D.incomeMonthly, 0) + '/month';
+  const assume = `Assumes no salary · ${incTxt} · recent pace = last ${RW_HERO_WIN} months · growth ${pct1(st.baseRate)} / ${pct1(st.cautiousRate)} a year · Cautious: investments −${pct1(st.haircut)} at the start · cash buffer ${fmt(st.buffer, 0)} + fixed payments ${fmt(m.mortgage + m.cardPay, 0)} · withdrawals requested ${st.workdays} working days before the 1st · yearly bills in their month${D.unknown.length ? ' (amount unknown, not counted: ' + D.unknown.map(escHtml).join(', ') + ')' : ''}.`;
+  const TD = 'padding:6px 4px;font-size:var(--fs-xs);border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap', TDL = TD.replace('text-align:right', 'text-align:left');
+  const TH = 'padding:6px 4px;font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;color:var(--muted);border-bottom:2px solid var(--border);text-align:right';
+  const vsCell = v => { const w = rwVsWord(v); return `<td style="${TD};color:${w.tone === 'over' ? 'var(--red)' : 'var(--muted)'}">${w.text}</td>`; };
+  const billCell = bs => { const tot = bs.reduce((x, b) => x + b.amount, 0), names = bs.map(b => b.name).join(', ');   // one line: one bill by name, several as "N bills · total" (names on long-press / hover)
+    return `<td style="${TD};max-width:120px;overflow:hidden;text-overflow:ellipsis;color:var(--text)"${bs.length ? ` title="${escHtml(names)}"` : ''}>${bs.length === 0 ? '—' : bs.length === 1 ? escHtml(bs[0].name) + ' ' + rwN(bs[0].amount) : bs.length + ' bills · ' + rwN(tot)}</td>`; };
+  const pastRows = V.past.map(r => `<tr data-row="past"><td style="${TDL}">${rwShort(r.mk)}</td><td style="${TD}">${r.money == null ? '—' : rwN(r.money)}</td><td style="${TD}">${rwN(r.spend)}</td><td style="${TD}">${rwN(r.mortgage)}</td>${vsCell(r.vs)}<td style="${TD}"></td></tr>`).join('');
+  const nowRow = `<tr data-row="now" style="background:var(--accent-light);font-weight:700"><td style="${TDL}">NOW</td><td style="${TD}">${rwN(V.now.money)}</td><td style="${TD}"></td><td style="${TD}"></td><td style="${TD}"></td><td style="${TD}"></td></tr>`;
+  const futRows = V.future.map(r => `<tr data-row="future" style="opacity:0.8"><td style="${TDL};font-style:italic">${rwShort(r.mk)}</td><td style="${TD}">${rwN(r.money)}</td><td style="${TD}">${rwN(r.spend)}</td><td style="${TD}">${rwN(r.mortgage)}</td>${billCell(r.bills)}<td style="${TD};font-weight:${r.w > 0 ? 700 : 400}">${r.w > 0 ? rwN(r.w) : '—'}</td></tr>`).join('') + (V.more ? `<tr><td colspan="6" style="${TD};text-align:center;color:var(--muted)">…</td></tr>` : '');
+  rest.innerHTML = `
+    <div class="card" style="padding:12px 14px"><div class="rw-line" id="rwNext" style="margin-top:0">${nextLine}</div>
+      <div class="rw-line rw-mut" id="rwToday">Today: bank ${fmt(money.cash + money.owed, 0)} · owed on cards ${fmt(money.owed, 0)} · investments ${fmt(money.investments, 0)}</div>
+      ${money.cash < 0 ? '<div class="rw-line rw-mut" id="rwNeg">Cards owed are more than the bank: the next withdrawal covers that too.</div>' : ''}</div>
+    <div class="section-label">Money journey</div>
+    <div class="card" style="padding:12px 14px"><div style="position:relative;height:230px"><canvas id="runwayCanvas" role="img" aria-label="Money from today, month by month: at target and at recent pace"></canvas></div></div>
+    <div class="section-label">Spending vs target</div>
+    <div class="card" style="padding:12px 14px"><div style="position:relative;height:200px"><canvas id="rwActualCanvas" role="img" aria-label="Spending each month against the target, mortgage as a darker block"></canvas></div></div>
+    <div class="section-label">History &amp; projection</div>
+    <div class="card" style="padding:0;overflow:hidden;margin-bottom:14px"><table id="rwTable" style="width:100%;border-collapse:collapse">
+      <thead><tr style="background:var(--bg)"><th style="${TH};text-align:left">Month</th><th style="${TH}">Money</th><th style="${TH}">Spend</th><th style="${TH}">Mortg.</th><th style="${TH}">vs target / bills</th><th style="${TH}">Withdr.</th></tr></thead>
+      <tbody>${pastRows}${nowRow}${futRows}</tbody></table>
+      <div style="padding:6px 10px;font-size:var(--fs-2xs);color:var(--muted);border-top:1px solid var(--border);background:var(--bg)">€ · Spend = without the mortgage · past: spend against your target of ${fmt(D.target, 0)} (red when over) · Future months: your target + the mortgage + yearly bills in their month − tax refund. (${sc === 'base' ? 'Base' : 'Cautious'})</div></div>
+    <p class="rw-assume" id="rwAssume">${assume}</p>`;
+  rwDrawCharts(V);
+}
+
+function rwDrawCharts(V) {
+  const D = RW.d, c1 = document.getElementById('runwayCanvas'), c2 = document.getElementById('rwActualCanvas');
   if (runwayChart) { runwayChart.destroy(); runwayChart = null; }
-  const r = RW.d.res[RW.scen][RW.basis], short = mk => MONTHS_FULL[+mk.slice(5, 7) - 1].slice(0, 3) + ' ' + mk.slice(2, 4);
-  const labels = ['Now', ...r.rows.map(x => short(x.mk))];
-  const line = (label, color, data) => ({ label, data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.15, fill: false });
-  runwayChart = new Chart(canvas, {
+  if (rwActualChart) { rwActualChart.destroy(); rwActualChart = null; }
+  const grid = { color: 'rgba(0,0,0,0.05)' }, leg = { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 }, padding: 10 } };
+  const xs = { grid: { display: false }, ticks: { font: { size: 9 }, maxTicksLimit: 8, maxRotation: 0 } };
+  // Chart 1 (19c): one 'Today' point, then the months from the one after today at target and at recent pace; only the first withdrawal gets a marker.
+  const tr = V.target.rows, pr = V.pace.rows, nf = Math.max(tr.length, pr.length);
+  const labels = ['Today', ...Array.from({ length: nf }, (_, i) => rwShort(rwMk(rwIdx(D.startMonth) + i)))];
+  const nowMoney = V.now.money, tail = n => Array(Math.max(0, n)).fill(null), money = r => r.cash + r.inv;
+  const atT = [nowMoney, ...tr.map(money), ...tail(nf - tr.length)];
+  const atP = [nowMoney, ...pr.map(money), ...tail(nf - pr.length)];
+  const wd = Array(nf + 1).fill(null); if (V.firstW >= 0) wd[V.firstW + 1] = money(tr[V.firstW]);
+  const line = (label, color, data, extra = {}) => ({ label, data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.15, fill: false, spanGaps: true, ...extra });
+  if (c1) runwayChart = new Chart(c1, {
     type: 'line',
-    data: { labels, datasets: [line('Cash', '#3b82f6', [r.start.cash, ...r.rows.map(x => x.cash)]), line('Investments', '#059669', [r.start.inv, ...r.rows.map(x => x.inv)])] },
-    options: {
-      responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
-      plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 }, padding: 10 } }, tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${fmt(c.raw, 0)}` } } },
-      scales: { x: { grid: { display: false }, ticks: { font: { size: 9 }, maxTicksLimit: 8, maxRotation: 0 } }, y: { grid: { color: 'rgba(0,0,0,0.05)' }, ticks: { font: { size: 9 }, callback: v => axisEur(v) } } }
-    }
+    data: { labels, datasets: [line('At target', '#3b82f6', atT, { pointRadius: atT.map((_, i) => i === 0 ? 4 : 0) }), line('At recent pace', '#d97706', atP, { borderDash: [5, 4] }),
+      line('First withdrawal', '#059669', wd, { showLine: false, pointRadius: 6, pointHoverRadius: 8 })] },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: leg, tooltip: { callbacks: { label: c => c.raw == null ? null : ` ${c.dataset.label}: ${fmt(c.raw, 0)}` } } },
+      scales: { x: xs, y: { grid, ticks: { font: { size: 9 }, callback: v => axisEur(v) } } } }
+  });
+  // Chart 2: each month's spending (mortgage excluded) with the mortgage as a darker block at the bottom; the target line sits on top of the mortgage block.
+  const fut = V.future.slice(0, 24), mtg = D.mortgage;
+  const lab2 = [...V.past.map(r => rwShort(r.mk)), ...fut.map(r => rwShort(r.mk))];
+  const spend = [...V.past.map(r => r.spend), ...fut.map(r => r.spend)], mort = [...V.past.map(r => r.mortgage), ...fut.map(r => r.mortgage)];
+  const isF = i => i >= V.past.length;
+  const tline = lab2.map(() => D.target + mtg);
+  if (c2) rwActualChart = new Chart(c2, {
+    type: 'bar',
+    data: { labels: lab2, datasets: [
+      { type: 'bar', label: 'Mortgage', data: mort, stack: 's', backgroundColor: mort.map((_, i) => isF(i) ? 'rgba(30,58,138,0.35)' : '#1e3a8a'), order: 2 },
+      { type: 'bar', label: 'Spending', data: spend, stack: 's', backgroundColor: spend.map((_, i) => isF(i) ? 'rgba(59,130,246,0.35)' : '#3b82f6'), order: 2 },
+      { type: 'line', label: 'Target', data: tline, borderColor: '#d97706', backgroundColor: '#d97706', borderWidth: 2, pointRadius: 0, stepped: false, order: 1 }] },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: leg, tooltip: { callbacks: { label: c => c.dataset.label === 'Target' ? ` Target: ${fmt(D.target, 0)} (+ mortgage line)` : ` ${c.dataset.label}: ${fmt(c.raw, 0)}` } } },
+      scales: { x: { ...xs, stacked: true }, y: { stacked: true, grid, ticks: { font: { size: 9 }, callback: v => axisEur(v) } } } }
   });
 }
 
-// Settings sheet (gear): growth Base / Cautious, haircut, buffer, monthly income, working days.
+// Settings sheet (gear): growth Base / Cautious, haircut, buffer, working days. The target and pace window are on the screen.
 function openRwSheet() {
   if (!RW.d) return;
   const st = RW.d.st, sh = document.getElementById('rwSheet'), p = v => Math.round(v * 1000) / 10;
@@ -4028,7 +4184,6 @@ function openRwSheet() {
       ${f('rwS_caut', 'Growth a year, Cautious (%)', p(st.cautiousRate), 'Investments after the drop below.')}
       ${f('rwS_hair', 'Cautious drop at the start (%)', p(st.haircut), 'Investments are worth this much less on day one.')}
       ${f('rwS_buf', 'Cash buffer (€)', st.buffer, 'Kept in cash on top of next month’s fixed payments.')}
-      ${f('rwS_inc', 'Monthly income while not working (€)', st.income == null ? '' : st.income, 'Leave empty to use your recurring Income rules (or the tax refund of the last 3 months).', 'placeholder="automatic"')}
       ${f('rwS_days', 'Working days to request a withdrawal', st.workdays, 'Before the 1st of the month it is needed (weekends skipped).')}
       <div class="sheet-err" id="rwErr" role="alert"></div>
     </div>
@@ -4053,11 +4208,10 @@ async function rwSaveSettings() {
   const hair = num('rwS_hair', 0, 100, 'Drop'); if (hair === null) return;
   const buf = num('rwS_buf', 0, 1e7, 'Buffer'); if (buf === null) return;
   const days = num('rwS_days', 0, 60, 'Working days'); if (days === null) return;
-  let income = null; if (val('rwS_inc') !== '') { income = num('rwS_inc', 0, 1e7, 'Income'); if (income === null) return; }
-  const o = { baseRate: base / 100, cautiousRate: caut / 100, haircut: hair / 100, buffer: buf, income, workdays: Math.round(days) };
+  const st = { ...RW.d.st, baseRate: base / 100, cautiousRate: caut / 100, haircut: hair / 100, buffer: buf, workdays: Math.round(days) };
   const btn = document.getElementById('rwSave'); btn.disabled = true;
   try {
-    await dbPost('app_settings', [{ key: 'runway_settings', value: JSON.stringify(o) }], true);
+    await dbPost('app_settings', [{ key: 'runway_settings', value: JSON.stringify(rwStored(st)) }], true);
     closeRwSheet(); toast('Runway settings saved ✓'); loadRunway();
   } catch(e) { btn.disabled = false; err.textContent = 'Not saved: ' + dbErrText(e); }
 }
@@ -4467,6 +4621,7 @@ const MSAL_CONFIG = {
   cache: { cacheLocation: 'localStorage', storeAuthStateInCookie: false }
 };
 const OD_SCOPES   = ['Files.Read'];
+const OD_ROOT     = 'Finanzas';          // the OneDrive folder that holds every filed document (P4)
 const OD_FOLDER   = 'Finanzas/OneMoneyApp';
 let msalInstance  = null;
 let msalReady     = false;
@@ -6039,7 +6194,8 @@ const IB_MAX = 25 * 1024 * 1024;
 const IB_TYPES = { csv: 'text/csv', txt: 'text/plain', tsv: 'text/plain', xls: 'application/vnd.ms-excel', pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg',
                    png: 'image/png', heic: 'image/heic', heif: 'image/heif', webp: 'image/webp' };
 const IB_KIND = { bank_csv_current: 'Current account CSV', bank_csv_savings: 'Savings CSV', card_pdf: 'Card PDF', onemoney_csv: '1Money CSV',
-                  receipt: 'Receipt', screenshot: 'Screenshot', other: 'Other file' };
+                  receipt: 'Receipt', screenshot: 'Screenshot', investment: 'Investment statement', document: 'Document', other: 'Other file' };
+const IB_BANK_EXT = /\.(csv|txt|tsv|xls)$/i;
 const IB_STATUS = { uploaded: 'Stored', parsed: 'Read', failed: 'Failed', processed: 'Reconciled', archived: 'Archived' };
 const IB_ROW_ERR = { bad_date: 'unreadable date', bad_direction: 'unknown Debit/credit value', bad_amount: 'unreadable amount',
   zero_amount: 'zero amount', bad_balance: 'unreadable balance', bad_currency: 'unreadable currency', short_row: 'row too short', bad_account: 'unreadable account number' };
@@ -6137,6 +6293,16 @@ async function ibStorageDelete(path) {
   if (!r.ok) throw new Error('Could not remove the stored file');
 }
 
+// Microsoft Graph read of a file the desktop filed in OneDrive (path relative to the Finanzas folder). null = no OneDrive sign-in here.
+async function ibOneDriveGet(rel) {
+  const token = await getODToken();
+  if (!token) return null;
+  const url = `https://graph.microsoft.com/v1.0/me/drive/root:/${OD_ROOT}/${String(rel).split('/').map(encodeURIComponent).join('/')}:/content`;
+  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+  if (!r.ok) throw new Error('Could not read the file from OneDrive');
+  const bytes = await r.arrayBuffer();
+  return ibExt(rel) === 'xls' ? ibXlsText(bytes) : csvDecode(new Uint8Array(bytes));
+}
 // Parse text → statements + lines. Returns { failed } or { total, inserted, unknown:[{ident, why, count}], warn }.
 async function ibParseStore(fileId, kind, text) {
   const q = `?id=eq.${encodeURIComponent(fileId)}`;
@@ -6218,7 +6384,7 @@ async function ibUploadAll(files) {
 }
 
 async function ibLoad() {
-  IB.files = await dbGet('inbox_files', '?select=id,storage_path,original_name,kind,status,line_count,error,uploaded_at&order=uploaded_at.desc&limit=30');
+  IB.files = await dbGet('inbox_files', '?select=id,storage_path,original_name,kind,status,line_count,error,uploaded_at,origin,onedrive_path,doc_date,filed_at&order=uploaded_at.desc&limit=30');
   const unk = await dbGet('bank_lines', '?select=file_id&account_id=is.null&limit=1000');
   IB.unknownN = {}; unk.forEach(l => { IB.unknownN[l.file_id] = (IB.unknownN[l.file_id] || 0) + 1; });
 }
@@ -6239,11 +6405,51 @@ async function renderInbox() {
   if (!IB.wired) { IB.wired = true; ibWire(box); }
   if (!RQ.wired) { RQ.wired = true; rqWire(box); }
   if (!BC.wired) { BC.wired = true; bcWire(box); }
+  if (!IB.loadError) await ibDesktopImport();
 }
 
+// Desktop bank drops (origin 'desktop', kind 'other', still 'uploaded', a bank file type): imported when the Inbox opens, like an upload.
+async function ibDesktopImport() {
+  if (IB.busy) return;
+  let rows;
+  try { rows = (await dbGet('inbox_files', '?select=id,storage_path,original_name&origin=eq.desktop&status=eq.uploaded&kind=eq.other&storage_path=not.is.null&order=uploaded_at.asc&limit=50')).filter(f => IB_BANK_EXT.test(f.storage_path)); }
+  catch(e) { return; }
+  if (!rows.length) return;
+  IB.busy = true; IB.notes = []; IB.parsed = false;
+  try {
+    for (let i = 0; i < rows.length; i++) {
+      const f = rows[i], q = `?id=eq.${encodeURIComponent(f.id)}`;
+      IB.progress = rows.length > 1 ? `Importing ${i + 1} of ${rows.length}…` : 'Importing…'; ibDraw();
+      const note = (text, tone = 'warn') => IB.notes.push({ name: f.original_name || 'File', text, tone });
+      const refuse = async msg => { await dbPatch('inbox_files', q, { status: 'failed', error: msg }); note(msg); };
+      try {
+        const text = await ibStorageGet(f.storage_path);
+        const kind = csvDetect(text);
+        if (kind === 'onemoney_csv') { await refuse('This is a 1Money export. Import it under Settings → Manual Import.'); continue; }
+        if (!kind) { await refuse('This file is not a recognised bank export (the header row is unknown). The desktop will file it in _Unsorted.'); continue; }
+        await dbPatch('inbox_files', q, { kind });
+        const res = await ibParseStore(f.id, kind, text);
+        IB.open = f.id; IB.detail[f.id] = { res };
+        if (res.failed) { note('Not read. ' + res.failed, 'err'); continue; }
+        IB.parsed = true;
+        note(`Read ${res.total} lines: ${res.inserted} new, ${res.total - res.inserted} already known.` + (res.unknown.length ? ' Some lines need an account identifier (see below).' : ''), res.unknown.length || res.warn ? 'warn' : 'ok');
+      } catch(e) { note('Something went wrong: ' + bkErrText(e), 'err'); }
+    }
+  } finally { IB.busy = false; IB.progress = ''; }
+  try { await ibLoad(); await ibLoadDetail(IB.open); } catch(e) {}
+  ibDraw();
+  if (IB.parsed) { IB.parsed = false; await rqRun(); }
+}
+
+// Where a file is in the desktop flow: filed into OneDrive, waiting for the desktop, or a desktop bank drop waiting for the app.
+function ibWhere(f) {
+  if (f.onedrive_path) return 'Filed';
+  if (!f.storage_path || f.status !== 'uploaded') return null;
+  return IB_BANK_EXT.test(f.storage_path) ? (f.origin === 'desktop' && f.kind === 'other' ? 'Waiting to import' : null) : 'Waiting for the desktop';
+}
 function ibRow(f) {
   const open = f.id === IB.open, unk = IB.unknownN[f.id] || 0;
-  const meta = [IB_KIND[f.kind] || f.kind, IB_STATUS[f.status] || f.status, f.line_count != null && f.status !== 'uploaded' ? `${f.line_count} line${f.line_count === 1 ? '' : 's'}` : null, ibWhen(f.uploaded_at)].filter(Boolean).join(' · ');
+  const meta = [IB_KIND[f.kind] || f.kind, IB_STATUS[f.status] || f.status, ibWhere(f), f.line_count != null && f.status !== 'uploaded' ? `${f.line_count} line${f.line_count === 1 ? '' : 's'}` : null, ibWhen(f.uploaded_at)].filter(Boolean).join(' · ');
   return `<div class="bk-acct" data-file="${f.id}">
     <button type="button" class="ae-row" data-act="open" data-id="${f.id}" aria-expanded="${open}">
       <span style="min-width:0"><span class="ae-name" style="overflow-wrap:anywhere">${escHtml(f.original_name || 'File')}${f.status === 'failed' ? '<span class="rec-tag">Failed</span>' : unk ? '<span class="rec-tag">Needs account</span>' : ''}</span>
@@ -6261,6 +6467,7 @@ function ibPanel(f, unk) {
         return `<li class="bk-item"><span class="bk-main"><span class="bk-val">${escHtml(a ? acctLabel(a) : '?')}</span>
           <span class="ae-meta">${escHtml(s.period_from)} → ${escHtml(s.period_to)} · ${s.line_count} line${s.line_count === 1 ? '' : 's'}: ${s.fresh} new, ${known} already known</span>
           <span class="ae-meta">${s.chain_ok === false ? `Balances break in ${s.chain_breaks} place${s.chain_breaks > 1 ? 's' : ''}: lines may be missing, so this period is not fully trusted.` : s.chain_ok ? 'Balances add up.' : 'No balances in this file.'}</span></span></li>`; }).join('')}</ul>` : ''}
+    ${f.onedrive_path ? `<p class="bk-help">In OneDrive: ${escHtml(f.onedrive_path)}</p>` : ''}
     ${unk ? `<div class="bk-h">${unk} line${unk > 1 ? 's' : ''} without an account</div>
       ${groups.length ? `<ul class="bk-list">${groups.map(g => `<li class="bk-item"><span class="bk-main"><span class="bk-val">${escHtml(g.ident || '(empty)')}</span><span class="ae-meta">${escHtml(g.why)} · ${g.count} line${g.count > 1 ? 's' : ''}</span></span></li>`).join('')}</ul>` : ''}
       <p class="bk-help">Add an identifier in Settings → Accounts, then Re-parse.${groups.length ? '' : ' Tap Re-parse to see which account text the file uses.'}</p>` : ''}
@@ -6278,7 +6485,7 @@ function ibDraw() {
     ${ibFold('up', 'Upload', IB.busy ? escHtml(IB.progress) : 'Choose files', `<div class="card ib-drop" id="ibDrop">
       <button type="button" class="btn btn-primary btn-block" data-act="pick"${IB.busy ? ' disabled' : ''}>${IB.busy ? escHtml(IB.progress) : 'Choose files'}</button>
       <p class="ib-hint">or drop files here</p>
-      <p class="bk-help">CSV, TXT or ABN .xls bank exports are read; PDFs and photos are stored for later. Up to 25 MB each. The same file is never added twice.</p>
+      <p class="bk-help">CSV, TXT or ABN .xls bank exports are read; PDFs and photos are stored, then filed into OneDrive by the desktop. Up to 25 MB each. The same file is never added twice.</p>
       <input type="file" id="ibInput" multiple accept=".csv,.txt,.tsv,.xls,.pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,text/csv,application/pdf,image/*" hidden>
     </div>`, !IB.files.length || IB.busy)}
     ${IB.notes.length ? `<div class="ib-notes" role="status">${IB.notes.map(n => `<div class="ib-note ${n.tone}"><b>${escHtml(n.name)}</b> ${escHtml(n.text)}</div>`).join('')}</div>` : ''}
@@ -6327,7 +6534,12 @@ async function ibReparse(id) {
   try {
     if (await dbCount('bank_lines', `?file_id=eq.${encodeURIComponent(id)}&link_kind=eq.accepted&select=id`)) {
       toast('Some lines of this file are linked to entries you accepted, so it cannot be re-parsed.'); return; }
-    const text = await ibStorageGet(f.storage_path);
+    let text;
+    if (f.storage_path) text = await ibStorageGet(f.storage_path);
+    else {
+      text = f.onedrive_path ? await ibOneDriveGet(f.onedrive_path) : null;
+      if (text == null) { toast('Connect OneDrive under Settings → imports to re-read this file'); return; }
+    }
     const oldIds = (await dbGetAll('bank_lines', `?file_id=eq.${encodeURIComponent(id)}&select=id&order=id.asc`)).map(x => x.id);
     await dbDelete('bank_lines', `?file_id=eq.${encodeURIComponent(id)}`);
     await dbDelete('bank_statements', `?file_id=eq.${encodeURIComponent(id)}`);
@@ -6356,9 +6568,9 @@ async function ibDelete(id) {
     await dbDelete('inbox_files', `?id=eq.${encodeURIComponent(id)}`);          // statements and lines go with it
     try { await rqSupersedeLines(oldIds); } catch(e) {}                          // open suggestions about the removed lines
     let kept = false;
-    try { await ibStorageDelete(f.storage_path); } catch(e) { kept = true; }
+    if (f.storage_path) { try { await ibStorageDelete(f.storage_path); } catch(e) { kept = true; } }
     if (IB.open === id) IB.open = null; delete IB.detail[id];
-    toast(kept ? 'File removed. The stored copy could not be deleted.' : 'File deleted');
+    toast(!f.storage_path ? 'Removed from the app. The file stays in OneDrive.' : kept ? 'File removed. The stored copy could not be deleted.' : 'File deleted');
   } catch(e) { toast('Could not delete: ' + bkErrText(e)); }
   finally {
     IB.busy = false;
@@ -6994,10 +7206,10 @@ function bcCompute(d) {
     const end = sts.length && covTo < M ? covTo : M;                                   // a statement that stops mid-month: check as of its last day
     const anchor = d.anchors.filter(a => a.account_id === aid && a.as_of <= end).sort((x, y) => (x.as_of < y.as_of ? -1 : 1)).pop() || null;
     const stored = checkOf.get(k) || null;
-    const base = { account_id: aid, monthEnd: end, anchor, accounts: ACCOUNTS, txs: d.txs, lines: d.lines, proposals: d.proposals };
+    const base = { account_id: aid, monthEnd: end, anchor, accounts: ACCOUNTS, txs: d.txs, lines: d.lines, proposals: d.proposals, statements: byAcct[aid] || [] };   // a file without balances that stops mid-month builds its balance as of its last day (monthEnd = end)
     let out = reconBalance(base), source = out.bank_balance != null ? 'statement' : null;
     const typed = stored && stored.bank_source === 'owner' && stored.bank_balance != null ? Number(stored.bank_balance) : null;
-    if (out.bank_balance == null && typed != null) {                                  // a statement balance always wins over a typed one
+    if ((out.bank_balance == null || out.bank_derived) && typed != null) {            // a balance printed in the file wins over a typed one; a built one does not
       out = anchor ? reconBalance({ ...base, bankBalance: typed }) : { ...out, bank_balance: typed };
       source = 'owner';
     }
@@ -7069,6 +7281,7 @@ const bcSigned = (n, ccy) => (n > 0 ? '+' : '') + bcMoney(n, ccy);
 const bcDay = iso => rqDate(iso);
 function bcSourceText(r) {
   if (r.bank_balance == null) return '';
+  if (r.bank_derived && r.source !== 'owner') return "Built from the file's lines (the file has no balances).";
   return r.source === 'owner' ? `Typed by you for ${bcDay(r.end)}.` : `From the last statement line on or before ${bcDay(r.end)}.`;
 }
 function bcRowHtml(r) {
@@ -7352,6 +7565,37 @@ function reconLegs(txs, acc) {
   return out;
 }
 
+// Split legs: one bank line paid as several entries (a mortgage payment = principal + interest). The line is linked to one
+// entry only; the other legs are explained by it when (a) their bank_ref minus a '#suffix' is the linked line's bank_ref, or
+// (b) same account and date, confirmed, and the linked entry + these legs add up to the line exactly (older imports have no
+// bank_ref). Returns the Set of leg keys covered. `skip`: keys already settled (linked, out of scope); they are not covered again.
+function reconSplitLegs(legs, lines, skip) {
+  const done = new Set(skip || []), covered = new Set();
+  const legByKey = new Map(legs.map(g => [g.key, g]));
+  const linkedLines = (lines || []).filter(l => l.tx_id && l.account_id);
+  const refBase = r => String(r || '').replace(/#[^#]*$/, '');
+  for (const g of legs) {
+    if (done.has(g.key) || g.status !== 'confirmed' || g.cents == null) continue;
+    const ref = String(g.tx.bank_ref || '');
+    if (!ref.includes('#')) continue;
+    const base = refBase(ref);
+    if (base && linkedLines.some(l => l.account_id === g.account && l.bank_ref === base)) { done.add(g.key); covered.add(g.key); }
+  }
+  for (const l of linkedLines) {
+    const own = legByKey.get(l.tx_id + ':' + l.tx_leg);
+    if (!own || own.cents == null || own.account !== l.account_id) continue;
+    let gap = rnCents(l.amount) - own.cents;
+    if (gap === 0) continue;
+    const cand = legs.filter(g => !done.has(g.key) && g.status === 'confirmed' && g.cents != null && g.tx.id !== own.tx.id &&
+      g.account === l.account_id && g.anchor === l.date && Math.sign(g.cents) === Math.sign(gap) && Math.abs(g.cents) <= Math.abs(gap))
+      .sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents) || rnCmp(a.key, b.key));
+    const pick = [];
+    for (const g of cand) { if (Math.abs(g.cents) <= Math.abs(gap)) { pick.push(g); gap -= g.cents; } if (gap === 0) break; }
+    if (gap === 0) pick.forEach(g => { done.add(g.key); covered.add(g.key); });
+  }
+  return covered;
+}
+
 // What accepting a change does to confirmed balances: after − before, per account and date.
 function reconEffects(before, after, acc) {
   const m = new Map();
@@ -7391,6 +7635,7 @@ function reconcile(input) {
   const lines = allLines.filter(l => !l.tx_id && !l.ignored && l.account_id && inScope(l.account_id, l.date));
   const lineDone = new Set(), legDone = new Set(linked);
   legs.forEach(g => { if (!inScope(g.account, g.anchor)) legDone.add(g.key); });
+  reconSplitLegs(legs, allLines, legDone).forEach(k => legDone.add(k));
   const links = [], props = [], patchByTx = {};
 
   // ── helpers ──
@@ -7724,9 +7969,24 @@ function reconBalance(input) {
   if (!anchor) return out;
   const inP = d => d > anchor.as_of && d <= M;
   const lines = (input.lines || []).filter(l => l.account_id === account_id && l.date > anchor.as_of);
-  const last = lines.filter(l => l.date <= M && l.balance_after != null)
-    .sort((a, b) => rnCmp(a.date, b.date) || (a.line_no || 0) - (b.line_no || 0)).pop();
-  const bank = input.bankBalance != null ? rnCents(input.bankBalance) : last ? rnCents(last.balance_after) : null;
+  // The bank balance is the balance after the day's last booking. line_no follows the file, and files run either way (ING is newest
+  // first), so on the last day take the line no other line of that day starts from (balance_after − amount); line_no only breaks ties.
+  const withBal = lines.filter(l => l.date <= M && l.balance_after != null)
+    .sort((a, b) => rnCmp(a.date, b.date) || (a.line_no || 0) - (b.line_no || 0));
+  const lastDay = withBal.length ? withBal[withBal.length - 1].date : null;
+  const sameDay = withBal.filter(l => l.date === lastDay);
+  const ends = sameDay.filter(l => !sameDay.some(o => o !== l && rnCents(o.balance_after) - rnCents(o.amount) === rnCents(l.balance_after)));
+  const last = ends.length === 1 ? ends[0] : sameDay[sameDay.length - 1];
+  let bank = input.bankBalance != null ? rnCents(input.bankBalance) : last ? rnCents(last.balance_after) : null;
+  // No balances in the file: build the bank balance from the file's own lines (all of them, ignored ones too), but only when the
+  // statements reach month end. Otherwise the file does not tell us yet, and the check stays 'no_bank'.
+  if (bank == null && !withBal.length) {
+    const covTo = (input.statements || []).reduce((m, s) => (s.period_to && s.period_to > m ? s.period_to : m), '');
+    if (covTo && covTo >= M) {
+      bank = rnCents(anchor.balance) + lines.filter(l => inP(l.date)).reduce((s, l) => s + rnCents(l.amount), 0);
+      out.bank_derived = true;
+    }
+  }
   const txById = {}; (input.txs || []).forEach(t => { txById[t.id] = t; });
   const legs = reconLegs(input.txs || [], acc).filter(g => g.account === account_id && g.status === 'confirmed' && g.cents != null);
   const app = rnCents(anchor.balance) + legs.filter(g => inP(g.tx.date)).reduce((s, g) => s + g.cents, 0);
@@ -7744,7 +8004,9 @@ function reconBalance(input) {
     if (l.date <= M && t.date > M) timing += rnCents(l.amount);
     else if (t.date <= M && l.date > M && t.date > anchor.as_of) timing -= rnCents(l.amount);
   });
-  const pending = -legs.filter(g => inP(g.tx.date) && !linkedKeys.has(g.key) && !inProp.has(g.tx.id)).reduce((s, g) => s + g.cents, 0);
+  // Split legs of a linked line (mortgage interest paid inside the principal's bank line) are in the bank already: not pending.
+  reconSplitLegs(reconLegs(input.txs || [], acc), lines, linkedKeys).forEach(k => linkedKeys.add(k));
+  const pending = 0 - legs.filter(g => inP(g.tx.date) && !linkedKeys.has(g.key) && !inProp.has(g.tx.id)).reduce((s, g) => s + g.cents, 0);
   const ignored = lines.filter(l => l.ignored && inP(l.date)).reduce((s, l) => s + rnCents(l.amount), 0);
   out.app_balance = rnUnits(app); out.flags_sum = rnUnits(flags); out.timing_sum = rnUnits(timing);
   out.pending_sum = rnUnits(pending); out.ignored_sum = rnUnits(ignored);

@@ -1,0 +1,5 @@
+{
+  "supabaseUrl": "https://<project-ref>.supabase.co",
+  "anonKey": "<public anon key from the Supabase dashboard; it is public by design but is not stored in this repo>",
+  "root": "C:\\Users\\<you>\\OneDrive\\Finanzas"
+}

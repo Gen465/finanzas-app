@@ -36,7 +36,8 @@ Valuacion, a one-off house adjustment category.
 | 17 | **Update investment values from the phone + reminder; one Savings box; period returns** (owner agreed 2026-12-05: b + c; a = values sent to Claude stays possible). Spec 17 below; after 12a and 15. | built (Sonnet), reviewed, merged 2026-12-05; returns chained over known value points (month by month where monthly values exist); 12 m / 6 m / 3 y fall back up to 3 months to the latest known value and say so |
 | 18 | **Activity tab: tiles like the Dashboard, "Selection" card, filters that follow the type** (owner agreed 2026-12-05). Spec 18 below; build after 15 is merged (15 may touch the Expected card shown in Activity). | built (Sonnet), reviewed, merged 2026-12-05; Selection card notes entries in another currency (not in the total) |
 | 19 | **Runway rebuilt: no income, cash first, then monthly withdrawals from the investments; two scenarios** (owner agreed 2026-12-05). Spec 19 below; build after 18. | built (Sonnet), reviewed, merged 2026-12-06; settings in `app_settings.runway_settings`; income falls back to the tax-refund category average |
-| 19b | **Runway v3: the old screen's structure (levers on screen, history + projection) on the new engine** (owner agreed 2026-12-07). Spec 19b below. | spec ready, building |
+| 19b | **Runway v3: the old screen's structure (levers on screen, history + projection) on the new engine** (owner agreed 2026-12-07). Spec 19b below. | built (Sonnet, `claude/runway-v3`), reviewed (real Chart.js, phone width), merged 2026-12-07; levers `target` / `paceWin` saved in `app_settings.runway_settings`. Settled 2026-12-07: monthly budget lines do not include the planned yearly bills (owner), so no double count; withdrawal markers fixed in 19c; the current month is still not simulated (known) |
+| 19c | **Runway v3 adjustments: pace as three tiles, money journey from the month after today, Yearly bills column, simpler NOW row** (owner agreed 2026-12-07). Spec 19c below. | built (Sonnet, `claude/runway-19c`), reviewed (real Chart.js, phone width), merged 2026-12-07; owner's tweak at merge: the bills cell is one line (one bill: name + amount; several: "N bills · total", names on long-press) |
 | 14 | Known limit, owner's choice (2026-12-05): transfers between euro and pesos accounts are not in table 3 (pesos are transactional, small). House values: every change is logged in the Mortgage tab; the first one is the starting value. | accepted |
 | 13 | "Unexplained" row in the net worth table (month-end real balances vs entries). Parked by the owner 2026-12-05: the Inbox Balance check already does this per bank account; revisit after a few months of regular value updates (item 17). History values now live in `account_history`. | parked |
 | 11 | **Month view** (owner agreed 2026-12-05). Spec below. Same code as the Wealth build, so it is built after that merge. | built (Sonnet), reviewed, merged 2026-12-05 (owner moved the savings-rate banner under the first tile row; Valuacion / Intereses expenses not spending) |
@@ -530,3 +531,33 @@ Runway tab only; no schema change; settings stay in `app_settings.runway_setting
 Tests: update `tests/runway.test.js` (target excluding mortgage + mortgage added, pace window 1/3/6, no income lever,
 Base/Cautious switch) and ui-smoke `runwayV2` (hero colour thresholds, the levers update the numbers, mortgage line, pace pills,
 table with a NOW row, both charts' data incl. the mortgage block, fits the phone, no JS errors).
+
+## Spec: item 19c, Runway v3 adjustments (owner, 2026-12-07)
+
+Owner's review of 19b: the What if card, the target without the mortgage and the pace are liked; the pace pills, the April
+start of the money journey, the "vs target" pluses in future months (read as money coming in) and the NOW row
+("cash ... · investments ...") are confusing. Runway tab only; engine (`rwSimulate` / `rwRun`) unchanged; no schema change.
+All examples below are made up.
+
+1. **Pace as three tiles, not pills.** Under the target / mortgage / total lines in the What if card, a row of three tiles
+   **1 month · 3 months · 6 months** (always all three, side by side on the phone). Each tile: the window ("Last 3 months"),
+   the pace €/month without the mortgage, and the result for the current scenario (Base | Cautious): "**N months**" + "until
+   <Mon YYYY>", coloured like the hero (red < 6, amber < 12). Nothing to tap: the pills and the `paceWin` setting go (an old
+   saved `paceWin` is ignored, not an error). The hero's second line becomes "At recent pace (3 months): M months (until ...)".
+   The line "Recent pace: ... + mortgage" goes (the tiles show it). Fewer complete months than the window: the tile uses what
+   there is and says "only N months of data"; none: "No data yet".
+2. **Money journey starts at the month after today** (January 2027 now). No past line: one "Today" point, then the two lines
+   (at target, at recent pace 3 months). **Only the first withdrawal** gets a marker ("First withdrawal"), not every month.
+3. **Table, future rows:** "vs target" is replaced for future rows by the **yearly bills** due that month, by name and amount
+   (e.g. "Car insurance 450"; several: the names joined and the total), "—" when none. Past rows keep the comparison in words,
+   never a bare "+": "over 200" (red) / "under 50" (muted) / "on target". Column header: "vs target / bills". The table foot
+   says: "Future months: your target + the mortgage + yearly bills in their month − tax refund." (`rwBills` also returns the
+   bill names per month.)
+4. **NOW row:** only "NOW" and the total money, other cells empty. The Next-withdrawal card's muted line becomes one plain
+   line: "Today: bank €X · owed on cards €Y · investments €Z" (bank = debit + savings; owed = cards and debt trackers). When
+   cash is below zero add: "Cards owed are more than the bank: the next withdrawal covers that too."
+5. Not changed: the saved `target` lever, Base | Cautious, the Spending vs target chart, the settings sheet, the Assumptions
+   line (now "recent pace = last 3 months").
+Tests: `tests/runway.test.js` (bill names per month; three pace results); ui-smoke `runwayV2` (three tiles with numbers and no
+pills, chart 1 starts at the month after today with one withdrawal marker, a bill name in the future rows, past "over / under"
+wording with no bare "+", NOW row total only, the Today line, fits the phone, no JS errors). Synthetic data only.

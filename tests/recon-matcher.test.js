@@ -479,6 +479,103 @@ t('balance: an ignored line is reported on its own, and an owner-typed bank bala
   eq([b.ignored_sum, b.unexplained, b.status], [-4.5, 0, 'explained']);
   eq(reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor: { as_of: '2026-09-30', balance: 100 }, bankBalance: 100, accounts: ACC, txs: [], lines: [] }).status, 'ok');
 });
+const DST = [{ period_from: '2026-10-01', period_to: '2026-10-31' }];
+const dRun = (o = {}) => reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor: { as_of: '2026-09-30', balance: 100 }, accounts: ACC, statements: DST, ...o });
+const nb = (id, d, a, o = {}) => L('CUR', d, a, { id, ...o });
+t('derived balance: file without balances, covered month, everything entered → ok and flagged derived', () => {
+  const lines = [nb('n1', '2026-10-03', -4.5, { tx_id: 'T1', tx_leg: 'from' }), nb('n2', '2026-10-09', -10, { tx_id: 'T2', tx_leg: 'from' })];
+  const txs = [X({ id: 'T1', date: '2026-10-03', account_id: 'CUR', category: 'Otros', amount: 4.5 }), X({ id: 'T2', date: '2026-10-09', account_id: 'CUR', category: 'Otros', amount: 10 })];
+  const b = dRun({ txs, lines });
+  eq([b.bank_balance, b.app_balance, b.status, b.bank_derived], [85.5, 85.5, 'ok', true]);
+});
+t('derived balance: a file line with no app entry is unexplained', () => {
+  const b = dRun({ txs: [], lines: [nb('n1', '2026-10-03', -4.5)] });
+  eq([b.bank_balance, b.status, b.unexplained, b.bank_derived], [95.5, 'unexplained', -4.5, true]);
+});
+t('derived balance: statements ending on day 29 with monthEnd = 29 → built balance, derived', () => {
+  const b = dRun({ monthEnd: '2026-10-29', txs: [], lines: [nb('n1', '2026-10-03', -4.5)], statements: [{ period_from: '2026-10-01', period_to: '2026-10-29' }] });
+  eq([b.bank_balance, b.status, b.bank_derived], [95.5, 'unexplained', true]);
+});
+t('derived balance: statements that stop before month end → no_bank', () => {
+  const b = dRun({ txs: [], lines: [nb('n1', '2026-10-03', -4.5)], statements: [{ period_from: '2026-10-01', period_to: '2026-10-20' }] });
+  eq([b.status, b.bank_balance, b.bank_derived], ['no_bank', null, undefined]);
+  eq(dRun({ txs: [], lines: [], statements: [] }).status, 'no_bank');
+});
+t('derived balance: lines with balance_after keep using them; a typed balance wins', () => {
+  const lines = [nb('n1', '2026-10-03', -4.5, { balance_after: 95.5 })];
+  const a = dRun({ txs: [], lines });
+  eq([a.bank_balance, a.bank_derived], [95.5, undefined]);
+  const t2 = dRun({ txs: [], lines: [nb('n1', '2026-10-03', -4.5)], bankBalance: 50 });
+  eq([t2.bank_balance, t2.bank_derived], [50, undefined]);
+});
+t('derived balance: an ignored line counts in the bank balance and is explained by the ignored term', () => {
+  const b = dRun({ txs: [], lines: [nb('n1', '2026-10-03', -4.5, { ignored: true })] });
+  eq([b.bank_balance, b.ignored_sum, b.unexplained, b.status, b.bank_derived], [95.5, -4.5, 0, 'explained', true]);
+});
+t('balance: the month-end bank balance is the end of the last day\'s chain, whichever way the file runs', () => {
+  // three equal debits on the last day; anchor 100 → 90 → 80 → 70. Newest-first file: the latest line has the lowest line_no.
+  const mk = nos => [-10, -10, -10].map((a, i) => L('CUR', '2026-10-29', a, { id: 'd' + i, balance_after: 90 - 10 * i, line_no: nos[i] }));
+  const txs = [0, 1, 2].map(i => X({ id: 'D' + i, date: '2026-10-29', account_id: 'CUR', category: 'Otros', amount: 10 }));
+  const run = lines => reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor: { as_of: '2026-09-30', balance: 100 }, accounts: ACC, txs, lines });
+  const newestFirst = run(mk([3, 2, 1])), oldestFirst = run(mk([1, 2, 3]));
+  eq(newestFirst.app_balance, 70);
+  eq([newestFirst.bank_balance, oldestFirst.bank_balance], [70, 70]);
+});
+
+// ── Split legs (one bank line = several entries, e.g. mortgage principal + interest) ──
+const MP = o => X({ account_id: 'CUR', date: '2026-10-02', ...o });
+t('split: interest leg whose bank_ref is the linked line\'s + #int is explained, not "in the app, not in the bank"', () => {
+  const lines = [L('CUR', '2026-10-02', -1000, { id: 'm1', bank_ref: 'mref1', tx_id: 'P1', tx_leg: 'from' })];
+  const txs = [MP({ id: 'P1', category: 'Mortgage Principal', amount: 700, bank_ref: 'mref1' }),
+               MP({ id: 'I1', category: 'Mortgage Interest', amount: 300, bank_ref: 'mref1#int' })];
+  eq(kinds(run(lines, txs)), []);
+});
+t('split: #int leg is explained by its ref even when the amounts do not add up (the ref is the link)', () => {
+  const lines = [L('CUR', '2026-10-02', -1000, { id: 'm1', bank_ref: 'mref1', tx_id: 'P1', tx_leg: 'from' })];
+  const txs = [MP({ id: 'P1', category: 'Mortgage Principal', amount: 700, bank_ref: 'mref1' }),
+               MP({ id: 'I1', category: 'Mortgage Interest', amount: 299, date: '2026-10-03', bank_ref: 'mref1#int' })];
+  eq(kinds(run(lines, txs)), []);
+});
+t('split: older entries without bank_ref: same account + date and principal + interest = the line', () => {
+  const lines = [L('CUR', '2026-10-02', -1000, { id: 'm1', bank_ref: 'mref1', tx_id: 'P1', tx_leg: 'from' })];
+  const txs = [MP({ id: 'P1', category: 'Mortgage Principal', amount: 700, source: '1money' }),
+               MP({ id: 'I1', category: 'Mortgage Interest', amount: 300, source: '1money' })];
+  eq(kinds(run(lines, txs)), []);
+});
+t('split: no bank_ref and the sum does not match (or another day / account) → still flagged', () => {
+  const lines = [L('CUR', '2026-10-02', -1000, { id: 'm1', bank_ref: 'mref1', tx_id: 'P1', tx_leg: 'from' })];
+  const P = MP({ id: 'P1', category: 'Mortgage Principal', amount: 700 });
+  eq(only(run(lines, [P, MP({ id: 'I1', category: 'Mortgage Interest', amount: 299 })]), 'missing_in_bank').tx_ids, ['I1']);
+  eq(only(run(lines, [P, MP({ id: 'I1', category: 'Mortgage Interest', amount: 300, date: '2026-10-03' })]), 'missing_in_bank').tx_ids, ['I1']);
+  eq(only(run(lines, [P, MP({ id: 'I1', category: 'Mortgage Interest', amount: 300, account_id: 'SAV1' })]), 'missing_in_bank').tx_ids, ['I1']);
+  eq(only(run(lines, [P, MP({ id: 'I1', category: 'Mortgage Interest', amount: 299, bank_ref: 'other#int' })]), 'missing_in_bank').tx_ids, ['I1']);
+});
+t('split: a fully explained line does not absorb an unrelated same-day entry', () => {
+  const lines = [L('CUR', '2026-10-02', -1000, { id: 'm1', bank_ref: 'mref1', tx_id: 'P1', tx_leg: 'from' })];
+  const txs = [MP({ id: 'P1', category: 'Mortgage Principal', amount: 1000 }), MP({ id: 'Z1', category: 'Super', amount: 300 })];
+  eq(only(run(lines, txs), 'missing_in_bank').tx_ids, ['Z1']);
+});
+
+// ── Balance check with split legs (ABN shape: one bank line = principal + interest, linked to the principal only) ──
+const sb = (txs, lines) => reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor: { as_of: '2026-09-30', balance: 5000 }, accounts: ACC, txs, lines });
+const abnLine = () => [L('CUR', '2026-10-02', -1000, { id: 'm1', bank_ref: 'mref1', tx_id: 'P1', tx_leg: 'from', balance_after: 4000 })];
+t('balance: split interest leg with bank_ref "<line>#int" is not pending; unexplained 0', () => {
+  const b = sb([MP({ id: 'P1', category: 'Mortgage Principal', amount: 700, bank_ref: 'mref1' }),
+                MP({ id: 'I1', category: 'Mortgage Interest', amount: 300, bank_ref: 'mref1#int' })], abnLine());
+  eq([b.status, b.pending_sum, b.unexplained, b.timing_sum, b.flags_sum], ['ok', 0, 0, 0, 0]);
+});
+t('balance: split interest leg with no ref, same date, principal + interest = line → pending 0, unexplained 0', () => {
+  const b = sb([MP({ id: 'P1', category: 'Mortgage Principal', amount: 700 }), MP({ id: 'I1', category: 'Mortgage Interest', amount: 300 })], abnLine());
+  eq([b.status, b.pending_sum, b.unexplained], ['ok', 0, 0]);
+});
+t('balance: an unrelated unlinked entry still counts as pending', () => {
+  const txs = [MP({ id: 'P1', category: 'Mortgage Principal', amount: 1000 }), MP({ id: 'Z1', category: 'Super', amount: 300 })];
+  const b = sb(txs, abnLine());
+  eq([b.pending_sum, b.status], [300, 'explained']);
+  // also when the sum does not match the line (no ref): not a split leg
+  const c = sb([MP({ id: 'P1', category: 'Mortgage Principal', amount: 700 }), MP({ id: 'I1', category: 'Mortgage Interest', amount: 299 })], abnLine());
+  eq(c.pending_sum, 299);
+});
 
 // ── Contract over every result above ────────────────────────────────────────
 t('contract: no fix ever writes from_account / month_year / currency or a non-confirmed status', () => {
