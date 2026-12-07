@@ -6413,7 +6413,7 @@ async function ibDesktopImport() {
         const text = await ibStorageGet(f.storage_path);
         const kind = csvDetect(text);
         if (kind === 'onemoney_csv') { await refuse('This is a 1Money export. Import it under Settings → Manual Import.'); continue; }
-        if (!kind) { await refuse('This file is not a recognised bank export (the header row is unknown). Nothing was stored.'); continue; }
+        if (!kind) { await refuse('This file is not a recognised bank export (the header row is unknown). The desktop will file it in _Unsorted.'); continue; }
         await dbPatch('inbox_files', q, { kind });
         const res = await ibParseStore(f.id, kind, text);
         IB.open = f.id; IB.detail[f.id] = { res };
