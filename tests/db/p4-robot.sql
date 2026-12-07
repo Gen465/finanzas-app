@@ -124,3 +124,72 @@ begin
   if r = 'ok' then raise exception 'R12 FAIL: anon insert'; end if;
   raise notice 'R12 ok: anon sees and writes nothing';
 end $$;
+
+-- Batch 8 (S6, migration 20261207150000_p4_robot_guard.sql): the guard allows only the rows p4-file.ps1 files.
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into inbox_files (id, storage_path, sha256, kind, status) values
+ ('52000000-0000-0000-0000-000000000001','2026/q1.jpg', repeat('a1',32), 'other',            'uploaded'),   -- app upload
+ ('52000000-0000-0000-0000-000000000002','2026/q2.csv', repeat('a2',32), 'bank_csv_current', 'processed'),  -- owner's imported bank file
+ ('52000000-0000-0000-0000-000000000003','2026/q3.csv', repeat('a3',32), 'bank_csv_savings', 'parsed'),
+ ('52000000-0000-0000-0000-000000000004','2026/q4.csv', repeat('a4',32), 'other',            'failed'),
+ ('52000000-0000-0000-0000-000000000005','2026/q5.csv', repeat('a5',32), 'onemoney_csv',     'uploaded'),
+ ('52000000-0000-0000-0000-000000000006','2026/q6.jpg', repeat('a6',32), 'other',            'archived');
+reset role;
+
+do $$
+declare ROB constant text := '00000000-0000-0000-0000-00000000000c'; OWN constant text := '00000000-0000-0000-0000-00000000000a'; r text; t text;
+begin
+  -- R13 filing an app upload is allowed (onedrive_path, doc_date, filed_at, kind, then clearing storage_path)
+  r := pg_temp.try(ROB, $q$update public.inbox_files set onedrive_path = 'Receipts/2026/11/q1.jpg', doc_date = '2026-11-02', filed_at = now(), kind = 'receipt' where id = '52000000-0000-0000-0000-000000000001'$q$);
+  if r <> 'ok' then raise exception 'R13 FAIL %', r; end if;
+  r := pg_temp.try(ROB, $q$update public.inbox_files set storage_path = null where id = '52000000-0000-0000-0000-000000000001'$q$);
+  if r <> 'ok' then raise exception 'R13 FAIL: clear after filing %', r; end if;
+  raise notice 'R13 ok: robot files an app upload and then clears its storage copy';
+  -- R14 filing a parsed bank row and a failed bank row is allowed
+  r := pg_temp.try(ROB, $q$update public.inbox_files set onedrive_path = 'Bank/Savings/2026/q3.csv', doc_date = '2026-11-30', filed_at = now() where id = '52000000-0000-0000-0000-000000000003'$q$);
+  if r <> 'ok' then raise exception 'R14 FAIL: parsed %', r; end if;
+  r := pg_temp.try(ROB, $q$update public.inbox_files set onedrive_path = '_Inbox/_Unsorted/q4.csv', filed_at = now(), storage_path = null where id = '52000000-0000-0000-0000-000000000004'$q$);
+  if r <> 'ok' then raise exception 'R14 FAIL: failed %', r; end if;
+  raise notice 'R14 ok: robot files a parsed bank row and a failed bank row (and clears storage in the same update)';
+  -- R15 filing a processed or uploaded bank row, or an archived row, is refused
+  foreach t in array array[
+    $q$update public.inbox_files set onedrive_path = 'Bank/x/q2.csv' where id = '52000000-0000-0000-0000-000000000002'$q$,
+    $q$update public.inbox_files set onedrive_path = 'Bank/x/q5.csv' where id = '52000000-0000-0000-0000-000000000005'$q$,
+    $q$update public.inbox_files set onedrive_path = 'Other/q6.jpg' where id = '52000000-0000-0000-0000-000000000006'$q$] loop
+    r := pg_temp.try(ROB, t);
+    if r <> '42501' then raise exception 'R15 FAIL (%): %', r, t; end if;
+  end loop;
+  raise notice 'R15 ok: robot cannot file a processed / uploaded bank row or an archived row';
+  -- R16 re-pointing or clearing a filed row is refused (bank row; app row with no storage copy left; clearing)
+  foreach t in array array[
+    $q$update public.inbox_files set onedrive_path = 'Other/elsewhere.csv' where id = '52000000-0000-0000-0000-000000000003'$q$,
+    $q$update public.inbox_files set onedrive_path = 'Other/elsewhere.jpg' where id = '52000000-0000-0000-0000-000000000001'$q$,
+    $q$update public.inbox_files set onedrive_path = null where id = '52000000-0000-0000-0000-000000000004'$q$] loop
+    r := pg_temp.try(ROB, t);
+    if r <> '42501' then raise exception 'R16 FAIL (%): %', r, t; end if;
+  end loop;
+  -- the one re-file p4-file.ps1 does (existing_id): a non-bank desktop row with no storage copy whose filed copy went missing.
+  -- Row ...03 from R2a is a desktop receipt with storage_path null.
+  r := pg_temp.try(ROB, $q$update public.inbox_files set onedrive_path = 'Receipts/2026/12/test (2).jpg' where id = '51000000-0000-0000-0000-000000000003'$q$);
+  if r <> 'ok' then raise exception 'R16 FAIL: re-file of a lost non-bank copy refused %', r; end if;
+  -- ...but not while it still has a storage copy (bank row ...03 above is filed and still holds one: refused above)
+  raise notice 'R16 ok: robot cannot re-point or clear onedrive_path (except re-filing a lost non-bank desktop copy without storage)';
+  -- R17 clearing storage_path without onedrive_path is refused
+  foreach t in array array[
+    $q$update public.inbox_files set storage_path = null where id = '52000000-0000-0000-0000-000000000005'$q$,
+    $q$update public.inbox_files set storage_path = null where id = '52000000-0000-0000-0000-000000000002'$q$] loop
+    r := pg_temp.try(ROB, t);
+    if r <> '42501' then raise exception 'R17 FAIL (%): %', r, t; end if;
+  end loop;
+  raise notice 'R17 ok: robot clears storage_path only on a filed row';
+  -- R18 the owner is unaffected: re-points, clears onedrive_path, files a processed row, clears storage
+  foreach t in array array[
+    $q$update public.inbox_files set onedrive_path = 'Bank/Savings/2026/q3 moved.csv' where id = '52000000-0000-0000-0000-000000000003'$q$,
+    $q$update public.inbox_files set onedrive_path = null where id = '52000000-0000-0000-0000-000000000003'$q$,
+    $q$update public.inbox_files set onedrive_path = 'Bank/Current/2026/q2.csv', storage_path = null where id = '52000000-0000-0000-0000-000000000002'$q$,
+    $q$update public.inbox_files set storage_path = null, onedrive_path = 'Other/q6.jpg' where id = '52000000-0000-0000-0000-000000000006'$q$] loop
+    r := pg_temp.try(OWN, t);
+    if r <> 'ok' then raise exception 'R18 FAIL (%): %', r, t; end if;
+  end loop;
+  raise notice 'R18 ok: owner updates onedrive_path / storage_path freely';
+end $$;

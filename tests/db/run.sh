@@ -22,6 +22,7 @@ $P -1 -f "$ROOT/supabase/migrations/20261205120000_account_history.sql"
 $P -1 -f "$ROOT/supabase/migrations/20261205130000_account_in_net_worth.sql"
 $P -1 -f "$ROOT/supabase/migrations/20261205140000_budget_period.sql"
 $P -1 -f "$ROOT/supabase/migrations/20261207120000_p4_desktop_inbox.sql"
+$P -1 -f "$ROOT/supabase/migrations/20261207150000_p4_robot_guard.sql"
 $P -f "$ROOT/tests/db/p2-recon-apply.sql" 2>&1 | sed -n 's/.*NOTICE:  //p;/ERROR/p'
 $P -f "$ROOT/tests/db/p2-inbox-lines.sql" 2>&1 | sed -n 's/.*NOTICE:  //p;/ERROR/p'
 $P -f "$ROOT/tests/db/p3-mortgage-split.sql" 2>&1 | sed -n 's/.*NOTICE:  //p;/ERROR/p'

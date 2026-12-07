@@ -6,7 +6,7 @@
 #   inbox_files.json    array of rows (what the table would hold)
 #   storage\<path>      storage objects (for example desktop\<id>.csv)
 #   file_accounts.json  { "<file id>": { "accounts": [ {label, from, to} ], "unknown_lines": 0 } }
-#   calls.log           one line per backend write (order matters for tests)
+#   calls.log           one line per backend write, plus LOGOUT at the end of every run (order matters for tests)
 
 $script:P4B = @{ Mode = 'none'; Dir = $null; Url = $null; Anon = $null; Token = $null; ReadOnly = $false }
 
@@ -55,6 +55,23 @@ function Connect-P4Db {
     $body = $null
     if (-not $r.access_token) { throw 'Sign-in failed (no token).' }
     $script:P4B.Token = [string]$r.access_token
+}
+
+# Sign out after every run (finally in p4-collect.ps1 / p4-file.ps1, dry runs too): ends only this session (scope=local).
+# A failed sign-out is logged as one line and never fails the run. The token is cleared from memory either way.
+function Disconnect-P4Db {
+    if ($script:P4B.Mode -eq 'fake') {
+        if ($script:P4B.Dir) { try { Add-P4FakeCall 'LOGOUT' } catch { } }
+        return
+    }
+    if ($script:P4B.Mode -ne 'live' -or -not $script:P4B.Token) { $script:P4B.Token = $null; return }
+    try {
+        Invoke-RestMethod -Method Post -Uri ($script:P4B.Url + '/auth/v1/logout?scope=local') -Headers (Get-P4Headers) | Out-Null
+    } catch {
+        Write-P4Log ('sign-out failed (' + (Get-P4HttpStatus $_) + '); the session will expire on its own')
+    } finally {
+        $script:P4B.Token = $null
+    }
 }
 
 function Get-P4HttpStatus {
@@ -143,6 +160,19 @@ function Set-P4DbFile {
             if ($k -eq 'storage_path' -and $null -ne $Fields[$k]) { throw 'robot can only clear storage_path' }
             if ($k -eq 'onedrive_path' -and $Fields[$k] -and ($rows | Where-Object { $_.onedrive_path -eq $Fields[$k] -and $_.id -ne $Id })) { throw 'duplicate onedrive_path' }
         }
+        # the server guard (migration 20261207150000_p4_robot_guard.sql), mirrored
+        $bank = (([string]$row.kind) -like 'bank_csv_*') -or (([string]$row.kind) -eq 'onemoney_csv')
+        $newOd = $row.onedrive_path; if ($Fields.ContainsKey('onedrive_path')) { $newOd = $Fields['onedrive_path'] }
+        $newSp = $row.storage_path; if ($Fields.ContainsKey('storage_path')) { $newSp = $Fields['storage_path'] }
+        if ($Fields.ContainsKey('onedrive_path') -and $newOd -ne $row.onedrive_path) {
+            if ($row.onedrive_path) {
+                if (-not $newOd -or $bank -or ([string]$row.origin) -ne 'desktop' -or $row.storage_path -or $newSp) { throw 'robot cannot change where a filed file is' }
+            } elseif (-not ((([string]$row.origin) -eq 'app' -and ([string]$row.status) -eq 'uploaded' -and -not $bank) -or
+                            (@('parsed', 'failed') -contains [string]$row.status -and ($bank -or ([string]$row.kind) -eq 'other')))) {
+                throw 'robot cannot file this row'
+            }
+        }
+        if ($row.storage_path -and -not $newSp -and -not $newOd) { throw 'robot can clear storage_path only on a filed row' }
         foreach ($k in $Fields.Keys) {
             if ($row.PSObject.Properties.Name -contains $k) { $row.$k = $Fields[$k] } else { $row | Add-Member -NotePropertyName $k -NotePropertyValue $Fields[$k] }
         }

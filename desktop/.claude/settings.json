@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "allow": [
+      "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File .\\p4-collect.ps1)",
+      "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File .\\p4-file.ps1)",
+      "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File .\\p4-file.ps1 -DryRun)",
+      "PowerShell(powershell -NoProfile -ExecutionPolicy Bypass -File .\\p4-collect.ps1)",
+      "PowerShell(powershell -NoProfile -ExecutionPolicy Bypass -File .\\p4-file.ps1)",
+      "PowerShell(powershell -NoProfile -ExecutionPolicy Bypass -File .\\p4-file.ps1 -DryRun)",
+      "Read(~/AppData/Local/finanzas-p4/work/**)",
+      "Read(~/OneDrive*/Finanzas/_Inbox/*)",
+      "Write(~/AppData/Local/finanzas-p4/work/decisions.json)",
+      "Edit(~/AppData/Local/finanzas-p4/work/decisions.json)"
+    ],
+    "deny": [
+      "WebFetch",
+      "WebSearch",
+      "mcp__*",
+      "Read(~/AppData/Local/finanzas-p4/robot.cred)",
+      "Read(~/AppData/Local/finanzas-p4/config.json)",
+      "Read(~/OneDrive*/Finanzas/OneMoneyApp/**)"
+    ]
+  }
+}
