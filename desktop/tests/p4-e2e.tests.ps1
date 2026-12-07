@@ -242,8 +242,8 @@ $oldRowsAfter = (@(Rows | Where-Object { $_.id -in @($idO1, $idO2, $idMiss1, $id
 Assert-Eq $oldRowsAfter $oldRowsBefore 'processed rows and missing-object rows are untouched'
 Assert-True (-not ($pend | Where-Object { $_.id -in @($idO1, $idO2, $idMiss1) })) 'processed / missing rows not offered to Claude'
 Assert-True (-not (@(Calls) -match "$idO1|$idO2|$idMiss1|$idMiss2")) 'no write touched processed / missing rows'
-Assert-True (($collectOut -replace 's+', ' ') -match 'stored file missing 1') 'collect counts the missing object separately'
-Assert-True (($r.Out -replace 's+', ' ') -match 'stored file missing 1') 'file counts the missing bank object separately'
+Assert-True (($collectOut -replace '\s+', ' ') -match 'stored file missing 1') 'collect counts the missing object separately'
+Assert-True (($r.Out -replace '\s+', ' ') -match 'stored file missing 1') 'file counts the missing bank object separately'
 
 # ================= 6. second run: the app imports the desktop bank drop, the desktop files it =================
 $bd = Rows | Where-Object { $_.id -eq $bankRow.id } | Select-Object -First 1
