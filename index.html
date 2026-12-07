@@ -7865,8 +7865,14 @@ function reconBalance(input) {
   if (!anchor) return out;
   const inP = d => d > anchor.as_of && d <= M;
   const lines = (input.lines || []).filter(l => l.account_id === account_id && l.date > anchor.as_of);
-  const last = lines.filter(l => l.date <= M && l.balance_after != null)
-    .sort((a, b) => rnCmp(a.date, b.date) || (a.line_no || 0) - (b.line_no || 0)).pop();
+  // Month-end bank balance = the last line of the last day. line_no is file order, and files run newest-first (ING) or oldest-first
+  // (ABN), so within a day the end is found by the balance chain: the one line no other same-day line starts from. Only when the
+  // chain cannot tell (e.g. +x then −x on one day) does the highest line_no decide.
+  const upto = lines.filter(l => l.date <= M && l.balance_after != null)
+    .sort((a, b) => rnCmp(a.date, b.date) || (a.line_no || 0) - (b.line_no || 0));
+  const day = upto.filter(l => upto.length && l.date === upto[upto.length - 1].date);
+  const ends = day.filter(l => !day.some(o => o !== l && rnCents(o.balance_after) - rnCents(o.amount) === rnCents(l.balance_after)));
+  const last = ends.length === 1 ? ends[0] : upto[upto.length - 1];
   const bank = input.bankBalance != null ? rnCents(input.bankBalance) : last ? rnCents(last.balance_after) : null;
   const txById = {}; (input.txs || []).forEach(t => { txById[t.id] = t; });
   const legs = reconLegs(input.txs || [], acc).filter(g => g.account === account_id && g.status === 'confirmed' && g.cents != null);

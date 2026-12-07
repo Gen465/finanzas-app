@@ -479,6 +479,16 @@ t('balance: an ignored line is reported on its own, and an owner-typed bank bala
   eq([b.ignored_sum, b.unexplained, b.status], [-4.5, 0, 'explained']);
   eq(reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor: { as_of: '2026-09-30', balance: 100 }, bankBalance: 100, accounts: ACC, txs: [], lines: [] }).status, 'ok');
 });
+t('balance: month-end line found by the balance chain, whatever the file order within the last day', () => {
+  const anchor = { as_of: '2026-09-30', balance: 100 };
+  const bank = lines => reconBalance({ account_id: 'CUR', monthEnd: '2026-10-31', anchor, accounts: ACC, txs: [], lines }).bank_balance;
+  // newest-first file: the day's last movement has the lower line_no
+  eq(bank([L('CUR', '2026-10-29', 50, { id: 'n1', line_no: 1, balance_after: 120 }), L('CUR', '2026-10-29', -30, { id: 'n2', line_no: 2, balance_after: 70 })]), 120);
+  // oldest-first file: the day's last movement has the higher line_no
+  eq(bank([L('CUR', '2026-10-29', -30, { id: 'o1', line_no: 1, balance_after: 70 }), L('CUR', '2026-10-29', 50, { id: 'o2', line_no: 2, balance_after: 120 })]), 120);
+  // +x then −x on one day: the chain cannot tell, the highest line_no decides (unchanged behaviour)
+  eq(bank([L('CUR', '2026-10-29', 50, { id: 'c1', line_no: 1, balance_after: 150 }), L('CUR', '2026-10-29', -50, { id: 'c2', line_no: 2, balance_after: 100 })]), 100);
+});
 
 // ── Contract over every result above ────────────────────────────────────────
 t('contract: no fix ever writes from_account / month_year / currency or a non-confirmed status', () => {
