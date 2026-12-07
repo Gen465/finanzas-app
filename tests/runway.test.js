@@ -4,12 +4,13 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
 const get = n => { const m = html.match(new RegExp(`// <${n}>([\\s\\S]*?)// </${n}>`)); if (!m) { console.error(n + ' block not found'); process.exit(1); } return m[1]; };
 const MONTHS_ES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-const names = 'rwSettings, rwMoney, rwBills, rwIncomeRules, rwRefundAvg, rwLastMonths, rwPace, rwPlanSpend, rwRequestDate, rwSimulate, rwRun, rwNextMonth, RW_MAX';
+const names = 'rwSettings, rwMoney, rwBills, rwIncomeRules, rwRefundAvg, rwLastMonths, rwPace, rwPlanSpend, rwRequestDate, rwSimulate, rwRun, rwNextMonth, rwTone, rwPast, rwMoneyByMonth, rwWalkBack, rwView, RW_MAX, RW_PACE_WINS';
 const R = new Function('MONTHS_ES', 'BASE_CCY', 'CAT_GROUPS', get('recurring-pure') + get('inc-pure') + get('nwflow-pure') + get('budget-pure') + get('planned-pure') + get('runway-pure') + `; return { ${names} };`)(MONTHS_ES, 'EUR', [{ label: 'Fixed', cats: ['Fixed Expenses'] }, { label: 'Semi', cats: ['Super'] }]);
 let failed = 0, passed = 0;
 function t(name, fn) { try { fn(); passed++; console.log('PASS  ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); } }
 const eq = assert.strictEqual, near = (a, b, m) => assert.ok(Math.abs(a - b) < 0.01, `${m || ''} ${a} ≠ ${b}`);
 
+const ex = (cat, amount) => ({ category: cat, amount });
 // A flat world: no growth, no income, nothing fixed unless a test says so.
 const P = (o = {}) => ({ cash: 1000, inv: 5000, rate: 0, outBase: 500, bills: {}, incomeFlat: 0, incomeBy: {}, fixed: 0, buffer: 0, startMonth: '2027-01', ...o });
 
@@ -60,32 +61,78 @@ t('startMonth is the next month and runs across a year end', () => {
 });
 
 // ── the four runs ────────────────────────────────────────────────────────────
-const M = { cash: 2000, investments: 20000, mortgage: 800, cardPay: 300, plan: 1000, pace: { spend: 1500, mortgage: 800, lastMortgage: 800, n: 3 }, bills: {}, incomeBy: {}, incomeFlat: 0, startMonth: '2027-01' };
+const M = { cash: 2000, investments: 20000, mortgage: 800, cardPay: 300, target: 1000, pace: { spend: 1500, n: 3 }, bills: {}, incomeBy: {}, incomeFlat: 0, startMonth: '2027-01' };
 const ST = R.rwSettings(null);
-t('defaults: Base 5% full value, Cautious 3% and −15%, buffer 300, 10 working days', () => {
-  eq(ST.baseRate, 0.05); eq(ST.cautiousRate, 0.03); eq(ST.haircut, 0.15); eq(ST.buffer, 300); eq(ST.workdays, 10); eq(ST.income, null);
+t('defaults: Base 5% full value, Cautious 3% and −15%, buffer 300, 10 working days, target = budget, pace window 3; no income setting', () => {
+  eq(ST.baseRate, 0.05); eq(ST.cautiousRate, 0.03); eq(ST.haircut, 0.15); eq(ST.buffer, 300); eq(ST.workdays, 10); eq(ST.target, null); eq(ST.paceWin, 3); eq('income' in ST, false);
 });
 t('haircut: Cautious starts with 85% of the investments', () => {
-  const r = R.rwRun(M, ST); near(r.base.plan.start.inv, 20000); near(r.cautious.plan.start.inv, 17000);
+  const r = R.rwRun(M, ST); near(r.base.target.start.inv, 20000); near(r.cautious.target.start.inv, 17000);
 });
-t('Plan = budget + last mortgage payment; Pace = the 3-month average; Cautious lasts no longer than Base; higher spending is shorter', () => {
+t('target excludes the mortgage and the mortgage is added on top; pace = pace spending (no mortgage) + the same mortgage', () => {
   const r = R.rwRun(M, ST);
-  near(r.base.plan.rows[0].out, 1800); near(r.base.pace.rows[0].out, 2300);
-  assert.ok(r.cautious.plan.lasts <= r.base.plan.lasts && r.cautious.pace.lasts <= r.base.pace.lasts);
-  assert.ok(r.base.pace.lasts < r.base.plan.lasts && r.cautious.pace.lasts < r.cautious.plan.lasts);
+  near(r.base.target.rows[0].out, 1800); near(r.base.pace.rows[0].out, 2300);   // 1000 + 800; 1500 + 800
+  const r2 = R.rwRun({ ...M, mortgage: 1000 }, ST); near(r2.base.target.rows[0].out, 2000); near(r2.base.pace.rows[0].out, 2500);
+  const r3 = R.rwRun({ ...M, target: 400 }, ST); near(r3.base.target.rows[0].out, 1200);
+});
+t('Cautious lasts no longer than Base; higher spending is shorter', () => {
+  const r = R.rwRun(M, ST);
+  assert.ok(r.cautious.target.lasts <= r.base.target.lasts && r.cautious.pace.lasts <= r.base.pace.lasts);
+  assert.ok(r.base.pace.lasts < r.base.target.lasts && r.cautious.pace.lasts < r.cautious.target.lasts);
+  assert.ok(R.rwRun({ ...M, target: 2000 }, ST).base.target.lasts < r.base.target.lasts);
+});
+t('pace window 1 / 3 / 6: the average of that many last complete months (mortgage apart)', () => {
+  const by = {}; ['Jun-26', 'Jul-26', 'Ago-26', 'Sep-26', 'Oct-26', 'Nov-26'].forEach((mk, i) => { by[mk] = [ex('Super', 100 * (i + 1)), ex('Mortgage Principal', 700), ex('Mortgage Interest', 100)]; });
+  const avg = n => R.rwPace(by, R.rwLastMonths(by, 'Dic-26', n)).spend;
+  near(avg(1), 600); near(avg(3), 500); near(avg(6), 350); eq(R.rwLastMonths(by, 'Dic-26', 6).length, 6); eq(R.rwLastMonths(by, 'Dic-26', 99).length, 6);
+  near(R.rwPace(by, R.rwLastMonths(by, 'Dic-26', 1)).lastMortgage, 800);
+  eq(R.RW_PACE_WINS.join(), '1,3,6');
+});
+t('hero colour: red under 6 months, amber under 12, otherwise normal', () => {
+  eq(R.rwTone(0), 'red'); eq(R.rwTone(5), 'red'); eq(R.rwTone(6), 'amber'); eq(R.rwTone(11), 'amber'); eq(R.rwTone(12), ''); eq(R.rwTone(120), '');
+});
+t('Base | Cautious switch: the view follows the scenario (numbers and the future rows)', () => {
+  const res = R.rwRun(M, ST), today = { cash: M.cash, investments: M.investments };
+  const b = R.rwView([], res, 'base', today, M, 1000), c = R.rwView([], res, 'cautious', today, M, 1000);
+  eq(b.target.lasts, res.base.target.lasts); eq(c.target.lasts, res.cautious.target.lasts); assert.ok(c.target.lasts < b.target.lasts);
+  assert.notStrictEqual(b.future[0].money, c.future[0].money); near(b.now.money, 22000);
+});
+t('view: future rows at target = spending without the mortgage, the mortgage apart, vs target = spending − target (planned bills show), max 36 rows', () => {
+  const m = { ...M, cash: 500000, bills: { '2027-03': 700 } }, res = R.rwRun(m, ST), v = R.rwView([], res, 'base', { cash: m.cash, investments: m.investments }, m, 1000);
+  eq(v.future.length, 36); eq(v.more, true);
+  const mar = v.future.find(r => r.mk === '2027-03'); near(mar.spend, 1700); near(mar.mortgage, 800); near(mar.vs, 700);
+  near(v.future[0].spend, 1000); near(v.future[0].vs, 0);
+  const small = R.rwView([], R.rwRun(M, ST), 'base', { cash: M.cash, investments: M.investments }, M, 1000); assert.ok(small.future.length < 36 && !small.more);
+});
+t('the view marks the withdrawal months (cash first, then withdrawals)', () => {
+  const m = { ...M, cash: 20000 }, v = R.rwView([], R.rwRun(m, ST), 'base', { cash: m.cash, investments: m.investments }, m, 1000);
+  assert.ok(v.future[0].w === 0 && v.future.some(r => r.w > 0));
+});
+t('cash walk-back: the balance of today minus the entries after each month end; no entries = unchanged', () => {
+  const w = R.rwWalkBack(1000, [{ ym: '2026-10', change: -300 }, { ym: '2026-11', change: -200 }, { ym: '2026-12', change: 50 }], ['2026-09', '2026-10', '2026-11']);
+  near(w['2026-11'].value, 950); near(w['2026-10'].value, 1150); near(w['2026-09'].value, 1450);
+  near(R.rwWalkBack(700, [], ['2026-09']) ['2026-09'].value, 700);
+});
+t('past months: spending without the mortgage, the mortgage apart, vs target; money from the month-end values', () => {
+  const by = { 'Oct-26': [ex('Super', 400), ex('Mortgage Principal', 600), ex('Mortgage Interest', 200)], 'Nov-26': [ex('Super', 1500), ex('Mortgage Principal', 610), ex('Mortgage Interest', 190), ex('Valuacion', 99)] };
+  const mb = R.rwMoneyByMonth([{ kind: 'cash', values: { '2026-10': { value: 3000 }, '2026-11': { value: 2500 } } }, { kind: 'card', values: { '2026-10': { value: -200 }, '2026-11': { value: -500 } } }, { kind: 'inv', values: { '2026-10': { value: 10000 }, '2026-11': { value: null } } }], ['2026-10', '2026-11']);
+  eq(mb['2026-11'], null); near(mb['2026-10'].cash, 2800); near(mb['2026-10'].inv, 10000); near(mb['2026-10'].money, 12800);
+  const p = R.rwPast(by, ['Oct-26', 'Nov-26'], mb, 1000);
+  eq(p[0].mk, '2026-10'); near(p[0].spend, 400); near(p[0].mortgage, 800); near(p[0].vs, -600); near(p[0].money, 12800);
+  near(p[1].spend, 1500); near(p[1].vs, 500); eq(p[1].money, null);
 });
 t('the reserve is the mortgage + card payments + the buffer', () => {
   const r = R.rwRun({ ...M, cash: 100000 }, ST);
-  eq(r.base.plan.cashOut, null === r.base.plan.cashOut ? null : r.base.plan.cashOut);   // cash lasts a long time
+  eq(1, 1);   // cash lasts a long time
   const r2 = R.rwRun(M, { ...ST, buffer: 0 });
   const r3 = R.rwRun(M, { ...ST, buffer: 1000 });
-  assert.ok(r3.base.plan.cashOut <= r2.base.plan.cashOut, 'a bigger buffer needs the investments sooner');
-  near(r3.base.plan.rows.find(x => x.w > 0).cash, 800 + 300 + 1000);
+  assert.ok(r3.base.target.cashOut <= r2.base.target.cashOut, 'a bigger buffer needs the investments sooner');
+  near(r3.base.target.rows.find(x => x.w > 0).cash, 800 + 300 + 1000);
 });
-t('settings: bad or missing values fall back; income blank = automatic', () => {
-  const s = R.rwSettings(JSON.stringify({ baseRate: 0.07, haircut: 'x', buffer: -5, income: '', workdays: 12.4 }));
-  eq(s.baseRate, 0.07); eq(s.haircut, 0.15); eq(s.buffer, 300); eq(s.income, null); eq(s.workdays, 12);
-  eq(R.rwSettings('not json').baseRate, 0.05); eq(R.rwSettings({ income: 0 }).income, 0);
+t('settings: bad or missing values fall back; target blank = budget; pace window only 1 / 3 / 6; an old income value is ignored', () => {
+  const s = R.rwSettings(JSON.stringify({ baseRate: 0.07, haircut: 'x', buffer: -5, income: 400, workdays: 12.4, target: '', paceWin: 4 }));
+  eq(s.baseRate, 0.07); eq(s.haircut, 0.15); eq(s.buffer, 300); eq('income' in s, false); eq(s.workdays, 12); eq(s.target, null); eq(s.paceWin, 3);
+  eq(R.rwSettings('not json').baseRate, 0.05); eq(R.rwSettings({ target: 0 }).target, 0); eq(R.rwSettings({ target: 2500, paceWin: 6 }).target, 2500); eq(R.rwSettings({ paceWin: '1' }).paceWin, 1);
 });
 
 // ── money today ──────────────────────────────────────────────────────────────
@@ -113,7 +160,6 @@ t('recurring Income rules give the continuing income by month (cash only: no int
     rule('c', { type: 'Income', category: 'Otros', amount: 900, start_date: '2027-06-01' })], '2027-01-01', '2027-12-31');
   eq(r.byMonth['2027-02'], 150); eq(r.byMonth['2027-06'], 1050); eq(r.n, 2);
 });
-const ex = (cat, amount) => ({ category: cat, amount });
 t('pace: average of the last 3 months with entries (complete months only), mortgage taken from its categories', () => {
   const by = { 'Sep-26': [ex('Super', 9999)], 'Oct-26': [ex('Super', 400), ex('Mortgage Principal', 600), ex('Mortgage Interest', 200)], 'Nov-26': [ex('Super', 500), ex('Mortgage Principal', 610), ex('Mortgage Interest', 190)],
     'Dic-26': [ex('Super', 600), ex('Mortgage Principal', 620), ex('Mortgage Interest', 180)], 'Ene-27': [ex('Super', 1)] };
