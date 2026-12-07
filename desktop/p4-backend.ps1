@@ -120,6 +120,7 @@ function Add-P4DbFile {
         if ($rows | Where-Object { $_.sha256 -eq $Row.sha256 }) { throw 'duplicate sha256' }
         if ($Row.onedrive_path -and ($rows | Where-Object { $_.onedrive_path -eq $Row.onedrive_path })) { throw 'duplicate onedrive_path' }
         if (-not $Row.storage_path -and -not $Row.onedrive_path) { throw 'row must live somewhere' }
+        if ($Row.storage_path -and -not ([string]$Row.storage_path).StartsWith('desktop/')) { throw 'robot may only insert storage_path null or desktop/...' }
         $o = [pscustomobject]$Row
         Save-P4FakeRows (@($rows) + @($o))
         Add-P4FakeCall "INSERT $($Row.id)"

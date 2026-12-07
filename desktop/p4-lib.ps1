@@ -64,10 +64,10 @@ function Get-P4Mime {
         '.jpg'  { 'image/jpeg' }
         '.jpeg' { 'image/jpeg' }
         '.heic' { 'image/heic' }
+        '.heif' { 'image/heif' }
         '.webp' { 'image/webp' }
-        '.gif'  { 'image/gif' }
         '.csv'  { 'text/csv' }
-        '.tsv'  { 'text/tab-separated-values' }
+        '.tsv'  { 'text/plain' }
         '.txt'  { 'text/plain' }
         '.xls'  { 'application/vnd.ms-excel' }
         default { 'application/octet-stream' }

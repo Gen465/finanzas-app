@@ -32,6 +32,9 @@ Assert-Eq (ConvertTo-P4FileName 'C:\x\y\bill..pdf') 'bill.pdf' 'file name: leaf 
 Assert-Eq (ConvertTo-P4FileName 'a<b>c.csv') 'abc.csv' 'file name: bad chars out'
 Assert-Eq (Get-P4Ext 'Photo.JPG') '.jpg' 'ext lower-case'
 Assert-Eq (Get-P4Ext 'noext') '' 'no ext'
+Assert-Eq (Get-P4Mime '.tsv') 'text/plain' 'tsv uploads as text/plain'
+Assert-Eq (Get-P4Mime '.csv') 'text/csv' 'csv mime'
+Assert-Eq (Get-P4Mime '.xls') 'application/vnd.ms-excel' 'xls mime'
 
 # ---- relative path safety ----
 Assert-True (Test-P4SafeRelPath 'Receipts/2026/11/x.jpg') 'ok path'
