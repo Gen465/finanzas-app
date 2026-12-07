@@ -1,15 +1,15 @@
 // UI smoke test with SYNTHETIC data. Usage: OUT=<dir> node tests/ui-smoke.js
-// Serves a test copy of index.html (SRI attribute removed, CDN scripts replaced
-// by stubs) and answers every Supabase REST call from tests/fake-rest.js.
+// Serves a test copy of index.html (SRI attributes removed, CDN scripts replaced
+// by stubs; the page's Content-Security-Policy is kept, any violation fails the run) and answers every Supabase REST call from tests/fake-rest.js.
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
-const { fixtures, createFakeRest } = require('./fake-rest');
+const { fixtures, createFakeRest, syncTx } = require('./fake-rest');
 const { seedReconWorld } = require('./recon-world');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUT = process.env.OUT || path.join(require('os').tmpdir(), 'finanzas-ui');
 fs.mkdirSync(OUT, { recursive: true });
-const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/\s+integrity="[^"]*"/g, '').replace(/sri: 'sha384-[^']*'/, "sri: ''");
+const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/\s+integrity="[^"]*"/g, '').replace(/sri: 'sha384-[^']*'/g, "sri: ''");
 const ORIGIN = 'https://app.test';
 const STUBS = { 'supabase-js': 'supabase-js.js', 'chart.js': 'chart.js', 'msal-browser': 'msal.js', 'xlsx.core': 'xlsx.js' };
 
@@ -24,6 +24,11 @@ async function newPage(browser, { now, seed, down, defaultTabs, ...opts } = {}) 
   if (seed) seed(rest.db);
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, ...opts });
   if (!defaultTabs) await ctx.addInitScript(() => { try { if (localStorage.getItem('fin.showRunway') === null) localStorage.setItem('fin.showRunway', '1'); } catch (e) {} });
+  const csp = [];   // Content-Security-Policy violations seen on any page of this context: every one is a failure
+  await ctx.exposeFunction('__cspReport', m => { csp.push(m); });
+  await ctx.addInitScript(() => document.addEventListener('securitypolicyviolation', e => { try { window.__cspReport(e.violatedDirective + ' ' + e.blockedURI); } catch (x) {} }));
+  const closeCtx = ctx.close.bind(ctx);
+  ctx.close = async () => { ok(csp.length === 0, `no CSP violations (${csp.join('; ')})`); return closeCtx(); };
   const page = await ctx.newPage();
   if (now) await ctx.clock.setFixedTime(now);      // context level: survives reloads
   const errors = [];
@@ -704,6 +709,113 @@ async function importDedup(browser) {
   ok(q && q.query.includes('status=eq.confirmed'), 'the dedup read asks for confirmed entries only');
   const other = errors.filter(e => !/status of 409/.test(e));
   ok(other.length === 0, 'no JS errors');
+  await ctx.close();
+}
+
+// ── Paged reads: the API returns at most 1000 rows per request; every total must still see every row ──
+// A big synthetic year (1200 confirmed EUR expenses spread over all 12 months, plus income), inserted oldest first,
+// so an unordered, capped read would silently lose the newest months.
+const NOW_BIG = new Date('2026-12-07T10:00:00');
+const BIG_CATS = ['Super', 'Comida Fuera', 'Otros', 'Transporte'];
+function seedBig(db) {
+  const row = (i, date, type, category, amount) => syncTx(db, { id: `big-${String(i).padStart(5, '0')}`, date, type, account_id: 'a-deb1', amount, category, sub_category: null,
+    notes: null, tags: null, to_account_id: null, amount2: null, source: '1money', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z' });
+  let n = 0;
+  for (let m = 1; m <= 12; m++) {
+    const mm = String(m).padStart(2, '0');
+    for (let k = 0; k < 100; k++) db.transactions.push(row(n++, `2026-${mm}-${String(1 + (k % 27)).padStart(2, '0')}`, 'Expense', BIG_CATS[k % 4], 5 + ((k + m) % 9)));
+    db.transactions.push(row(n++, `2026-${mm}-01`, 'Income', 'Salario', 3000));
+  }
+  db.transactions.push(row(n++, '2026-01-02', 'Income', 'Zz Old Income', 11), row(n++, '2026-01-03', 'Income', 'Zz Old Income', 12));   // a category that only exists in the oldest rows
+}
+async function pagedReads(browser) {
+  console.log('\n— Paged reads: more than 1000 rows per year');
+  const { page, ctx, rest, errors } = await newPage(browser, { now: NOW_BIG, seed: seedBig });
+  await page.waitForSelector('#addContent .cat-grid');
+  const tx = rest.db.transactions.filter(t => t.status === 'confirmed' && t.currency === 'EUR');
+  ok(tx.filter(t => t.type === 'Expense').length > 1000, `the seed has more than 1000 confirmed EUR expenses (${tx.filter(t => t.type === 'Expense').length})`);
+  const sum = f => tx.filter(f).reduce((a, t) => a + +t.amount, 0);
+  const inMk = (mk, type) => t => t.type === type && t.month_year === mk;
+  const f0 = v => page.evaluate(x => fmt(x, 0), v), f2 = v => page.evaluate(x => fmt(x), v);
+  const norm = t => t.replace(/\s+/g, ' ').trim();
+  const tab = async t => { await page.click(`.nav-btn[data-tab="${t}"]`); };
+
+  // Dashboard Year
+  await tab('dashboard'); await page.waitForSelector('.view-btn');
+  await page.click('.view-btn:text-is("Year")'); await page.waitForSelector('#yrCashFlow');
+  const kpi = async l => norm(await page.textContent(`.kpi:has(.kpi-label:text-is("${l}")) .kpi-value`));
+  const expAll = sum(t => t.type === 'Expense' && t.date.startsWith('2026')), incAll = sum(t => t.type === 'Income' && t.date.startsWith('2026'));
+  ok(await kpi('Expenses YTD') === norm(await f2(expAll)), `Dashboard Year: Expenses YTD = every row (${await kpi('Expenses YTD')} vs ${norm(await f2(expAll))})`);
+  ok(await kpi('Income YTD') === norm(await f2(incAll)), `Dashboard Year: Income YTD = every row (${await kpi('Income YTD')} vs ${norm(await f2(incAll))})`);
+  const heads = await page.$$eval('#yrCashFlow thead th', e => e.map(x => x.textContent.trim()).slice(1));
+  const spendRow = await page.$$eval('#yrCashFlow tbody tr', rs => { const r = rs.find(x => /Spending/.test(x.textContent)); return [...r.querySelectorAll('td')].map(x => x.textContent.trim()); });
+  const cells = spendRow.slice(spendRow.length - heads.length);
+  let badM = [];
+  for (const [i, h] of heads.entries()) {
+    const want = norm(await f0(sum(t => t.type === 'Expense' && t.month_year === `${h}-26` && !/^Mortgage/.test(t.category))));
+    if (norm(cells[i]) !== want) badM.push(`${h}: ${cells[i]} ≠ ${want}`);
+  }
+  ok(heads.length >= 11 && !badM.length, `Dashboard Year: the Spending row matches the seed in each of ${heads.length} months${badM.length ? ' (' + badM.join('; ') + ')' : ''}`);
+  await shot(page, 'paged-dashboard-year');
+
+  // Budget: Year, then one month
+  await tab('budget'); await page.waitForSelector('#budContent [data-bv]');
+  await page.click('#budContent [data-bv="year"]'); await page.waitForSelector('#budYearLabel');
+  const inBud = t => t.type === 'Expense' && BIG_CATS.includes(t.category);
+  const yearSpent = norm(await page.textContent('#budContent .kpi:has(.kpi-label:text-is("Spent")) .kpi-value'));
+  ok(yearSpent === norm(await f0(sum(t => inBud(t) && t.date.startsWith('2026')))), `Budget Year: Spent = every row (${yearSpent} vs ${norm(await f0(sum(t => inBud(t) && t.date.startsWith('2026'))))})`);
+  await shot(page, 'paged-budget-year');
+  await page.click('#budContent [data-bv="month"]'); await page.waitForSelector('.bud-grp-spent');
+  await page.evaluate(() => { budMonth = 2; loadBudget(); });   // March
+  await page.waitForFunction(() => /March/.test(document.getElementById('budMonthLabel')?.textContent || ''));
+  const marSpent = c => Math.round(sum(t => t.type === 'Expense' && t.category === c && t.month_year === 'Mar-26'));
+  const rowsM = await page.$$eval('#budContent .bud-cat-spent', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  const shown = rowsM.map(t => parseInt(t, 10)).reduce((a, b) => a + b, 0);
+  ok(rowsM.length === 4 && shown === BIG_CATS.reduce((a, c) => a + marSpent(c), 0), `Budget month: March spent per category = the seed's sums (${rowsM.map(t => t.split(' ')[0]).join(', ')} vs ${BIG_CATS.map(marSpent).join(', ')})`);
+
+  // Runway: past months
+  await page.evaluate(() => { localStorage.setItem('fin.showRunway', '1'); });
+  await tab('runway'); await page.waitForSelector('#rwTable tbody tr');
+  const rw = await page.$$eval('#rwTable tbody tr', rs => rs.map(r => [...r.querySelectorAll('td')].map(x => x.textContent.trim())));
+  let rwOk = 0, rwBad = [];
+  for (const [lab, mk] of [['May 26', 'May-26'], ['Jul 26', 'Jul-26'], ['Oct 26', 'Oct-26']]) {
+    const r = rw.find(c => c[0] === lab);
+    const want = Math.round(sum(t => t.type === 'Expense' && t.month_year === mk && !/^Mortgage/.test(t.category))).toLocaleString('de-DE');
+    if (r && r[2].replace(/[^\d.,-]/g, '') === want) rwOk++; else rwBad.push(`${lab}: ${r ? r[2] : 'missing'} ≠ ${want}`);
+  }
+  ok(rwOk === 3, `Runway: past-month spend matches the seed${rwBad.length ? ' (' + rwBad.join('; ') + ')' : ''}`);
+
+  // Activity: the month stripe reaches the oldest month
+  await tab('transactions'); await page.waitForSelector('button[title="Show older"], [onclick^="toggleTxMonth"]');
+  for (let i = 0; i < 14 && await page.$('button[title="Show older"]'); i++) { await page.click('button[title="Show older"]'); await page.waitForTimeout(150); }
+  const chips = await page.$$eval('[onclick^="toggleTxMonth"]', e => e.map(x => x.textContent.trim()));
+  ok(chips[0] === 'Ene-26' || /^Ene/.test(chips[0] || ''), `Activity: the month stripe reaches the oldest month (${chips.slice(0, 3).join(', ')} …)`);
+
+  // Category use: a category only on rows beyond the newest 1000 is still seen
+  await page.evaluate(() => loadCategoryMeta(true));
+  ok(await page.evaluate(() => CATS_SEEN.Income.has('Zz Old Income')), 'Category use: an income category that only exists in the oldest rows is counted');
+  const catQ = rest.log.filter(l => l.method === 'GET' && l.table === 'transactions' && /order=date\.desc/.test(l.query) && /limit=1000/.test(l.query));
+  ok(catQ.length >= 2, `Category use: read in pages of 1000 (${catQ.length} pages)`);
+
+  // 1Money import: every row exists already → 0 new, nothing written; then exactly 3 new rows
+  await tab('settings');
+  const dmy = d => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4);
+  const exist = rest.db.transactions.filter(t => t.id.startsWith('big-') && t.type === 'Expense');
+  const pick = [exist[0], exist[1], exist[50], exist[600], exist[1100], exist[exist.length - 1]];   // January to December
+  const line = t => `${dmy(t.date)},Expense,Everyday Debit,${t.category},${t.amount},EUR,,,,`;
+  const head = 'DATE,TYPE,FROM,TO,AMOUNT,CURRENCY,X,Y,TAGS,NOTES';
+  const posts = () => rest.log.filter(l => l.method === 'POST' && l.table === 'transactions').reduce((a, l) => a + (Array.isArray(l.body) ? l.body.length : 1), 0);
+  await page.setInputFiles('#csvInput', { name: 'synthetic.csv', mimeType: 'text/csv', buffer: Buffer.from([head, ...pick.map(line)].join('\n')) });
+  await page.waitForSelector('#importPreview .card-title:text-is("Ready to import")');
+  let txt = norm(await page.textContent('#importPreview'));
+  ok(/\b0 new transactions/.test(txt) && /6 already imported/.test(txt) && /All transactions already imported/.test(txt) && posts() === 0, `1Money import: rows already in a >1000-row range are skipped, nothing written (${txt.slice(0, 100)})`);
+  await page.click('#importPreview .btn-secondary');
+  const three = ['10/03/2026,Expense,Everyday Debit,Super,777,EUR,,,,', '11/06/2026,Expense,Everyday Debit,Otros,778,EUR,,,,', '12/11/2026,Expense,Everyday Debit,Transporte,779,EUR,,,,'];
+  await page.setInputFiles('#csvInput', { name: 'synthetic2.csv', mimeType: 'text/csv', buffer: Buffer.from([head, ...pick.map(line), ...three].join('\n')) });
+  await page.waitForFunction(() => /3\s*new transactions/.test(document.getElementById('importPreview').textContent));
+  await page.click('#confirmBtn');
+  ok(await until(() => posts() === 3), `1Money import: exactly the 3 new rows are written (${posts()})`);
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 }
 
@@ -2957,6 +3069,134 @@ async function runwayV2(browser) {
   ok(errors.length === 0, `no JS errors (${errors.join('; ')})`);
   await ctx.close();
 }
+// ── XSS sweep: hostile text in every field that reaches the page, on every screen ──
+const XSS_IMG = `<img src=x onerror="window.__xss=(window.__xss||0)+1">`;
+const XSS = [n => XSS_IMG + n, n => `"` + XSS_IMG + n, n => `'><img src=x onerror='window.__xss=(window.__xss||0)+1'>` + n, n => `"'>` + XSS_IMG + n];   // text, double-quote break-out, single-quote break-out, both
+function seedXss(db) {
+  seedBalanceWorld(db);
+  let k = 0; const P = n => XSS[k++ % XSS.length](n);
+  const yr = 2026, T = (id, date, type, account_id, amount, category, o = {}) => db.transactions.push(syncTx(db, { id, date, type, account_id, amount, category, sub_category: null,
+    notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null, created_at: '2026-10-01T00:00:00Z', ...o }));
+  const cat = P('cat'), sub = P('sub'), grpCat = P('cat2');
+  const A = (id, o) => ({ id, name: P('acct'), type: 'debit', currency: 'EUR', sort: 40, balance: 100, institution: P('inst'), short_name: P('short'), archived: false,
+    last_updated: '2026-10-01', created_at: '2026-01-01T00:00:00Z', in_net_worth: true, ...o });
+  db.accounts.push(A('XA'), A('XB', { type: 'savings', sort: 41 }));
+  db.categories.push({ id: 'cx1', category: cat, sub_category: sub }, { id: 'cx2', category: grpCat, sub_category: null });
+  T('x1', '2026-10-05', 'Expense', 'XA', 321, cat, { sub_category: sub, notes: P('note') });
+  T('x2', '2026-10-06', 'Expense', 'CUR', 222, grpCat, { notes: P('note2') });
+  T('x3', '2026-10-07', 'Expense', 'CUR', 111, 'Otros', { notes: P('otros') });
+  T('x4', '2026-10-08', 'Transfer', 'XA', 50, null, { to_account_id: 'XB', notes: P('xfer') });
+  T('x5', '2026-10-09', 'Income', 'XA', 900, 'Salario', { notes: P('income') });
+  db.budget_targets.push({ id: 'bx1', year: yr, category: cat, monthly_budget: 50, period: 'month' }, { id: 'bx2', year: yr, category: grpCat, monthly_budget: 900, period: 'year' });
+  db.mortgage_events.push({ id: 90, type: 'rate', value: 3.1, effective_from: '2026-03-01', payment: 900, notes: P('mtg') }, { id: 91, type: 'house_value', value: 310000, effective_from: '2026-03-01', payment: null, notes: P('mtg2') });
+  db.recurring_rules.push({ id: 'RX', type: 'Expense', account_id: 'XA', to_account_id: null, category: cat, sub_category: sub, amount: 9, notes: P('rule'), freq: 'monthly', interval_n: 1,
+    day_of_month: 12, start_date: '2026-01-12', end_date: null, active: true, generated_until: '2026-12-31', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' });
+  db.inbox_files.push({ id: 'f-x', storage_path: '2026/f-x.csv', original_name: P('file') + '.csv', mime: 'text/csv', size_bytes: 100, sha256: 'c'.repeat(64), kind: 'bank_csv_current', status: 'parsed',
+    parser: 'bank_csv_current', parser_version: 'c1', error: null, line_count: 0, uploaded_at: '2026-11-01T10:00:00Z', processed_at: null });
+  const L = (id, o) => db.bank_lines.push({ id, file_id: 'f-cur', statement_id: 'st-cur', line_no: 90, account_id: 'CUR', date: '2026-10-21', value_date: null, amount: -33, currency: 'EUR', balance_after: null,
+    counterparty_name: null, counterparty_ident: null, description: null, code: null, tx_kind: null, notifications: null, tag: null, bank_ref: 'b1:' + id.padEnd(64, '0'), tx_id: null, tx_leg: null,
+    link_kind: null, ignored: false, created_at: '2026-11-01T10:00:00Z', ...o });
+  L('l-x1', { counterparty_name: P('payee') }); L('l-x2', { counterparty_name: P('payee2'), amount: -44, date: '2026-10-22' });
+  L('l-x3', { description: P('desc'), amount: -55, date: '2026-10-23' }); L('l-x4', { description: P('desc2'), amount: -66, date: '2026-10-24' });   // description shows when there is no counterparty
+  db.import_log.push({ id: 'lx', filename: P('import') + '.csv', imported_at: '2026-10-02T10:00:00Z', row_count: 3 });
+  db.recon_rules.push({ id: 'rx', key: 'NAME:' + P('key'), account_id: null, type: 'Expense', category: cat, sub_category: sub, to_account_id: null, hits: 4, pinned: false, last_seen: '2026-10-03',
+    created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' });
+}
+async function xssSweep(browser) {
+  console.log('\n— XSS sweep: hostile text in notes, categories, account / file / rule names, bank lines, on every screen');
+  const { page, ctx, errors } = await newPage(browser, { now: NOW_RQ, seed: seedXss, viewport: { width: 1000, height: 1300 } });
+  await page.waitForSelector('#addContent .cat-grid');
+  const bad = []; let seen = '';
+  const probe = async (where, panel) => {
+    seen += (await page.evaluate(() => document.body.textContent)) + '\n';
+    if (panel) ok((await page.evaluate(sel => (document.querySelector(sel) || document.body).textContent, panel)).includes('<img src=x'), `${where}: the hostile text is on the screen, as text`);
+    const r = await page.evaluate(() => ({ x: window.__xss || 0, img: document.querySelectorAll('img[src="x"]').length, hits: document.querySelectorAll('[onerror]').length }));
+    if (r.x || r.img || r.hits) bad.push(`${where}: xss=${r.x} img=${r.img} onerror=${r.hits}`);
+    ok(!r.x && !r.img && !r.hits, `${where}: hostile text stays text (xss=${r.x}, injected img=${r.img}, onerror=${r.hits})`);
+    await page.evaluate(() => { window.__xss = 0; document.querySelectorAll('[onerror]').forEach(e => e.remove()); });   // report each screen on its own
+  };
+  const tab = async t => { await page.click(`.nav-btn[data-tab="${t}"]`); await settle(page); };
+  // Dashboard
+  await tab('dashboard'); await page.waitForSelector('.nw-row');
+  await page.evaluate(() => setDashView('month')); await page.waitForSelector('#mvBanner');
+  for (const sec of ['top10', 'otros']) { const d = page.locator(`details[data-mvfold="${sec}"]`); if (await d.count() && !(await d.evaluate(e => e.open))) await d.locator('summary').click(); }
+  await settle(page); await probe('Dashboard · Month', '#tab-dashboard');
+  const shownText = await page.evaluate(() => document.body.textContent);
+  ok(shownText.includes('<img'), 'Dashboard · Month shows the payload as plain text');
+  await page.setViewportSize({ width: 390, height: 844 }); await settle(page); await page.evaluate(() => { const w = document.createTreeWalker(document.querySelector('.tab-panel.active'), NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.textContent.includes('<img') && n.parentElement.offsetParent && n.parentElement.tagName !== 'OPTION') { n.parentElement.scrollIntoView({ block: 'center' }); break; } }); await page.waitForTimeout(200); await shot(page, 'xss-dashboard-month'); await page.setViewportSize({ width: 1000, height: 1300 });
+  await page.evaluate(() => setDashView('year')); await settle(page); await probe('Dashboard · Year');
+  await page.evaluate(() => setDashView('wealth')); await settle(page); await probe('Dashboard · Wealth');
+  // Activity
+  await tab('transactions'); await page.waitForSelector('#txTiles'); await settle(page); await probe('Activity', '#tab-transactions');
+  ok((await page.textContent('#tab-transactions')).includes('<img'), 'Activity shows the payload as plain text');
+  await page.setViewportSize({ width: 390, height: 844 }); await settle(page); await page.evaluate(() => { const w = document.createTreeWalker(document.querySelector('.tab-panel.active'), NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.textContent.includes('<img') && n.parentElement.offsetParent && n.parentElement.tagName !== 'OPTION') { n.parentElement.scrollIntoView({ block: 'center' }); break; } }); await page.waitForTimeout(200); await shot(page, 'xss-activity'); await page.setViewportSize({ width: 1000, height: 1300 });
+  // Budget
+  await tab('budget'); await page.waitForSelector('#budContent, #tab-budget .card'); await settle(page); await probe('Budget · Month', '#tab-budget');
+  await page.evaluate(() => setBudView('year')); await settle(page); await probe('Budget · Year');
+  await page.evaluate(() => setBudView('month'));
+  // Balances, Mortgage, Runway
+  await tab('balances'); await page.waitForSelector('.ov-card'); await probe('Balances', '#tab-balances');
+  await tab('mortgage'); await settle(page); await probe('Mortgage', '#tab-mortgage');
+  ok((await page.textContent('#tab-mortgage')).includes('<img'), 'Mortgage events show the note as plain text');
+  await tab('runway'); await settle(page); await probe('Runway');
+  // Inbox: Files, Review, Balance check
+  await openInbox(page); await settle(page);
+  await page.click('.rq-run'); await page.waitForFunction(() => /Done:|Up to date/.test(document.getElementById('rqStatus').textContent)); await settle(page);
+  for (const sec of ['up', 'bc', 'rq', 'files']) { const d = page.locator(`details.ib-fold[data-sec="${sec}"]`); if (!(await d.evaluate(e => e.open))) await d.locator('summary.ib-fold-sum').click(); }
+  await probe('Inbox · Files, Review, Balance check', '#tab-inbox');
+  // Settings: accounts list, one account page, Recurring, Learned rules
+  await tab('settings'); await openAccounts(page); await probe('Settings · Accounts', '#tab-settings');
+  await page.click('#acctEditor [data-edit="XA"]'); await settle(page); await probe('Settings · account page', '#tab-settings');
+  await page.click('.acct-back'); await settle(page);
+  await probe('Settings · Recurring / Learned rules');
+  // the entry sheet
+  await tab('add'); await page.waitForSelector('#addContent .cat-grid');
+  await page.evaluate(() => { const c = [...document.querySelectorAll('#addContent .cat')].pop(); if (c) c.click(); }); await settle(page); await probe('Add · category grid and entry sheet');
+  if (await sheetOpen(page)) { await probe('Add · entry sheet'); await page.click('.sheet-x'); await settle(page); }
+  // every seeded field showed up somewhere (as text), so the sweep really did cover it
+  for (const f of ['cat', 'sub', 'cat2', 'acct', 'inst', 'short', 'note', 'note2', 'otros', 'xfer', 'income', 'mtg', 'mtg2', 'rule', 'file', 'payee', 'payee2', 'desc', 'desc2', 'import', 'key'])
+    ok(seen.includes('>' + f), `the sweep saw the "${f}" field on a screen`);
+  const log = (await page.evaluate(() => document.getElementById('tab-settings').textContent)).includes('<img');
+  ok(log, 'Settings shows hostile account / rule text as plain text');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  ok(bad.length === 0, `xssSweep: no screen turned hostile text into markup${bad.length ? ' (' + bad.join('; ') + ')' : ''}`);
+  await ctx.close();
+}
+
+// ── Third-party scripts: Chart.js is deferred and MSAL loads only when OneDrive is used ──
+async function scriptsLazy(browser) {
+  console.log('\n— Scripts: Chart.js deferred, MSAL loaded on demand, the CSP is in place');
+  const { page, ctx, errors } = await newPage(browser, { deviceScaleFactor: 2 });
+  await page.waitForSelector('#addContent .cat-grid');
+  ok(await page.evaluate(() => typeof window.msal === 'undefined'), 'MSAL is not loaded at start-up');
+  ok(await page.evaluate(() => !document.querySelector('script[src*="msal"]')), 'no MSAL script tag in the page at start-up');
+  const raw = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');   // the served copy has the SRI stripped, so check the file itself
+  ok(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/chart\.js@4\.4\.0\/dist\/chart\.umd\.js" integrity="sha384-[^"]+" crossorigin="anonymous" defer><\/script>/.test(raw), 'Chart.js is the npm file (chart.umd.js) with integrity, crossorigin and defer');
+  ok(/msal-browser@2\.38\.3\/lib\/msal-browser\.min\.js', sri: 'sha384-[^']+'/.test(raw) && !/<script[^>]*msal/.test(raw), 'MSAL: pinned URL + SRI in the loader, no script tag in the page');
+  ok(await page.evaluate(() => !!document.querySelector('meta[http-equiv="Content-Security-Policy"]') && /object-src 'none'/.test(document.querySelector('meta[http-equiv="Content-Security-Policy"]').content)), 'the Content-Security-Policy meta tag is in the page');
+  ok(await page.evaluate(() => typeof Chart !== 'undefined' && Chart.defaults.color === getComputedStyle(document.documentElement).getPropertyValue('--muted').trim()), 'the Chart.js colour default follows --muted once Chart exists');
+  await page.click('.nav-btn[data-tab="settings"]');
+  await page.waitForFunction(() => typeof window.msal !== 'undefined');
+  ok(await page.evaluate(() => { const e = document.querySelector('script[src*="msal-browser"]'); return !!e && e.crossOrigin === 'anonymous'; }), 'opening Settings loads MSAL (script with crossorigin)');
+  await page.waitForFunction(() => /Not connected/.test(document.getElementById('odStatus').textContent));
+  ok(true, 'Settings shows the OneDrive state after MSAL loaded');
+  await shot(page, 'settings-msal');
+  ok(await page.evaluate(() => document.querySelectorAll('script[src*="msal-browser"]').length === 1), 'MSAL is loaded once');
+  await ctx.close();
+  // a load failure shows the existing OneDrive text instead of crashing
+  const f = await newPage(browser);
+  await f.page.waitForSelector('#addContent .cat-grid');
+  await f.page.evaluate(() => { MSAL_LIB.src = 'https://cdn.jsdelivr.net/npm/not-there/none.js'; });
+  await f.page.click('.nav-btn[data-tab="settings"]');
+  await f.page.waitForFunction(() => /Not connected/.test(document.getElementById('odStatus').textContent));
+  ok(true, 'MSAL failed to load: the status falls back to "Not connected"');
+  await f.page.evaluate(() => connectOneDrive());
+  await f.page.waitForFunction(() => /Login error/.test(document.getElementById('toast').textContent));
+  ok(true, 'connect shows the existing "Login error" toast');
+  ok(!f.errors.some(e => /^pageerror/.test(e)), 'no uncaught errors when MSAL cannot load');
+  await f.ctx.close();
+}
+
 async function reduced(browser) {
   console.log('\n— Reduced motion');
   const { page, ctx, errors } = await newPage(browser, { reducedMotion: 'reduce' });
@@ -2972,7 +3212,7 @@ async function reduced(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
