@@ -1322,7 +1322,7 @@ function seedBalanceWorld(db) {
   const an = (id, account_id, balance) => db.balance_anchors.push({ id, account_id, as_of: '2026-09-30', balance, kind: 'opening', note: null, created_at: '2026-01-01T00:00:00Z' });
   an('an-cur', 'CUR', 1000); an('an-sav2', 'SAV2', 300); an('an-mxs', 'MXS', 2000);
   db.bank_lines.find(l => l.id === 'l-e5b').balance_after = 750;
-  db.bank_statements.filter(x => x.account_id === 'CUR').forEach(x => { x.period_to = '2026-10-30'; });   // CUR's file stops before month end and has no balances: nothing to build the bank balance from            // SAV1's statement has a closing balance; CUR's has none yet
+  db.bank_statements.filter(x => x.account_id === 'CUR').forEach(x => { x.period_to = '2026-10-30'; });   // CUR's file has no balances and stops on the 30th: its balance is built from the lines as of the 30th (SAV1's statement has a closing balance)
 }
 async function balanceCheck(browser) {
   console.log('\n— Balance check: bank vs app, split of the difference, chips, balance_checks, close / reopen, typed balances');
@@ -1343,21 +1343,27 @@ async function balanceCheck(browser) {
   // ── before any Reconcile: statements exist, no balances typed
   ok(/October 2026/.test(await page.$eval('#bcMonth', s => s.selectedOptions[0].textContent)), 'the newest month with statements is selected (October 2026)');
   ok((await page.$$eval('#bcBox .bc-acct', a => a.map(x => x.dataset.acct))).join() === 'CUR,SAV1', 'one block per account with statements, in account order (CUR, SAV1)');
-  ok(await chip('CUR') === 'No bank' && await chip('SAV1') === 'No anchor', 'status chips: CUR has an opening balance but no bank balance; SAV1 has no opening balance');
+  ok(await chip('CUR') === 'Unexplained' && await chip('SAV1') === 'No anchor', 'status chips: CUR (file without balances, stops on the 30th) is checked as of the 30th with a built balance; SAV1 has no opening balance');
   ok(/Settings → Accounts/.test(await txt('SAV1')) && /Open Settings/.test(await txt('SAV1')), 'no anchor: points to Settings → Accounts');
-  ok(check('CUR').status === 'no_bank' && check('SAV1').status === 'no_anchor' && db.balance_checks.length === 2, 'balance_checks has one row per account and month (2)');
-  ok(check('CUR').month === M && check('CUR').closed_at == null && check('CUR').bank_balance == null, 'rows store the first day of the month; not closed');
-  ok(!/Close month/.test(await txt('CUR')) || await page.$eval(card('CUR') + ' [data-bc="close"]', b => b.disabled), 'no Close month while there is no bank balance');
+  ok(check('CUR').status === 'unexplained' && check('SAV1').status === 'no_anchor' && db.balance_checks.length === 2, 'balance_checks has one row per account and month (2)');
+  ok(check('CUR').month === M && check('CUR').closed_at == null && check('CUR').bank_balance === -72.76 && check('CUR').bank_source === 'statement' && check('CUR').app_balance === 287.66, 'rows store the first day of the month; not closed; CUR built: opening 1.000,00 + the lines up to the 30th = −72,76 (source statement, nothing typed)');
+  ok(/Checked as of 30 Oct 2026: the statements stop there/.test(await txt('CUR')) && /Built from the file's lines/.test(await txt('CUR')) && !(await page.$(card('CUR') + ' form[data-bc-form="typed"]')), 'CUR: partial month built from the lines as of the 30th, said so, no typed field');
+  ok(await page.$eval(card('CUR') + ' [data-bc="close"]', b => b.disabled), 'a partial month cannot be closed yet');
   await shot(page, 'balance-1-initial');
 
-  // ── typed balance on an account WITH statements but no bank balance on them (bank_source owner)
-  await page.fill(card('CUR') + ' input[name="bal"]', '-72,76');
-  await page.click(card('CUR') + ' form[data-bc-form="typed"] button[type="submit"]');
-  await page.waitForFunction(() => document.querySelector('#bcBox .bc-acct[data-acct="CUR"] .bc-chip').textContent !== 'No bank');
-  await bcIdle();
+  // ── typed balance where there is genuinely no file for the month: CUR's file is removed (its stored row stays), so nothing can be built
+  const curStatements = db.bank_statements.filter(x => x.account_id === 'CUR');
+  db.bank_statements = db.bank_statements.filter(x => x.account_id !== 'CUR');
+  await page.evaluate(() => bcRefresh()); await bcIdle();
+  ok(!(await page.$(card('CUR'))) && !check('CUR'), 'without a file (and nothing typed) CUR has nothing to check: its stale row is dropped');
+  const addF = '#bcBox form[data-bc-form="add"]';
+  await page.selectOption(addF + ' select[name="acct"]', 'CUR');
+  await page.fill(addF + ' input[name="bal"]', '-72,76');
+  await page.click(addF + ' button[type="submit"]');
+  await page.waitForSelector(card('CUR')); await bcIdle();
   let c = check('CUR');
-  ok(c.bank_source === 'owner' && c.bank_balance === -72.76 && c.app_balance === 287.66, 'typed -72,76: stored with bank_source owner; app balance = opening 1.000,00 + confirmed entries = 287,66');
-  ok(await chip('CUR') === 'Unexplained' && c.unexplained === -1072.76 && c.flags_sum === 0 && c.pending_sum === 712.34, 'before Reconcile nothing is linked, so the whole bank movement stays unexplained: −1.072,76 (difference −360,42, pending 712,34)');
+  ok(c.bank_source === 'owner' && c.bank_balance === -72.76 && c.app_balance === 267.66, 'typed -72,76: stored with bank_source owner; app balance = opening 1.000,00 + confirmed entries = 267,66');
+  ok(await chip('CUR') === 'Unexplained' && c.unexplained === -1072.76 && c.flags_sum === 0 && c.pending_sum === 732.34, 'before Reconcile nothing is linked, so the whole bank movement stays unexplained: −1.072,76 (difference −340,42, pending 732,34)');
   ok(await page.$eval(card('CUR') + ' [data-bc="close"]', b => b.disabled) && /only when nothing is unexplained/.test(await txt('CUR')), 'Close month is off while something is unexplained');
   ok(!(await page.$(card('CUR') + ' [data-bc="flags"]')), 'no flags link while there are no open suggestions');
 
@@ -1367,16 +1373,21 @@ async function balanceCheck(browser) {
   await idle(); await bcIdle();
   c = check('CUR');
   ok(await chip('CUR') === 'Explained' && c.status === 'explained' && c.unexplained === 0, 'after Reconcile CUR is explained (unexplained 0,00)');
-  ok(c.bank_balance === -72.76 && c.app_balance === 287.66 && c.flags_sum === -347.42 && c.timing_sum === -20 && c.pending_sum === 7 && c.ignored_sum === 0, 'bank −72,76 · app 287,66 · flags −347,42 · timing −20 (the 31 Oct entry is not on the file, which stops on the 30th) · pending +7,00 (the 30 Oct entry not on the bank yet) · ignored 0');
+  ok(c.bank_balance === -72.76 && c.app_balance === 267.66 && c.flags_sum === -392.32 && c.timing_sum === 0 && c.pending_sum === 51.9 && c.ignored_sum === 0, 'bank −72,76 · app 267,66 · flags −392,32 · timing 0 · pending +51,90 · ignored 0');
   const t = await txt('CUR');
-  ok(/Bank balance-72,76/.test(t) && /App balance287,66/.test(t) && /Difference \(bank − app\)-360,42/.test(t) && /Open flags-347,42/.test(t) && /Pending.*\+7,00/.test(t) && /Unexplained0,00/.test(t), 'the screen shows bank, app, difference, flags, pending and the unexplained rest');
+  ok(/Bank balance-72,76/.test(t) && /App balance267,66/.test(t) && /Difference \(bank − app\)-340,42/.test(t) && /Open flags-392,32/.test(t) && /Pending.*\+51,90/.test(t) && /Unexplained0,00/.test(t), 'the screen shows bank, app, difference, flags, pending and the unexplained rest');
   ok(/Typed by you/.test(t), 'the source of the bank balance is said (typed)');
   ok(/Timing/.test(t) && /Ignored/.test(t), 'timing and ignored are listed too');
+  // the file comes back (no balances, stops on the 30th): a built balance never replaces the typed one
+  db.bank_statements.push(...curStatements);
+  await page.evaluate(() => bcRefresh()); await bcIdle();
+  c = check('CUR');
+  ok(c.bank_source === 'owner' && c.bank_balance === -72.76 && c.app_balance === 287.66 && c.flags_sum === -392.32 && c.timing_sum === -20 && c.pending_sum === 51.9 && c.status === 'explained' && /Checked as of 30 Oct 2026/.test(await txt('CUR')) && /Typed by you/.test(await txt('CUR')), 'file back (stops on the 30th, no balances): the typed balance still wins over the built one; checked as of the 30th: app 287,66 · flags −392,32 · timing −20 · pending +51,90 · explained');
   // the file now reaches month end: the typed balance still wins over a built one, so the rest of the flow is the full-month case
   db.bank_statements.filter(x => x.account_id === 'CUR').forEach(x => { x.period_to = '2026-10-31'; });
   await page.evaluate(() => bcRefresh()); await bcIdle();
   c = check('CUR');
-  ok(c.bank_source === 'owner' && c.bank_balance === -72.76 && c.app_balance === 267.66 && c.timing_sum === 0 && c.status === 'explained', 'once the file reaches month end, the typed balance still wins over a built one (same full-month numbers)');
+  ok(c.bank_source === 'owner' && c.bank_balance === -72.76 && c.app_balance === 267.66 && c.timing_sum === 0 && c.status === 'explained', 'once the file reaches month end, the typed balance still wins over a built one (full-month numbers)');
   await (await page.$('#bcBox')).screenshot({ path: path.join(OUT, 'balance-2-explained.png') });
 
   // ── the flags link opens the review queue filtered on the entries behind that number

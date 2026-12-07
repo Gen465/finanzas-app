@@ -492,6 +492,10 @@ t('derived balance: a file line with no app entry is unexplained', () => {
   const b = dRun({ txs: [], lines: [nb('n1', '2026-10-03', -4.5)] });
   eq([b.bank_balance, b.status, b.unexplained, b.bank_derived], [95.5, 'unexplained', -4.5, true]);
 });
+t('derived balance: statements ending on day 29 with monthEnd = 29 → built balance, derived', () => {
+  const b = dRun({ monthEnd: '2026-10-29', txs: [], lines: [nb('n1', '2026-10-03', -4.5)], statements: [{ period_from: '2026-10-01', period_to: '2026-10-29' }] });
+  eq([b.bank_balance, b.status, b.bank_derived], [95.5, 'unexplained', true]);
+});
 t('derived balance: statements that stop before month end → no_bank', () => {
   const b = dRun({ txs: [], lines: [nb('n1', '2026-10-03', -4.5)], statements: [{ period_from: '2026-10-01', period_to: '2026-10-20' }] });
   eq([b.status, b.bank_balance, b.bank_derived], ['no_bank', null, undefined]);
