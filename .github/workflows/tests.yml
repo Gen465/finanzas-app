@@ -1,0 +1,114 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+# Runner image Node is whatever ubuntu-latest ships (v24 on 26.04); the tests are runtime-agnostic.
+# No third-party actions and no secrets: the repo is public, the tests use synthetic data and stubs only.
+# The checkout is a plain git fetch of the triggering commit (github.sha) so no action has to be pinned.
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch commit
+        env:
+          GH_SHA: ${{ github.sha }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GH_REPO}.git"
+          git fetch -q --depth=1 origin "$GH_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Node version
+        run: node --version
+      - name: Unit tests
+        run: |
+          fail=0
+          for f in tests/*.test.js; do node "$f" || fail=1; done
+          exit ${fail}
+
+  ui-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Fetch commit
+        env:
+          GH_SHA: ${{ github.sha }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GH_REPO}.git"
+          git fetch -q --depth=1 origin "$GH_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Node version
+        run: node --version
+      - name: Install Playwright 1.63.0 and Chromium
+        run: |
+          npm i --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: UI smoke
+        run: OUT="$RUNNER_TEMP/ui" node tests/ui-smoke.js
+
+  db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch commit
+        env:
+          GH_SHA: ${{ github.sha }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GH_REPO}.git"
+          git fetch -q --depth=1 origin "$GH_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Ensure PostgreSQL binaries
+        run: |
+          if ! ls -d /usr/lib/postgresql/*/bin >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql
+          fi
+          ls -d /usr/lib/postgresql/*/bin
+      - name: Migrations on throwaway Postgres
+        # run.sh expects the postgres OS user (it initdbs as that user when root).
+        run: sudo bash tests/db/run.sh
+
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Fetch commit
+        env:
+          GH_SHA: ${{ github.sha }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/$env:GH_REPO.git"
+          git fetch -q --depth=1 origin "$env:GH_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Desktop tests (Windows PowerShell 5.1)
+        run: |
+          # The runner's TEMP is an 8.3 short path (RUNNER~1); the e2e test compares it with the long
+          # path PowerShell resolves, so point TEMP at a plain long path for this step.
+          $t = 'C:\p4tmp'; New-Item -ItemType Directory -Force -Path $t | Out-Null
+          $env:TEMP = $t; $env:TMP = $t
+          $ErrorActionPreference = 'Continue'
+          $failed = $false
+          foreach ($t in @('desktop/tests/p4-lib.tests.ps1', 'desktop/tests/p4-e2e.tests.ps1')) {
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $t
+            if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: $t (exit $LASTEXITCODE)"; $failed = $true }
+          }
+          if ($failed) { exit 1 }
