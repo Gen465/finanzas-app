@@ -12,6 +12,7 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
+# Runner image Node is whatever ubuntu-latest ships (v24 on 26.04); the tests are runtime-agnostic.
 # No third-party actions and no secrets: the repo is public, the tests use synthetic data and stubs only.
 # The checkout is a plain git fetch of the triggering commit (github.sha) so no action has to be pinned.
 jobs:
@@ -28,10 +29,8 @@ jobs:
           git remote add origin "https://github.com/${GH_REPO}.git"
           git fetch -q --depth=1 origin "$GH_SHA"
           git checkout -q FETCH_HEAD
-      - name: Check Node 20
-        run: |
-          node --version
-          test "$(node -p 'process.versions.node.split(".")[0]')" = "20"
+      - name: Node version
+        run: node --version
       - name: Unit tests
         run: |
           fail=0
@@ -51,10 +50,8 @@ jobs:
           git remote add origin "https://github.com/${GH_REPO}.git"
           git fetch -q --depth=1 origin "$GH_SHA"
           git checkout -q FETCH_HEAD
-      - name: Check Node 20
-        run: |
-          node --version
-          test "$(node -p 'process.versions.node.split(".")[0]')" = "20"
+      - name: Node version
+        run: node --version
       - name: Install Playwright 1.63.0 and Chromium
         run: |
           npm i --no-save playwright@1.63.0
@@ -83,7 +80,8 @@ jobs:
           fi
           ls -d /usr/lib/postgresql/*/bin
       - name: Migrations on throwaway Postgres
-        run: bash tests/db/run.sh
+        # run.sh expects the postgres OS user (it initdbs as that user when root).
+        run: sudo bash tests/db/run.sh
 
   desktop:
     runs-on: windows-latest
