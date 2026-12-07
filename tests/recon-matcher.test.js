@@ -489,6 +489,40 @@ t('balance: the month-end bank balance is the end of the last day\'s chain, whic
   eq([newestFirst.bank_balance, oldestFirst.bank_balance], [70, 70]);
 });
 
+// ── Split legs (one bank line = several entries, e.g. mortgage principal + interest) ──
+const MP = o => X({ account_id: 'CUR', date: '2026-10-02', ...o });
+t('split: interest leg whose bank_ref is the linked line\'s + #int is explained, not "in the app, not in the bank"', () => {
+  const lines = [L('CUR', '2026-10-02', -1000, { id: 'm1', bank_ref: 'mref1', tx_id: 'P1', tx_leg: 'from' })];
+  const txs = [MP({ id: 'P1', category: 'Mortgage Principal', amount: 700, bank_ref: 'mref1' }),
+               MP({ id: 'I1', category: 'Mortgage Interest', amount: 300, bank_ref: 'mref1#int' })];
+  eq(kinds(run(lines, txs)), []);
+});
+t('split: #int leg is explained by its ref even when the amounts do not add up (the ref is the link)', () => {
+  const lines = [L('CUR', '2026-10-02', -1000, { id: 'm1', bank_ref: 'mref1', tx_id: 'P1', tx_leg: 'from' })];
+  const txs = [MP({ id: 'P1', category: 'Mortgage Principal', amount: 700, bank_ref: 'mref1' }),
+               MP({ id: 'I1', category: 'Mortgage Interest', amount: 299, date: '2026-10-03', bank_ref: 'mref1#int' })];
+  eq(kinds(run(lines, txs)), []);
+});
+t('split: older entries without bank_ref: same account + date and principal + interest = the line', () => {
+  const lines = [L('CUR', '2026-10-02', -1000, { id: 'm1', bank_ref: 'mref1', tx_id: 'P1', tx_leg: 'from' })];
+  const txs = [MP({ id: 'P1', category: 'Mortgage Principal', amount: 700, source: '1money' }),
+               MP({ id: 'I1', category: 'Mortgage Interest', amount: 300, source: '1money' })];
+  eq(kinds(run(lines, txs)), []);
+});
+t('split: no bank_ref and the sum does not match (or another day / account) → still flagged', () => {
+  const lines = [L('CUR', '2026-10-02', -1000, { id: 'm1', bank_ref: 'mref1', tx_id: 'P1', tx_leg: 'from' })];
+  const P = MP({ id: 'P1', category: 'Mortgage Principal', amount: 700 });
+  eq(only(run(lines, [P, MP({ id: 'I1', category: 'Mortgage Interest', amount: 299 })]), 'missing_in_bank').tx_ids, ['I1']);
+  eq(only(run(lines, [P, MP({ id: 'I1', category: 'Mortgage Interest', amount: 300, date: '2026-10-03' })]), 'missing_in_bank').tx_ids, ['I1']);
+  eq(only(run(lines, [P, MP({ id: 'I1', category: 'Mortgage Interest', amount: 300, account_id: 'SAV1' })]), 'missing_in_bank').tx_ids, ['I1']);
+  eq(only(run(lines, [P, MP({ id: 'I1', category: 'Mortgage Interest', amount: 299, bank_ref: 'other#int' })]), 'missing_in_bank').tx_ids, ['I1']);
+});
+t('split: a fully explained line does not absorb an unrelated same-day entry', () => {
+  const lines = [L('CUR', '2026-10-02', -1000, { id: 'm1', bank_ref: 'mref1', tx_id: 'P1', tx_leg: 'from' })];
+  const txs = [MP({ id: 'P1', category: 'Mortgage Principal', amount: 1000 }), MP({ id: 'Z1', category: 'Super', amount: 300 })];
+  eq(only(run(lines, txs), 'missing_in_bank').tx_ids, ['Z1']);
+});
+
 // ── Contract over every result above ────────────────────────────────────────
 t('contract: no fix ever writes from_account / month_year / currency or a non-confirmed status', () => {
   const ops = ALL.flatMap(r => r.proposals.flatMap(p => [...p.fix, ...p.alternatives.flatMap(a => a.fix)]));
