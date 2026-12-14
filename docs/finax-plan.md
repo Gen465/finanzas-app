@@ -100,3 +100,17 @@ each key, insert `count in paste − count already stored` rows (never fewer tha
 | B | Migration (5 tables, RLS) + `tests/db/finax.sql` + Edge Function `inv-prices` | Sonnet medium |
 | C | `<finax-pure>` rebuild + Wealth card (value line, Refresh prices, Holdings, prefilled Update value) + tests | Sonnet medium |
 | D | Apply migration + deploy function (planner, owner OK given 2026-12-14), load the real data from the chat, compare with the Finax screen | planner |
+
+## Gap filling (owner, 2026-12-14)
+
+- **Statement values are golden** (the investment account's `account_history` value rows and the `Valuacion` entries
+  built from the provider's PDF statements). They are never replaced; calculated values only **fill gaps**.
+- Calculated month-end values matched the golden ones within ±0.3 % for nearly all months 2020–2025 (exceptions:
+  the month a full sale settled after month end, and one month at 1.7 %), so they are trusted as gap fillers.
+- A month with no golden value gets an `account_history` value row (note "calculated from Finax trades and closing
+  prices"). A golden market change covering several months (a quarter) is split into monthly `Valuacion` entries: the
+  earlier months get the calculated change (Δ value − deposits + withdrawals), the last month gets the rest, so the
+  golden total is kept to the cent; the golden entry's note keeps its original total (that is the undo record).
+- Dividends are not shown separately (they are reinvested; market change already includes them).
+- Applied for 2025 (4 months) and 2026 (Q1–Q3 and Oct–Nov) on 2026-12-14. Future months: after an import + price
+  refresh, Claude proposes the same split for the new statement period and writes it after the owner's OK.
