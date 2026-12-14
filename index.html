@@ -298,6 +298,8 @@
     .wh-upd { width:100%; min-height:44px; margin-top:8px; border-radius:10px; border:1px solid var(--border); background:var(--card); color:var(--accent-text); font-family:var(--font); font-size:var(--fs-sm); font-weight:600; cursor:pointer; }
     .wh-upd.due { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
     .wh-late { color:var(--yellow); font-weight:600; }
+    .fx-row { display:grid; grid-template-columns:minmax(0,1.5fr) 0.8fr 0.8fr 1fr 0.7fr; gap:4px; padding:5px 0; border-bottom:1px solid var(--border); font-size:var(--fs-2xs); }
+    .fx-head { color:var(--muted); font-weight:700; }
     .section-label {
       font-size: var(--fs-2xs);
       font-weight: 700;
@@ -1266,6 +1268,58 @@ function nwWalkBack(nwToday, orderedMonthKeys, changeByMonth) {
   return out;
 }
 // </nwflow-pure>
+// <finax-pure>
+// Finax (robo-advisor) holdings and value from inv_trades / inv_cash / inv_prices (docs/finax-plan.md). Rows may carry numbers as strings.
+const fxR2 = n => Math.round(n * 100) / 100;
+function finaxHoldings(trades, d) {
+  const h = {};
+  (trades || []).forEach(t => { if (String(t.date) > d) return; h[t.ticker] = (h[t.ticker] || 0) + (t.side === 'SELL' ? -1 : 1) * (Number(t.shares) || 0); });
+  Object.keys(h).forEach(k => { if (Math.abs(h[k]) < 1e-6) delete h[k]; });
+  return h;
+}
+function finaxCash(trades, cash, d) {
+  let s = 0;
+  (cash || []).forEach(c => { if (String(c.date) <= d) s += Number(c.amount) || 0; });
+  (trades || []).forEach(t => { if (String(t.date) <= d) s += Number(t.amount) || 0; });
+  return fxR2(s);
+}
+// Last price on or before d; on the same date a 'market' close wins over a 'trade' price.
+function finaxPriceAt(prices, ticker, d) {
+  let best = null;
+  (prices || []).forEach(p => {
+    if (p.ticker !== ticker || String(p.date) > d) return;
+    const dt = String(p.date);
+    if (!best || dt > best.date || (dt === best.date && p.source === 'market' && best.source !== 'market')) best = { close: Number(p.close), date: dt, source: p.source };
+  });
+  return best;
+}
+function finaxValue(trades, cash, prices, d) {
+  const hold = finaxHoldings(trades, d), c = finaxCash(trades, cash, d), rows = [], missing = [];
+  let tot = c, asOf = null;
+  Object.keys(hold).sort().forEach(tk => {
+    const p = finaxPriceAt(prices, tk, d);
+    if (!p) { missing.push(tk); rows.push({ ticker: tk, shares: hold[tk], price: null, priceDate: null, value: null, weight: null }); return; }
+    const v = fxR2(hold[tk] * p.close);
+    tot += v; if (asOf === null || p.date < asOf) asOf = p.date;
+    rows.push({ ticker: tk, shares: hold[tk], price: p.close, priceDate: p.date, value: v, weight: 0 });
+  });
+  const total = fxR2(tot);
+  rows.forEach(r => { if (r.value !== null) r.weight = total ? r.value / total : 0; });
+  return { total, cash: c, rows, pricesAsOf: asOf, missing };
+}
+function finaxMonthEnds(trades, cash, prices, fromYm, toYm) {
+  const out = [];
+  let y = +fromYm.slice(0, 4), m = +fromYm.slice(5, 7);
+  const ty = +toYm.slice(0, 4), tm = +toYm.slice(5, 7);
+  while (y < ty || (y === ty && m <= tm)) {
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate(), mm = String(m).padStart(2, '0');
+    const date = `${y}-${mm}-${String(last).padStart(2, '0')}`;
+    out.push({ ym: `${y}-${mm}`, date, total: finaxValue(trades, cash, prices, date).total });
+    if (++m > 12) { m = 1; y++; }
+  }
+  return out;
+}
+// </finax-pure>
 const axisEur = v => { const a = Math.abs(v); return (v < 0 ? '−€' : '€') + (a >= 1000 ? (a >= 10000 ? (a / 1000).toFixed(0) : (a / 1000).toFixed(1)) + 'k' : Math.round(a)); };   // chart axis labels: €4.7k, €122k, −€1.5k
 // <wealth-pure>
 // Wealth view (docs/dashboard-plan.md items 7–10). Pure: dates are ISO strings, months 'YYYY-MM', amounts in the account's own currency.
@@ -2499,10 +2553,12 @@ async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
   const now = new Date(), nowDate = isoLocal(now);
   const own = (accounts || []).filter(a => isCapitalAcct(a));
   const mgd = showManagedOn() ? MANAGED_ACCTS.filter(a => a.type === 'savings' || a.type === 'investment') : [];
-  const [hist, txs] = await Promise.all([
+  const [hist, txs, fx] = await Promise.all([
     dbGetAll('account_history', '?select=account_id,date,kind,amount,note&order=date.asc,id.asc').catch(() => []),
-    wealthTx([...own, ...mgd].map(a => a.id))
+    wealthTx([...own, ...mgd].map(a => a.id)),
+    finaxLoad()
   ]);
+  WEALTH.fx = fx;
   const bundles = [...own, ...mgd].map(a => whAccount(a, hist, txs, nowDate));
   WEALTH.b = bundles; WEALTH.hist = hist;
   const ownB = bundles.filter(b => whCounts(b.acct)), invB = ownB.filter(b => b.acct.type === 'investment'), mgdB = bundles.filter(b => !whCounts(b.acct));
@@ -2532,7 +2588,7 @@ async function loadWealthView(el, heroCard, viewToggle, acctMap, accounts) {
     const MN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], dl = d => `${+d.slice(8)} ${MN[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`;
     const per = (k, name) => rl(r.since[k] && r.since[k] !== r.planned[k] ? `${name} (since ${dl(r.since[k])})` : name, pctSigned(r[k]), wCol(r[k]));
     return `<div class="card wealth-card" data-acct="${a.id}" style="padding:14px;margin:0">
-      ${tag(label, col)}${big(fmt(+a.balance, 0, ccy))}
+      ${tag(label, col)}${big(fmt(+a.balance, 0, ccy))}${finaxCardHTML(a, nowDate)}
       ${line('Money put in', b.putInNow == null ? '—' : fmt(b.putInNow, 0, ccy))}${line('Growth', wMoney(growth, ccy), wCol(growth))}
       <button type="button" class="wh-ret" aria-expanded="${open}" aria-label="Returns, tap for more periods" onclick="wealthRet('${a.id}')">
         ${rl('This year', pctSigned(r.ytd), wCol(r.ytd))}${per('l12', 'Last 12 months')}
@@ -2585,6 +2641,65 @@ function wealthRet(id) {
   btn.setAttribute('aria-expanded', open); btn.querySelector('.wh-ret-more').hidden = !open;
   btn.lastElementChild.textContent = open ? 'Tap to close' : 'Tap for 6 months, 3 years, per year';
 }
+// ── Finax card (docs/finax-plan.md): calculated value from trades, cash and prices; prices fetched on demand by the inv-prices function ──
+async function finaxLoad() {
+  const g = (t, o) => dbGetAll(t, '?select=*&order=' + o).catch(() => []);   // missing tables: the card just does not show
+  const [trades, cash, prices, secs] = await Promise.all([g('inv_trades', 'date.asc,id.asc'), g('inv_cash', 'date.asc,id.asc'), g('inv_prices', 'ticker.asc,date.asc,source.asc'), g('inv_securities', 'ticker.asc')]);
+  return { trades, cash, prices, secs };
+}
+// Calculated value of one account today, or null when it has no trades.
+function finaxCalc(acctId, nowDate) {
+  const fx = WEALTH.fx; if (!fx) return null;
+  const trades = fx.trades.filter(t => t.account_id === acctId); if (!trades.length) return null;
+  const cash = fx.cash.filter(c => c.account_id === acctId), v = finaxValue(trades, cash, fx.prices, nowDate);
+  return { v, secs: fx.secs };
+}
+const finaxDay = d => { const MN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']; return `${+d.slice(8, 10)} ${MN[+d.slice(5, 7) - 1]}`; };
+function finaxCardHTML(a, nowDate) {
+  const c = finaxCalc(a.id, nowDate); if (!c) return '';
+  const { v, secs } = c, ccy = a.currency, n = v.missing.length;
+  const old = v.pricesAsOf && (Date.parse(nowDate) - Date.parse(v.pricesAsOf)) / 864e5 > 7;
+  const parts = [`Calculated value <span class="nw-blur-val">${escHtml(fmt(v.total, 0, ccy))}</span>`];
+  if (v.pricesAsOf) parts.push('prices as of ' + escHtml(finaxDay(v.pricesAsOf)));
+  if (n) parts.push(`no price for ${n} fund${n > 1 ? 's' : ''}`);
+  const warn = old || n;
+  const name = tk => { const s = secs.find(x => x.ticker === tk); return s && s.name ? s.name : ''; };
+  const cell = 'text-align:right;font-variant-numeric:tabular-nums';
+  const row = (l, sh, pr, val, w) => `<div class="fx-row"><div style="min-width:0;overflow-wrap:anywhere">${l}</div><div style="${cell}">${sh}</div><div style="${cell}">${pr}</div><div style="${cell}" class="nw-blur-val">${val}</div><div style="${cell}">${w}</div></div>`;
+  const wp = w => w == null ? '—' : (w * 100).toFixed(1) + '%';
+  const rows = v.rows.map(r => row(`<b>${escHtml(r.ticker)}</b>${name(r.ticker) ? `<div style="font-size:var(--fs-2xs);color:var(--muted)">${escHtml(name(r.ticker))}</div>` : ''}`,
+    r.shares.toFixed(3), r.price == null ? '—' : escHtml(fmt(r.price, 2, ccy)), r.value == null ? '—' : escHtml(fmt(r.value, 0, ccy)), wp(r.weight))).join('')
+    + row('<b>Cash</b>', '', '', escHtml(fmt(v.cash, 0, ccy)), wp(v.total ? v.cash / v.total : 0));
+  return `<div class="fx-box" data-fx="${escHtml(a.id)}">
+    <div class="fx-calc${warn ? ' wh-late' : ''}" style="font-size:var(--fs-2xs);${warn ? '' : 'color:var(--muted);'}margin-top:4px">${parts.join(' · ')}</div>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:6px"><button type="button" class="fx-refresh" style="${BUD_BTN}" onclick="finaxRefresh('${escHtml(a.id)}')">Refresh prices</button>
+      <span class="fx-status" role="status" aria-live="polite" style="font-size:var(--fs-2xs);color:var(--muted);min-width:0;overflow-wrap:anywhere"></span></div>
+    <details class="fx-hold" style="margin-top:6px"><summary style="font-size:var(--fs-xs);color:var(--muted);cursor:pointer;min-height:32px">Holdings · ${v.rows.length} fund${v.rows.length === 1 ? '' : 's'}</summary>
+      <div class="fx-row fx-head"><div>Fund</div><div style="${cell}">Shares</div><div style="${cell}">Price</div><div style="${cell}">Value</div><div style="${cell}">%</div></div>${rows}</details></div>`;
+}
+async function finaxRefresh(id) {
+  const box = document.querySelector(`.fx-box[data-fx="${CSS.escape(id)}"]`); if (!box) return;
+  const btn = box.querySelector('.fx-refresh'), st = box.querySelector('.fx-status');
+  btn.disabled = true; btn.textContent = 'Fetching…'; st.textContent = '';
+  let msg = '', errs = [];
+  try {
+    const { data, error } = await sb.functions.invoke('inv-prices', { body: {} });
+    if (error) throw new Error(error.message || 'request failed');
+    if (data && data.ok === false) throw new Error(data.error || 'request failed');
+    const added = ((data && data.tickers) || []).reduce((s, t) => s + (Number(t.added) || 0), 0);
+    errs = ((data && data.errors) || []).map(e => typeof e === 'string' ? e : `${e.ticker || ''} ${e.message || e.error || ''}`.trim());
+    msg = `${added} new price${added === 1 ? '' : 's'}`;
+  } catch (e) { msg = "Couldn't fetch prices: " + (e && e.message || e); }
+  try { WEALTH.fx = await finaxLoad(); } catch (e) {}
+  const nowDate = isoLocal(new Date()), a = (WEALTH.b.find(x => x.id === id) || {}).acct;
+  const cur = document.querySelector(`.fx-box[data-fx="${CSS.escape(id)}"]`);   // re-render this card's block, keep the fold state
+  if (cur && a) {
+    const open = cur.querySelector('.fx-hold').open, tmp = document.createElement('div'); tmp.innerHTML = finaxCardHTML(a, nowDate);
+    if (tmp.firstElementChild) { tmp.querySelector('.fx-hold').open = open; cur.replaceWith(tmp.firstElementChild); applyNWBlur(); }
+  }
+  const nb = document.querySelector(`.fx-box[data-fx="${CSS.escape(id)}"] .fx-status`);
+  if (nb) nb.textContent = msg + (errs.length ? ' · ' + errs.slice(0, 3).join('; ') + (errs.length > 3 ? ` (+${errs.length - 3} more)` : '') : '');
+}
 // ── "Update value" (docs/dashboard-plan.md item 17) ─────────────────────────
 // Own account: one Valuacion entry for the market change + balance + last_updated + an account_history value row. Managed account
 // (in_net_worth = false): never an entry, only balance, last_updated and the value row. Undo (~5 s) puts all of it back.
@@ -2628,6 +2743,7 @@ function wealthUpdateOpen(id) {
     $('#vuSave').disabled = true;
     if (await wealthUpdateSave(id, v, dt)) close(); else $('#vuSave').disabled = false;
   });
+  const fc = finaxCalc(id, today); if (fc && !fc.v.missing.length) $('#vuVal').value = fc.v.total.toFixed(2).replace('.', ',');   // calculated value, the owner confirms
   document.body.appendChild(d); d.showModal(); upd(); $('#vuVal').focus();
 }
 async function wealthRefresh() { try { await loadAccounts(); } catch (e) {} if (activeTab === 'dashboard') loadDashboard(); if (activeTab === 'balances') loadBalances(); }

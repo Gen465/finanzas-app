@@ -2513,6 +2513,66 @@ async function wealthView(browser) {
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors[0] : ''));
   await ctx.close();
 }
+// ── Finax card: calculated value, Holdings fold, prefilled Update value, Refresh prices (docs/finax-plan.md) ──
+function seedFinax(db) {
+  seedWealth(db);
+  db.inv_securities.push({ ticker: 'AAA', isin: 'XX0000000001', name: 'Alpha Fund', price_symbol: 'AAA.DE', currency: 'EUR', price_check: null },
+    { ticker: 'BBB', isin: 'XX0000000002', name: 'Beta Fund', price_symbol: 'BBB.DE', currency: 'EUR', price_check: null });
+  db.inv_trades.push({ id: 't1', account_id: 'a-brk', date: '2026-01-10', ticker: 'AAA', side: 'BUY', shares: '10', price: '100', amount: '-1000' },
+    { id: 't2', account_id: 'a-brk', date: '2026-01-10', ticker: 'BBB', side: 'BUY', shares: '5', price: '40', amount: '-200' });
+  db.inv_cash.push({ id: 'c1', account_id: 'a-brk', date: '2026-01-05', kind: 'deposit', comment: null, amount: '1500' });
+  db.inv_prices.push({ ticker: 'AAA', date: '2026-12-03', close: '120', source: 'market', fetched_at: '2026-12-03T20:00:00Z' },
+    { ticker: 'BBB', date: '2026-12-01', close: '50', source: 'market', fetched_at: '2026-12-01T20:00:00Z' });
+}
+async function finaxCard(browser) {
+  console.log('\n— Finax card');
+  const { page, ctx, errors, rest } = await newPage(browser, { now: NOW_WV, seed: seedFinax, viewport: { width: 375, height: 800 } });
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
+  await page.evaluate(() => setDashView('wealth')); await page.waitForSelector('.wealth-card .fx-box');
+  const txt = sel => page.$eval(sel, e => e.textContent.replace(/\s+/g, ' ').trim());
+  const calc = await txt('.fx-calc');
+  ok(/Calculated value ?1\.750/.test(calc) && /prices as of 1 Dec/.test(calc), `value line: total 1.750 (1200 + 250 + 300 cash), oldest price date (${calc})`);
+  ok(await page.$eval('.fx-calc', e => !e.classList.contains('wh-late')), 'prices 4 days old: not amber');
+  ok(await page.$eval('.fx-hold', e => !e.open), 'Holdings is folded by default');
+  ok(/Holdings · 2 funds/.test(await txt('.fx-hold summary')), 'summary says Holdings · 2 funds');
+  await page.click('.fx-hold summary');
+  const rows = await page.$$eval('.fx-hold .fx-row:not(.fx-head)', r => r.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  ok(rows.length === 3 && /AAA/.test(rows[0]) && /Alpha Fund/.test(rows[0]) && /10\.000/.test(rows[0]) && /120,00/.test(rows[0]) && /1\.200/.test(rows[0]) && /68\.6%/.test(rows[0]), `AAA row: shares 3 dp, price, value, weight (${rows[0]})`);
+  ok(/BBB/.test(rows[1]) && /5\.000/.test(rows[1]) && /250/.test(rows[1]) && /14\.3%/.test(rows[1]) && /Cash/.test(rows[2]) && /300/.test(rows[2]) && /17\.1%/.test(rows[2]), `BBB row and the Cash row last (${rows[1]} | ${rows[2]})`);
+  ok((await fitsPhone(page)).length === 0, 'the card with Holdings open fits 375px');
+  await page.$eval('.fx-box', e => e.scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: process.env.FINAX_SHOT || path.join(OUT, 'finax-card.png') });
+  // Update value is prefilled with the calculated total; confirm logic untouched
+  await page.click('.wealth-card[data-acct="a-brk"] .wh-upd'); await page.waitForSelector('#vuVal');
+  ok(await page.$eval('#vuVal', e => e.value) === '1750,00', `Update value prefilled with the calculated value (${await page.$eval('#vuVal', e => e.value)})`);
+  await page.click('#vuCancel');
+  // Refresh prices: the function is called, "2 new prices", the card re-renders with the new close, the fold stays open
+  rest.db.inv_prices.push({ ticker: 'AAA', date: '2026-12-04', close: '130', source: 'market', fetched_at: '2026-12-04T20:00:00Z' });
+  await page.evaluate(() => { window.__fnReply = () => ({ data: { ok: true, tickers: [{ ticker: 'AAA', added: 2 }], errors: [] }, error: null }); });
+  await page.click('.fx-refresh');
+  await page.waitForFunction(() => /new price/.test(document.querySelector('.fx-status').textContent));
+  ok(/^2 new prices/.test(await txt('.fx-status')), `status after refresh (${await txt('.fx-status')})`);
+  const calls = await page.evaluate(() => window.__fnCalls || []);
+  ok(calls.length === 1 && calls[0].name === 'inv-prices', 'inv-prices was invoked once');
+  ok(/Calculated value ?1\.850/.test(await txt('.fx-calc')) && await page.$eval('.fx-hold', e => e.open), 'prices reloaded: value 1.850 and the fold stays open');
+  ok(await page.$eval('.fx-refresh', b => !b.disabled && b.textContent === 'Refresh prices'), 'button is back');
+  // failure path
+  await page.evaluate(() => { window.__fnReply = () => ({ data: null, error: { message: 'boom <b>' } }); });
+  await page.click('.fx-refresh');
+  await page.waitForFunction(() => /Couldn't/.test(document.querySelector('.fx-status').textContent));
+  ok(/Couldn't fetch prices: boom <b>/.test(await txt('.fx-status')) && await page.$$eval('.fx-status b', e => e.length === 0), 'error shown as text, escaped');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors[0] : ''));
+  await ctx.close();
+  // stale prices and a fund without a price: amber, "no price for 1 fund", no prefill
+  const w = await newPage(browser, { now: NOW_WV, seed: db => { seedFinax(db); db.inv_prices.splice(0, db.inv_prices.length, { ticker: 'AAA', date: '2026-11-20', close: '120', source: 'market', fetched_at: '2026-11-20T20:00:00Z' }); } });
+  await w.page.click('.nav-btn[data-tab="dashboard"]'); await w.page.waitForSelector('.nw-row');
+  await w.page.evaluate(() => setDashView('wealth')); await w.page.waitForSelector('.fx-calc');
+  const c2 = (await w.page.textContent('.fx-calc')).replace(/\s+/g, ' ');
+  ok(/no price for 1 fund/.test(c2) && /prices as of 20 Nov/.test(c2) && await w.page.$eval('.fx-calc', e => e.classList.contains('wh-late')), `stale + missing price: amber and flagged (${c2})`);
+  await w.page.click('.wealth-card[data-acct="a-brk"] .wh-upd'); await w.page.waitForSelector('#vuVal');
+  ok(await w.page.$eval('#vuVal', e => e.value) === '', 'no prefill while a price is missing');
+  await w.ctx.close();
+}
 // ── "Update value" for investments + the 6-week reminder (docs/dashboard-plan.md item 17) ──
 function seedValueUpdate(db) {
   seedWealth(db);
@@ -3382,7 +3442,7 @@ async function offlineShell(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

@@ -4,6 +4,7 @@
   window.supabase = {
     createClient() {
       return {
+        functions: { invoke: async (name, opts) => { (window.__fnCalls = window.__fnCalls || []).push({ name, opts }); return window.__fnReply ? window.__fnReply(name, opts) : { data: { ok: true, tickers: [], errors: [] }, error: null }; } },
         auth: {
           getSession: async () => ({ data: { session } }),
           getUser: async () => ({ data: { user: session.user } }),
