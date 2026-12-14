@@ -2666,9 +2666,9 @@ function finaxCardHTML(a, nowDate) {
   const name = tk => { const s = secs.find(x => x.ticker === tk); return s && s.name ? s.name : ''; };
   const cell = 'text-align:right;font-variant-numeric:tabular-nums';
   const row = (l, sh, pr, val, w) => `<div class="fx-row"><div style="min-width:0;overflow-wrap:anywhere">${l}</div><div style="${cell}">${sh}</div><div style="${cell}">${pr}</div><div style="${cell}" class="nw-blur-val">${val}</div><div style="${cell}">${w}</div></div>`;
-  const wp = w => w == null ? '—' : (w * 100).toFixed(1) + '%';
+  const wp = w => w == null ? '—' : (w * 100).toFixed(1).replace('.', ',') + ' %';
   const rows = v.rows.map(r => row(`<b>${escHtml(r.ticker)}</b>${name(r.ticker) ? `<div style="font-size:var(--fs-2xs);color:var(--muted)">${escHtml(name(r.ticker))}</div>` : ''}`,
-    r.shares.toFixed(3), r.price == null ? '—' : escHtml(fmt(r.price, 2, ccy)), r.value == null ? '—' : escHtml(fmt(r.value, 0, ccy)), wp(r.weight))).join('')
+    r.shares.toFixed(3).replace('.', ','), r.price == null ? '—' : escHtml(fmt(r.price, 2, ccy)), r.value == null ? '—' : escHtml(fmt(r.value, 0, ccy)), wp(r.weight))).join('')
     + row('<b>Cash</b>', '', '', escHtml(fmt(v.cash, 0, ccy)), wp(v.total ? v.cash / v.total : 0));
   return `<div class="fx-box" data-fx="${escHtml(a.id)}">
     <div class="fx-calc${warn ? ' wh-late' : ''}" style="font-size:var(--fs-2xs);${warn ? '' : 'color:var(--muted);'}margin-top:4px">${parts.join(' · ')}</div>

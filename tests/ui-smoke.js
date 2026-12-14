@@ -2537,8 +2537,8 @@ async function finaxCard(browser) {
   ok(/Holdings · 2 funds/.test(await txt('.fx-hold summary')), 'summary says Holdings · 2 funds');
   await page.click('.fx-hold summary');
   const rows = await page.$$eval('.fx-hold .fx-row:not(.fx-head)', r => r.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  ok(rows.length === 3 && /AAA/.test(rows[0]) && /Alpha Fund/.test(rows[0]) && /10\.000/.test(rows[0]) && /120,00/.test(rows[0]) && /1\.200/.test(rows[0]) && /68\.6%/.test(rows[0]), `AAA row: shares 3 dp, price, value, weight (${rows[0]})`);
-  ok(/BBB/.test(rows[1]) && /5\.000/.test(rows[1]) && /250/.test(rows[1]) && /14\.3%/.test(rows[1]) && /Cash/.test(rows[2]) && /300/.test(rows[2]) && /17\.1%/.test(rows[2]), `BBB row and the Cash row last (${rows[1]} | ${rows[2]})`);
+  ok(rows.length === 3 && /AAA/.test(rows[0]) && /Alpha Fund/.test(rows[0]) && /10,000/.test(rows[0]) && /120,00/.test(rows[0]) && /1\.200/.test(rows[0]) && /68,6 %/.test(rows[0]), `AAA row: shares 3 dp, price, value, weight (${rows[0]})`);
+  ok(/BBB/.test(rows[1]) && /5,000/.test(rows[1]) && /250/.test(rows[1]) && /14,3 %/.test(rows[1]) && /Cash/.test(rows[2]) && /300/.test(rows[2]) && /17,1 %/.test(rows[2]), `BBB row and the Cash row last (${rows[1]} | ${rows[2]})`);
   ok((await fitsPhone(page)).length === 0, 'the card with Holdings open fits 375px');
   await page.$eval('.fx-box', e => e.scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: process.env.FINAX_SHOT || path.join(OUT, 'finax-card.png') });
