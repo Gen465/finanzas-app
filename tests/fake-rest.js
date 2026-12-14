@@ -62,6 +62,7 @@ function fixtures(now = new Date()) {
     ],
     mortgage_payments: [],
     account_history: [],
+    inv_securities: [], inv_trades: [], inv_cash: [], inv_prices: [],
     recurring_rules: [],
     account_identifiers: [], balance_anchors: [], balance_checks: [], inbox_files: [], bank_statements: [], bank_lines: [], recon_proposals: [],
     recon_rules: [
