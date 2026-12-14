@@ -60,34 +60,43 @@ each key, insert `count in paste − count already stored` rows (never fewer tha
 - `flows(d1, d2)` = deposits − withdrawals between two dates (these are the transfers already in `transactions` from
   the bank side) → market change = Δvalue − flows (same rule as the "Update value" sheet).
 
+## Owner's decisions (2026-12-14)
+
+- **No paste screen in the app.** The owner sends the Finax text to Claude in a chat; Claude imports it with
+  `tools/finax/` (parse → one idempotent SQL statement, run against the live DB), then shows the new month-end values
+  and today's value in the chat, and writes `account_history` value rows only after the owner's OK.
+- **Prices are fetched on demand, not on a schedule**: a **"Refresh prices"** button on the Finax card, and Claude calls
+  the same function after each import. Every call fetches all missing days since the last stored close, so month-end
+  closes are exact however rarely it runs.
+- Tables approved; the price function on Supabase approved (the browser can't call the price site itself).
+- Per-fund breakdown shown folded on the card.
+
 ## Prices
 
-- A Supabase **Edge Function** `inv-prices` (runs on Supabase, not in the browser) + `pg_cron` on weekdays in the
-  evening: fetches the last ~10 daily closes for each `price_symbol` and upserts `inv_prices`. A one-off backfill call
-  fetches everything since the first trade.
-- Source: a free, key-less daily chart endpoint (Yahoo chart API). The **listing is chosen automatically**: try the EUR
-  listings of each ETF (Xetra, Amsterdam, Milan…) and keep the one whose closes are nearest to the Finax trade prices
-  on trade days (median gap < 1 %); the result is written to `price_check` and shown in Settings.
-- Fallback that always works: every imported trade also writes a `trade` price for its day (Finax trades almost every
-  month), so month-end values exist even if the fetcher is down; the app says "prices as of <date>".
-- Prices are public market data: no secret is needed; the function writes with the service role inside Supabase.
+- Supabase **Edge Function** `inv-prices` (`verify_jwt` on). It runs **as the signed-in owner** (a supabase-js client
+  built from the caller's `Authorization` header), so RLS does the access check and no service key is used.
+  For each `inv_securities` row: if `price_symbol` is empty, search the price site by ISIN, keep the EUR listings, and
+  pick the one whose closes are nearest the Finax trade prices on trade days (median gap; result text in
+  `price_check`). Then fetch daily closes from the day after the last `market` close (or the first trade date) to
+  today and upsert them (`source = market`, replacing a `trade` price on the same day). Returns per ticker: symbol,
+  rows added, last date; errors per ticker (one bad ticker doesn't stop the rest).
+- Source: Yahoo's chart endpoint (free, no key). If it fails, the `trade` prices written at import keep month-end
+  values available; the app shows "prices as of <date>".
+- No cron.
 
-## Screens (owner to confirm)
+## Screens
 
-1. **Wealth → investment card (Finax account)**: "Calculated value €X · prices as of <date>" under the stored value;
-   a fold-out **Holdings** table: ETF, shares, price, value, weight %, and the cash line.
-   **"Update value"** opens prefilled with the calculated value (the owner confirms; same Undo as today).
-2. **Paste import**: button "Paste Finax" on that card (desktop-first; works on the phone). Textarea → preview:
-   "N new trades, M new cash rows, K already imported; summary ✓" → Import. Undo removes that import.
-3. **History**: one proposal "Fill month-end values (N months)" that writes `account_history` value rows for the
-   months that have none (reviewed as one list, accept / dismiss). Existing rows are never overwritten.
+- **Wealth → the investment card that has Finax trades**: "Calculated value €X · prices as of <date>" (amber when the
+  newest close is more than 7 days old), a **Refresh prices** button (spinner, then "N new prices" or the error), and
+  a folded **Holdings** list: ETF, shares (3 dp), price, value, weight %, plus the cash line.
+- **Update value** opens prefilled with the calculated value (the owner still confirms; same Undo).
+- No paste screen; the month-end history is filled from the chat, after the owner's OK.
 
 ## Build split (cheapest model that can do it; the planner reviews each)
 
 | Step | What | Model |
 |---|---|---|
-| 1 | Paste parser + dedup + rebuild (pure block, unit tests, synthetic fixtures) | Haiku low (parser already drafted and checked against the real export in the scratchpad) |
-| 2 | Migration (5 tables, RLS, grants) + `tests/db` checks | Sonnet medium, planner reviews (schema) |
-| 3 | Edge Function `inv-prices` + cron + listing choice | Sonnet medium |
-| 4 | UI: paste sheet, holdings table, prefilled Update value, history proposal + ui-smoke | Sonnet medium |
-| 5 | Load the real data (owner pastes in the app) and compare with the Finax screen | owner + planner |
+| A | `tools/finax/` parser + SQL generator + unit tests (synthetic fixtures) | Haiku low |
+| B | Migration (5 tables, RLS) + `tests/db/finax.sql` + Edge Function `inv-prices` | Sonnet medium |
+| C | `<finax-pure>` rebuild + Wealth card (value line, Refresh prices, Holdings, prefilled Update value) + tests | Sonnet medium |
+| D | Apply migration + deploy function (planner, owner OK given 2026-12-14), load the real data from the chat, compare with the Finax screen | planner |
