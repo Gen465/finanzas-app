@@ -20,9 +20,10 @@ export function addDays(iso, n) {
 /** 'YYYY-MM-DD' -> unix seconds at 00:00 UTC. */
 export function toUnix(iso) { return Math.floor(Date.parse(iso + 'T00:00:00Z') / 1000); }
 
-/** First day to fetch: day after the latest stored market close, else the first trade date, else 30 days before today. */
+/** First day to fetch: 3 days before the latest stored market close (re-fetched so a mid-day price stored while the market
+ *  was open is replaced by the real close), else the first trade date, else 30 days before today. */
 export function fromDate(lastMarketDate, firstTradeDate, today) {
-  if (lastMarketDate) return addDays(lastMarketDate, 1);
+  if (lastMarketDate) return addDays(lastMarketDate, -3);
   if (firstTradeDate) return firstTradeDate;
   return addDays(today, -30);
 }

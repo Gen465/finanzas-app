@@ -81,7 +81,7 @@ Deno.serve(async (req: Request) => {
           const { error: pe } = await db.from('inv_prices').upsert(rows.slice(i, i + 500), { onConflict: 'ticker,date' });
           if (pe) throw new Error(pe.message);
         }
-        added = rows.length;
+        added = rows.filter(r => !lastDate || r.date > lastDate).length;
         if (rows.length) lastDate = rows[rows.length - 1].date;
       }
       tickers.push({ ticker: s.ticker, symbol, added, last_date: lastDate, check });

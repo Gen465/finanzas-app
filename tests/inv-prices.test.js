@@ -18,8 +18,8 @@ t('addDays / toUnix', () => {
   eq(L.addDays('2025-02-28', 1), '2025-03-01'); eq(L.addDays('2024-02-28', 1), '2024-02-29'); eq(L.addDays('2025-01-01', -1), '2024-12-31');
   eq(L.toUnix('1970-01-02'), 86400);
 });
-t('fromDate: day after last market close, else first trade, else 30 days ago', () => {
-  eq(L.fromDate('2025-03-31', '2024-01-01', '2025-04-10'), '2025-04-01');
+t('fromDate: 3 days before last market close, else first trade, else 30 days ago', () => {
+  eq(L.fromDate('2025-03-31', '2024-01-01', '2025-04-10'), '2025-03-28');
   eq(L.fromDate(null, '2024-01-01', '2025-04-10'), '2024-01-01');
   eq(L.fromDate(null, null, '2025-04-10'), '2025-03-11');
 });
