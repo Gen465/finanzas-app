@@ -68,6 +68,15 @@ t('chooseListing: candidate with no matching trade days is not chosen', () => {
   assert.ok(/no listing within 2%/.test(L.checkText(sel)));
 });
 
+t('candidateSymbols: search results first, then ticker and the suffixes, de-duplicated', () => {
+  assert.deepStrictEqual(L.candidateSymbols('AAA', ['AAA.DE', 'XYZ.MI']), ['AAA.DE', 'XYZ.MI', 'AAA', 'AAA.AS', 'AAA.MI', 'AAA.PA', 'AAA.F', 'AAA.SG', 'AAA.MU', 'AAA.BE', 'AAA.DU', 'AAA.HM']);
+  assert.deepStrictEqual(L.candidateSymbols('AAA', ['AAA.MI', 'AAA.MI', 'AAA']), ['AAA.MI', 'AAA', 'AAA.AS', 'AAA.DE', 'AAA.PA', 'AAA.F', 'AAA.SG', 'AAA.MU', 'AAA.BE', 'AAA.DU', 'AAA.HM']);
+});
+t('candidateSymbols: no search results still gives the ticker and every suffix', () => {
+  assert.deepStrictEqual(L.candidateSymbols('BBB', []), ['BBB', 'BBB.AS', 'BBB.DE', 'BBB.MI', 'BBB.PA', 'BBB.F', 'BBB.SG', 'BBB.MU', 'BBB.BE', 'BBB.DU', 'BBB.HM']);
+  assert.deepStrictEqual(L.candidateSymbols('BBB', undefined).length, 11);
+});
+
 (async () => {
   global.L = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
   for (const [name, fn] of tests) { try { fn(); passed++; console.log('PASS  ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); } }

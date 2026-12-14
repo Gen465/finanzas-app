@@ -1,7 +1,7 @@
 // Edge Function inv-prices: fetch daily closes for inv_securities and upsert into inv_prices.
 // Runs as the signed-in caller (anon key + their Authorization header), so owner-only RLS is the access check.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { addDays, checkText, chooseListing, fetchChart, fromDate, searchSymbols } from './lib.js';
+import { addDays, candidateSymbols, checkText, chooseListing, fetchChart, fromDate, searchSymbols } from './lib.js';
 
 const ALLOWED = ['https://gen465.github.io'];
 const DEV = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
@@ -51,7 +51,7 @@ Deno.serve(async (req: Request) => {
         if (!s.isin) throw new Error('no price_symbol and no ISIN');
         if (!firstTrade) throw new Error('no trades to check a listing against');
         const cands = [];
-        for (const sym of await searchSymbols(fetch, s.isin)) {
+        for (const sym of candidateSymbols(s.ticker, await searchSymbols(fetch, s.isin).catch(() => []))) {
           try {
             const c = await fetchChart(fetch, sym, firstTrade, nowUnix);
             cands.push({ symbol: sym, currency: c.currency, closes: c.closes });

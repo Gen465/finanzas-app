@@ -54,6 +54,18 @@ export function parseSearch(json) {
   return [...new Set(q.map(x => x && x.symbol).filter(s => typeof s === 'string' && s))];
 }
 
+const LISTING_SUFFIXES = ['.AS', '.DE', '.MI', '.PA', '.F', '.SG', '.MU', '.BE', '.DU', '.HM'];
+
+/** Symbols to try for a security without price_symbol: Yahoo search results first, then the ticker and ticker + each EUR-exchange suffix. De-duplicated, order kept. */
+export function candidateSymbols(ticker, searchResults) {
+  const out = [];
+  const add = s => { if (s && !out.includes(s)) out.push(s); };
+  for (const s of searchResults || []) add(s);
+  add(ticker);
+  for (const sfx of LISTING_SUFFIXES) add(ticker + sfx);
+  return out;
+}
+
 async function getJson(fetchFn, url) {
   const res = await fetchFn(url, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } });
   if (!res.ok) throw new Error('HTTP ' + res.status + ' from price site');

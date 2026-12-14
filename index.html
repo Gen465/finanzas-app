@@ -2686,9 +2686,11 @@ async function finaxRefresh(id) {
     const { data, error } = await sb.functions.invoke('inv-prices', { body: {} });
     if (error) throw new Error(error.message || 'request failed');
     if (data && data.ok === false) throw new Error(data.error || 'request failed');
-    const added = ((data && data.tickers) || []).reduce((s, t) => s + (Number(t.added) || 0), 0);
+    const tk = (data && data.tickers) || [];
     errs = ((data && data.errors) || []).map(e => typeof e === 'string' ? e : `${e.ticker || ''} ${e.message || e.error || ''}`.trim());
-    msg = `${added} new price${added === 1 ? '' : 's'}`;
+    const updated = tk.filter(t => t.symbol != null).length;
+    const nf = [...tk.filter(t => t.symbol == null).map(t => t.ticker), ...((data && data.errors) || []).map(e => typeof e === 'string' ? e : (e.ticker || '?'))];
+    msg = `${updated} fund${updated === 1 ? '' : 's'} updated · ${nf.length} not found` + (nf.length ? ` (${nf.join(', ')})` : '');
   } catch (e) { msg = "Couldn't fetch prices: " + (e && e.message || e); }
   try { WEALTH.fx = await finaxLoad(); } catch (e) {}
   const nowDate = isoLocal(new Date()), a = (WEALTH.b.find(x => x.id === id) || {}).acct;

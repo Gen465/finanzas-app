@@ -2548,14 +2548,19 @@ async function finaxCard(browser) {
   await page.click('#vuCancel');
   // Refresh prices: the function is called, "2 new prices", the card re-renders with the new close, the fold stays open
   rest.db.inv_prices.push({ ticker: 'AAA', date: '2026-12-04', close: '130', source: 'market', fetched_at: '2026-12-04T20:00:00Z' });
-  await page.evaluate(() => { window.__fnReply = () => ({ data: { ok: true, tickers: [{ ticker: 'AAA', added: 2 }], errors: [] }, error: null }); });
+  await page.evaluate(() => { window.__fnReply = () => ({ data: { ok: true, tickers: [{ ticker: 'AAA', symbol: 'AAA.AS', added: 2 }], errors: [] }, error: null }); });
   await page.click('.fx-refresh');
-  await page.waitForFunction(() => /new price/.test(document.querySelector('.fx-status').textContent));
-  ok(/^2 new prices/.test(await txt('.fx-status')), `status after refresh (${await txt('.fx-status')})`);
+  await page.waitForFunction(() => /updated/.test(document.querySelector('.fx-status').textContent));
+  ok(/^1 fund updated · 0 not found$/.test(await txt('.fx-status')), `status after refresh (${await txt('.fx-status')})`);
   const calls = await page.evaluate(() => window.__fnCalls || []);
   ok(calls.length === 1 && calls[0].name === 'inv-prices', 'inv-prices was invoked once');
   ok(/Calculated value ?1\.850/.test(await txt('.fx-calc')) && await page.$eval('.fx-hold', e => e.open), 'prices reloaded: value 1.850 and the fold stays open');
   ok(await page.$eval('.fx-refresh', b => !b.disabled && b.textContent === 'Refresh prices'), 'button is back');
+  // not-found case: BBB has no listing (symbol null), CCC errored; the names are listed
+  await page.evaluate(() => { window.__fnReply = () => ({ data: { ok: true, tickers: [{ ticker: 'AAA', symbol: 'AAA.AS', added: 0 }, { ticker: 'BBB', symbol: null, added: 0 }], errors: [{ ticker: 'CCC', error: 'boom' }] }, error: null }); });
+  await page.click('.fx-refresh');
+  await page.waitForFunction(() => /not found/.test(document.querySelector('.fx-status').textContent));
+  ok(/^1 fund updated · 2 not found \(BBB, CCC\)/.test(await txt('.fx-status')), `status with not-found funds (${await txt('.fx-status')})`);
   // failure path
   await page.evaluate(() => { window.__fnReply = () => ({ data: null, error: { message: 'boom <b>' } }); });
   await page.click('.fx-refresh');
