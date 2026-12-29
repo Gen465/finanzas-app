@@ -171,7 +171,7 @@ function startPg(BIN) {
   };
   try {
     if (isRoot) spawnSync('chown', ['postgres', root]);
-    sh(`${BIN}/initdb -D ${root}/data -A trust >/dev/null && ${BIN}/pg_ctl -D ${root}/data -o "-p ${port} -k ${root}" -l ${root}/log -w start >/dev/null`);
+    sh(`${BIN}/initdb -D ${root}/data -U postgres -A trust >/dev/null && ${BIN}/pg_ctl -D ${root}/data -o "-p ${port} -k ${root}" -l ${root}/log -w start >/dev/null`);
   } catch (e) { stop(); throw e; }
   const psql = (args) => spawnSync(path.join(BIN, 'psql'),
     ['-X', '-q', '-h', root, '-p', String(port), '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', ...args],
