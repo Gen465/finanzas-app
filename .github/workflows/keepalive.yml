@@ -1,0 +1,35 @@
+name: keepalive
+
+# Supabase pauses free projects with little database activity over 7 days.
+# Once a day this calls public.ping() (returns 1, reads no tables).
+# GitHub disables schedules in a public repo after 60 days without repository
+# activity; re-enable it in the Actions tab.
+# No secrets: URL and anon key are read from index.html, where they are public by design.
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ping the database
+        env:
+          GH_SHA: ${{ github.sha }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          curl -fsS --retry 3 "https://raw.githubusercontent.com/${GH_REPO}/${GH_SHA}/index.html" -o index.html
+          url=$(sed -n "s/^const SB_URL = '\([^']*\)'.*/\1/p" index.html)
+          key=$(sed -n "s/^const SB_KEY = '\([^']*\)'.*/\1/p" index.html)
+          [ -n "$url" ] && [ -n "$key" ] || { echo "SB_URL / SB_KEY not found in index.html"; exit 1; }
+          for i in 1 2 3 4 5; do
+            out=$(curl -fsS --retry 3 --max-time 60 -H "apikey: $key" -H "Authorization: Bearer $key" "$url/rest/v1/rpc/ping")
+            [ "$out" = 1 ] || { echo "unexpected answer"; exit 1; }
+            sleep 10
+          done
+          echo "database answered 5 times"
