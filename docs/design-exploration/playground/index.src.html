@@ -40,7 +40,7 @@ article p,article li{max-width:70ch}article img{display:block;width:min(300px,10
 <article id="recommendation-v" hidden><div><!--COMPARISON--></div></article>
 <script>
 {
-const S = { dev: 'phone', scr: 'dashboard', theme: 'light', size: 'fit', len: 'screen', on: { now: 1, d: 1, a: 0, b: 0, c: 0 } };
+const S = { dev: 'phone', scr: 'dashboard', theme: 'light', size: 'fit', len: 'screen', on: { now: 1, d: 1, a: 1, b: 1, c: 1 } };
 const C = [['now', 'App today', 'For reference. Unchanged.'], ['d', '4. Combined', 'B’s structure, A’s calm, C’s one opening sentence. Measured to the bank files.'], ['a', 'A. Quiet', 'One number, black on white. Colour only when something is over.'],
   ['b', 'B. Control room', 'The whole month at once. Three colours for three spending groups.'], ['c', 'C. The Monthly', 'A private report. The finding is a sentence, the figures are its evidence.']];
 const SCR = { phone: [['add', 'Add'], ['entry', 'Add: entry sheet'], ['edit', 'Edit entry'], ['dashboard', 'Dashboard: Month'], ['year', 'Dashboard: Year'], ['wealth', 'Dashboard: Wealth'], ['activity', 'Activity'], ['budget', 'Budget: Month'], ['budgetyear', 'Budget: Year'], ['balances', 'Balances'], ['mortgage', 'Mortgage'], ['runway', 'Runway'], ['inbox', 'Inbox'], ['settings', 'Settings'], ['more', 'More menu']],
@@ -52,8 +52,7 @@ const G = [['dev', [['phone', 'Phone'], ['desktop', 'Computer']]], ['theme', [['
 const $ = i => document.getElementById(i), H = {}, st = $('stage');
 const grp = ([k, o]) => `<div class="grp" role="group">${o.map(([v, t]) => `<button id="${k}-${v}" aria-pressed="${S[k] === v}">${t}</button>`).join('')}</div>`;
 const ctl = () => { const op = l => l.map(([v, t]) => `<option value="${v}"${v === S.scr ? ' selected' : ''}>${t}</option>`).join('');
-  $('ctl').innerHTML = grp(G[0]) + `<div class="grp pick"><button id="step-prev" aria-label="Previous screen">←</button><select id="scr" aria-label="Screen"><optgroup label="Screens">${op(SCR[S.dev])}</optgroup><optgroup label="Special cases (design 4)">${op(cases())}</optgroup></select><button id="step-next" aria-label="Next screen">→</button></div>` + G.slice(1).map(grp).join('') +
-  `<div class="grp" role="group" aria-label="Show">${C.map(([k, t]) => `<button id="on-${k}" aria-pressed="${!!S.on[k]}"${isCase() && 'abc'.includes(k) ? ' disabled' : ''}>${k === 'now' ? 'Today' : k === 'd' ? '4' : k.toUpperCase()}</button>`).join('')}</div>`; };
+  $('ctl').innerHTML = `<div class="grp" role="group" aria-label="Show">${C.map(([k, t]) => `<button id="on-${k}" aria-pressed="${!!S.on[k]}"${isCase() && 'abc'.includes(k) ? ' disabled' : ''}>${k === 'now' ? 'Today' : k === 'd' ? 'Design 4' : k.toUpperCase()}</button>`).join('')}</div>` + grp(G[0]) + `<div class="grp pick"><button id="step-prev" aria-label="Previous screen">←</button><select id="scr" aria-label="Screen"><optgroup label="Screens">${op(SCR[S.dev])}</optgroup><optgroup label="Special cases (design 4)">${op(cases())}</optgroup></select><button id="step-next" aria-label="Next screen">→</button></div>` + G.slice(1).map(grp).join(''); };
 $('ctl').addEventListener('change', e => { if (e.target.id === 'scr') { S.scr = e.target.value; ctl(); $('scr').focus(); build(); } });
 $('ctl').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const id = b.id, [k, v] = b.id.split('-'), all = () => [...SCR[S.dev], ...cases()].map(x => x[0]);
   if (k === 'on') { S.on[v] = !S.on[v]; if (!Object.values(S.on).some(Boolean)) S.on[v] = true; } else if (k === 'step') { const l = all(); S.scr = l[(l.indexOf(S.scr) + (v === 'next' ? 1 : l.length - 1)) % l.length]; }
