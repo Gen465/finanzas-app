@@ -447,6 +447,7 @@
     }
     .month-nav button:disabled { opacity:0.3; cursor:default; }
     .month-nav span { font-weight:700; font-size:var(--fs-md); }
+    .bank-loaded { text-align:center; font-size:var(--fs-2xs); color:var(--muted); margin:-8px 0 14px; }
 
     /* ── Net worth breakdown ── */
     .nw-row {
@@ -1883,6 +1884,27 @@ function dashStep(d) { if (monthEdge(dashMonth, d)) return; if (dashMonth === (d
 function prevMonth() { dashStep(-1); }
 function nextMonth() { dashStep(1); }
 
+// ── "Bank files loaded until …" (round 3) ──────────────────────────────────
+// The date is written by Claude at the end of each load (app_settings key bank_loaded_until); the app cannot work it out.
+// <bankline-pure>
+// Shown while the viewed month (m: 0-11) is not complete: its last day is after that date, and it is not in the future.
+function bankLoadedText(until, y, m, todayISO) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(until || '')) return '';
+  const ym = `${y}-${String(m + 1).padStart(2, '0')}`, last = `${ym}-${String(new Date(y, m + 1, 0).getDate()).padStart(2, '0')}`;
+  const uy = +until.slice(0, 4), um = +until.slice(5, 7), ud = +until.slice(8, 10);
+  if (um < 1 || um > 12 || ud < 1 || ud > new Date(uy, um, 0).getDate()) return '';
+  if (last <= until || ym > todayISO.slice(0, 7)) return '';
+  return `Bank files loaded until ${ud} ${MONTHS_FULL[um - 1]}${uy !== y ? ' ' + uy : ''}`;
+}
+// </bankline-pure>
+async function bankLoadedUntil() {   // a failed read only hides the line
+  try { return ((await dbGet('app_settings', '?key=eq.bank_loaded_until&select=value'))[0] || {}).value || ''; } catch (e) { return ''; }
+}
+function bankLoadedHtml(until, y, m, todayISO) {
+  const text = bankLoadedText(until, y, m, todayISO);
+  return text ? `<div class="bank-loaded" id="bankLoaded">${text}</div>` : '';
+}
+
 async function loadDashboard() {
   const el = document.getElementById('dashContent');
   el.innerHTML = '<div class="spinner"></div>';
@@ -1944,7 +1966,8 @@ async function loadDashboard() {
       </div>`;
 
     if (dashView === 'month') {
-      const [txIncRaw, txExpRaw, txYearExp] = await Promise.all([
+      const [bankUntil, txIncRaw, txExpRaw, txYearExp] = await Promise.all([
+        bankLoadedUntil(),
         txGet(`?type=eq.Income&month_year=eq.${mk}&select=amount,category,sub_category`),
         txGet(`?type=eq.Expense&month_year=eq.${mk}&select=id,amount,category,sub_category,date,notes,recurring_id&order=amount.desc`),
         Object.keys(budLn.yearly).length ? txGet(`?type=eq.Expense&month_year=like.*-${yr}&select=amount,category,month_year`) : Promise.resolve([])
@@ -2204,6 +2227,7 @@ async function loadDashboard() {
           <span>${MONTHS_FULL[dashMonth]} ${activeYear}</span>
           <button onclick="nextMonth()" ${monthEdge(dashMonth, 1) ? 'disabled' : ''}>→</button>
         </div>
+        ${bankLoadedHtml(bankUntil, activeYear, dashMonth, isoLocal(new Date()))}
         ${!hasData
           ? `<div class="card" style="text-align:center;color:var(--muted);padding:28px">
                <div style="font-size:var(--fs-xl);margin-bottom:8px">📭</div>

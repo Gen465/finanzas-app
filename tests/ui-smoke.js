@@ -3971,10 +3971,43 @@ async function editEntry(browser) {
   await ctx.close();
 }
 
+// Round 3: "Bank files loaded until …" under the month name.
+async function bankLine(browser) {
+  console.log('\n— Dashboard: bank files loaded until');
+  const { page, ctx, errors, rest } = await newPage(browser, { now: new Date(2027, 0, 2, 10, 0), deviceScaleFactor: 2 });
+  await page.waitForSelector('#addContent .cat-grid');
+  const set = v => { rest.db.app_settings = rest.db.app_settings.filter(x => x.key !== 'bank_loaded_until'); if (v) rest.db.app_settings.push({ key: 'bank_loaded_until', value: v }); };
+  const view = async (y, m) => {
+    await page.evaluate(([y, m]) => { activeYear = y; dashMonth = m; dashView = 'month'; return loadDashboard(); }, [y, m]);
+    await page.waitForSelector('#dashContent .month-nav');
+    return page.evaluate(() => { const el = document.getElementById('bankLoaded'); return el ? el.textContent.trim() : null; });
+  };
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
+  ok(await view(2027, 0) === null, 'no key, no line');
+  const tiles = () => page.$$eval('#dashContent .mv-tiles .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()).join('|'));
+  set('2026-12-20');
+  ok(await view(2026, 11) === 'Bank files loaded until 20 December', 'the viewed month runs past the date');
+  ok(await page.$eval('#bankLoaded', e => e.previousElementSibling.classList.contains('month-nav') && getComputedStyle(e).textAlign === 'center' && e.tagName === 'DIV' && !e.onclick && !e.querySelector('a,button')), 'directly under the month name, centred plain text');
+  const before = await tiles();
+  await page.locator('#bankLoaded').scrollIntoViewIfNeeded();
+  await shot(page, 'r3-bank-line');
+  ok((await fitsPhone(page)).length === 0, 'fits the phone');
+  ok(await view(2027, 0) === 'Bank files loaded until 20 December 2026', 'the year is added when it differs from the viewed one');
+  ok(await view(2026, 10) === null, 'a month that ends before the date: no line');
+  ok(await view(2027, 1) === null, 'a future month: no line');
+  set('2026-12-31');
+  ok(await view(2026, 11) === null, 'the month is complete: no line');
+  ok(await tiles() === before, 'no number changes');
+  set(null);
+  ok(await view(2026, 11) === null, 'key removed: the line goes away');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { openingYear, typedAmounts, newDay, yearButton, step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, round2, editEntry, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { openingYear, typedAmounts, newDay, yearButton, step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, round2, editEntry, bankLine, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
