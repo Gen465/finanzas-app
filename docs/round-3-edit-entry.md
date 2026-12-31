@@ -1,6 +1,6 @@
 # Round 3: edit or delete a saved entry, and the "bank files loaded" line
 
-Decided with the owner one by one, 2026-12-31. Built after round 2 is merged. **Needs one small migration: owner's OK pending.**
+Decided with the owner one by one, 2026-12-31. Built after round 2 is merged. **Needs one small migration (`owner_edited_at`): owner OK given 2026-12-31, to apply when the build is reviewed, just before it goes live.**
 
 ## A. Edit or delete an entry
 
