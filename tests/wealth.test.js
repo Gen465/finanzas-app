@@ -257,10 +257,11 @@ t('"This year" is empty until there is a value dated this year (L1)', () => {
   eq(W.whReturns(b('2026-12-20')).ytd, null); eq(W.whReturns(b('2026-12-31')).ytd, null);
   assert.ok(W.whReturns(b('2027-01-05')).ytd !== null);
 });
-t('net worth "as of" = the oldest account kept by hand, not the newest of any (L4)', () => {
-  const A = (type, last_updated, extra) => ({ type, last_updated, in_net_worth: true, ...extra });
-  eq(W.whAsOf([A('debit', '2027-01-10'), A('investment', '2026-11-30'), A('property', '2026-06-01'), A('mortgage', '2026-01-01'), A('investment', '2025-01-01', { archived: true }), A('investment', '2025-02-01', { in_net_worth: false })]), '2026-06-01');
-  eq(W.whAsOf([A('debit', '2027-01-10'), A('savings', '2026-12-01')]), '2027-01-10');
+t('net worth "as of" = the oldest account that holds money, not the newest; house and mortgage left out (L4)', () => {
+  const A = (type, last_updated, extra) => ({ type, last_updated, in_net_worth: true, balance: 10, ...extra });
+  eq(W.whAsOf([A('debit', '2027-01-10'), A('investment', '2026-11-30'), A('property', '2026-06-01'), A('mortgage', '2026-01-01'), A('investment', '2025-01-01', { archived: true }), A('investment', '2025-02-01', { in_net_worth: false }), A('savings', '2025-03-01', { balance: 0 })]), '2026-11-30');
+  eq(W.whAsOf([A('debit', '2027-01-10'), A('savings', '2026-12-01')]), '2026-12-01');
+  eq(W.whAsOf([A('property', '2026-06-01'), A('mortgage', '2027-01-01')]), '2027-01-01');
   eq(W.whAsOf([]), null);
 });
 console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);

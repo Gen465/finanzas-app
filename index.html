@@ -1475,13 +1475,13 @@ function whReturns(b) {
   out.ann = whAnnualised(b);
   return out;
 }
-// Net worth "as of": the oldest date among the accounts kept up by hand (investments: Update value; house: its value on the Mortgage tab).
-// None of those: the newest date of any account. `accounts` = the ones in the total (base currency).
+// Net worth "as of": the oldest date among the accounts in the total (base currency) that hold money. The house and the mortgage are left out:
+// a house value stays good for months, and would hold the date back. Only those: the newest date of any account.
 function whAsOf(accounts) {
   const live = (accounts || []).filter(a => !a.archived && whCounts(a) && a.last_updated);
   const day = a => String(a.last_updated).slice(0, 10);
-  const hand = live.filter(a => a.type === 'investment' || a.type === 'property').map(day).sort();
-  return hand[0] || live.map(day).sort().pop() || null;
+  const money = live.filter(a => a.type !== 'property' && a.type !== 'mortgage' && +a.balance !== 0).map(day).sort();
+  return money[0] || live.map(day).sort().pop() || null;
 }
 // "Update value" preview. x = new value − previous value − money in + money out between the two dates. The previous value is the later of the
 // balance at its last_updated and the latest value row (a tie: the balance). Before the as-of date: error 'older'. No previous value: x null.
@@ -3847,6 +3847,8 @@ function rwRest(o) {
   const mtgRows = (o.expRows || []).filter(r => rwIsMtg(r) && r.date);
   // the latest day of the month the mortgage was booked on in the last 6 months (due on the 1st, booked on the 1st to 3rd around weekends)
   const bookDay = mtgRows.filter(r => r.date <= o.today && rwIdx(r.date.slice(0, 7)) >= now - 6).reduce((d, r) => Math.max(d, +r.date.slice(8, 10)), 0);
+  // paid early: due after `ref` but booked up to it, so already out of the balance (weekly / monthly: that very due date; yearly bills: as everywhere else, plLinked)
+  const early = (r, d) => (o.expRows || []).some(t => t.date && t.date <= o.ref && (r.freq === 'yearly' ? plLinked(r, t, d) : t.recurring_id === r.id && t.recurring_due === d));
   const months = [], unknown = [];
   let dues = 0, mortgage = 0, incomeFlat = 0;
   for (let i = rwIdx(from.slice(0, 7)); i <= now; i++) {
@@ -3856,7 +3858,7 @@ function rwRest(o) {
     regular.forEach(r => {
       if (plUnknown(r)) { if (!unknown.includes(plName(r))) unknown.push(plName(r)); return; }
       const all = recurringOccurrences(r, first, last), amount = +r.amount || 0;
-      recurring += amount * all.length; dues += amount * all.filter(d => d >= start).length;
+      recurring += amount * all.length; dues += amount * all.filter(d => d >= start && !early(r, d)).length;
     });
     if (o.mortgage > 0) {
       const own = mtgRows.filter(r => r.date.slice(0, 7) === mk);
@@ -3866,7 +3868,9 @@ function rwRest(o) {
     incomeFlat += (+o.incomeFlat || 0) * days / dim;
     months.push({ mk, days, dim, recurring });
   }
-  dues += Object.values(rwBills(o.rules, from, to).byMonth).reduce((s, v) => s + v, 0);
+  plBills(o.rules).filter(r => r.type === 'Expense' && plAlive(r, from) && !plUnknown(r)).forEach(r => {
+    dues += (+r.amount || 0) * recurringOccurrences(r, from, to).filter(d => !early(r, d)).length;
+  });
   const income = o.useIncomeRules ? Object.values(rwIncomeRules(o.rules, from, to).byMonth).reduce((s, v) => s + v, 0) : incomeFlat;
   return { from, to, months, dues, mortgage, hasMortgage: o.mortgage > 0, income, unknown };
 }
@@ -4264,7 +4268,7 @@ async function loadRunway() {
     const from = isoLocal(new Date(yr, mo - 12, 1)), prevFirst = isoLocal(new Date(yr, mo - 1, 1)), prevLast = isoLocal(new Date(yr, mo, 0));
     const [accounts, exp, inc, xfers, budgets, rules, sRows, hist] = await Promise.all([
       loadAccounts(),
-      txGet(`?type=eq.Expense&date=gte.${from}&select=amount,month_year,category,sub_category,date,type,recurring_id,account_id`),
+      txGet(`?type=eq.Expense&date=gte.${from}&select=amount,month_year,category,sub_category,date,type,recurring_id,recurring_due,account_id`),
       txGet(`?type=eq.Income&date=gte.${from}&select=amount,month_year,category,sub_category`),
       txGet(`?type=eq.Transfer&date=gte.${prevFirst}&date=lte.${prevLast}&select=amount,to_account_id`),
       dbGet('budget_targets', `?year=eq.${yr}&select=category,monthly_budget,period`),
@@ -4283,7 +4287,10 @@ async function loadRunway() {
     const mortgage = rwPace(expAll, rwLastMonths(expAll, todayMk, 99)).lastMortgage;   // the last complete month's Mortgage Principal + Interest
     const cardIds = new Set(accounts.filter(a => a.type === 'credit_card' && a.currency === BASE_CCY).map(a => a.id));
     const cardPay = xfers.filter(r => cardIds.has(r.to_account_id)).reduce((s, r) => s + (+r.amount || 0), 0);   // last month's card payments: the estimate for next month
-    const bills = rwBills(rules, startFirst, toISO);
+    // Rules on other currencies or managed accounts stay out: pesos are never counted as euros.
+    const ownIds = new Set(accounts.filter(a => a.currency === BASE_CCY && a.in_net_worth !== false).map(a => a.id));
+    const ownRules = rules.filter(r => !r.account_id || ownIds.has(r.account_id));
+    const bills = rwBills(ownRules, startFirst, toISO);
 
     // Month-end money in the past: cash (debit + savings − cards and debt trackers) and investments, from the Wealth month-end values.
     const live = accounts.filter(a => a && !a.archived && a.in_net_worth !== false && a.currency === BASE_CCY && ['debit', 'savings', 'credit_card', 'investment'].includes(a.type));
@@ -4296,12 +4303,11 @@ async function loadRunway() {
     // Income that continues (no lever): the recurring Income rules, else the last 3 months of the tax-refund category.
     const m3 = rwLastMonths(expPace, todayMk, 3);
     let incomeFlat = null, incomeBy = {}, incomeMonthly = 0, incomeSrc = 'refund';
-    const ir = rwIncomeRules(rules, startFirst, toISO);
+    const ir = rwIncomeRules(ownRules, startFirst, toISO);
     if (ir.n) { incomeBy = ir.byMonth; incomeSrc = 'rules'; incomeMonthly = Array.from({ length: 12 }, (_, i) => ir.byMonth[rwMk(rwIdx(startMonth) + i)] || 0).reduce((s, v) => s + v, 0) / 12; }
     else { incomeFlat = rwRefundAvg(inc, m3); incomeMonthly = incomeFlat; }
-    // The rest of this month, from the day of the bank balance. Rules on other currencies or managed accounts stay out: pesos are never counted as euros.
-    const ownIds = new Set(accounts.filter(a => a.currency === BASE_CCY && a.in_net_worth !== false).map(a => a.id));
-    const rest = rwRest({ ref: rwRefDate(accounts, exp, today), today, rules: rules.filter(r => !r.account_id || ownIds.has(r.account_id)), mortgage, expRows: exp, useIncomeRules: !!ir.n, incomeFlat });
+    // The rest of this month, from the day of the bank balance.
+    const rest = rwRest({ ref: rwRefDate(accounts, exp, today), today, rules: ownRules, mortgage, expRows: exp, useIncomeRules: !!ir.n, incomeFlat });
     RW.d = { today, rest, st, money, billNames: bills.names, expAll, expPace, pastMonths, moneyByYm, todayMk, mortgage, cardPay, bills: bills.byMonth, unknown: [...new Set([...bills.unknown, ...(rest ? rest.unknown : [])])], planSpend: rwPlanSpend(bud, CAT_GROUPS), incomeBy, incomeFlat, incomeMonthly, incomeSrc, startMonth };
     rwCalc();
     rwRender();

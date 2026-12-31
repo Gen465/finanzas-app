@@ -6,7 +6,7 @@ Source: `docs/review-2027-01.md` (branch `claude/app-review-2027-01`). Built aft
 
 - **M6** Year forecast: for the current month count the larger of spent and planned, per line (today the month counts as finished from its first day).
 - **L1** Wealth "This year" shows "—" until there is a value dated this year. **L2** Budget of a future year starts at 1 January of that year (no bills of the year before).
-- **L3** January Dashboard "No budgets set" links to Budget. **L4** Net worth "as of" = the oldest account that is updated by hand.
+- **L3** January Dashboard "No budgets set" links to Budget. **L4** Net worth "as of" = the oldest account that holds money; the house and the mortgage are left out (a house value stays good for months).
 - **L6, L8** texts that point to places that no longer exist. **L7** the "Counts in my net worth" tick survives a redraw. **L9** year menu = current year ± 3; Runway history = last 12 months.
 - **M7** Runway "request by" a date already past → "request now".
 - **M9** a back-dated house value no longer replaces today's value; the date is checked.
@@ -38,6 +38,7 @@ Owner: "mortgage is due on the 1st, so if it is 15 January you assume the mortga
 - **Recurring expenses** (weekly and monthly rules): each due date after `ref`, full amount. **Yearly bills:** the same, as `rwBills` does for later months. Bills of unknown amount stay listed only.
 - **Everyday spending:** (monthly target or pace, minus the weekly and monthly recurring amounts of a month, not below 0) x days left after `ref` / days in the month.
   The recurring part is inside the target, so it must not count twice.
+- **Paid early:** something due after `ref` but already booked up to `ref` is out of the balance, so it is not subtracted again (yearly bills by `plLinked`, others by rule and due date).
 - **Card payments** are not subtracted: what is owed on cards is already taken off the cash. **Income that continues:** rules by due date, the flat average by days left.
 - Applies to all four runs and the pace tiles, each with its own spending. "Money lasts" still counts full months from next month. "Today" and the NOW row keep the real balance.
 - One muted line under "Today: bank ...": `Still to pay in January: ~1,250 € (mortgage already paid)` or `(mortgage included)`; the bracket is left out without a mortgage.

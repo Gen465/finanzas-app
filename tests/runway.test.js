@@ -272,6 +272,14 @@ t('a yearly bill due after the balance is added in full (on top of the target); 
   const bill = [rule('tax', { amount: 300, start_date: '2027-01-20' })];
   near(pay(rest('2027-01-15', { rules: bill, mortgage: 0 })), 1000 * 16 / 31 + 300); near(pay(rest('2027-01-25', { rules: bill, mortgage: 0 })), 1000 * 6 / 31);
 });
+t('paid before its due date and already in the balance: not subtracted again', () => {
+  const bill = [rule('tax', { amount: 300, start_date: '2027-01-20' })], paid = date => [{ type: 'Expense', category: 'Otros', amount: 300, date, recurring_id: 'tax', recurring_due: '2027-01-20' }];
+  near(pay(rest('2027-01-15', { rules: bill, mortgage: 0, expRows: paid('2027-01-12') })), 1000 * 16 / 31);
+  near(pay(rest('2027-01-15', { rules: bill, mortgage: 0, expRows: paid('2027-01-16') })), 1000 * 16 / 31 + 300);   // booked after the balance: still to come off
+  const gym = d => [{ type: 'Expense', category: 'Otros', amount: 25, date: '2027-01-15', recurring_id: 'gym', recurring_due: d }];
+  near(pay(rest('2027-01-15', { rules: REG, mortgage: 0, expRows: gym('2027-01-18') })), 800 * 16 / 31 + 25);       // only the 25th is left
+  near(pay(rest('2027-01-15', { rules: REG, mortgage: 0, expRows: gym('2027-01-11') })), 800 * 16 / 31 + 50);       // the week before is another payment
+});
 t('income that continues: rules by due date, else the flat average by days left', () => {
   const inc = [rule('s', { type: 'Income', category: 'Otros', freq: 'monthly', amount: 500, start_date: '2026-06-25' })];
   near(rest('2027-01-15', { rules: inc, useIncomeRules: true }).income, 500); near(rest('2027-01-26', { rules: inc, useIncomeRules: true }).income, 0);
