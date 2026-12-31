@@ -21,6 +21,6 @@ Source: `docs/review-2027-01.md` (branch `claude/app-review-2027-01`). Built aft
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | Budget Adherence dots (Dashboard, Year): remove or repair (L5)? | open |
+| 1 | Budget Adherence dots (Dashboard, Year): remove or repair (L5)? | **Keep and repair** (2026-12-31): a month is judged by the same rule as Budget → Month (group caps, monthly lines only); per category the amount in force at that month's end, and today's amount when there is no history for it. Look unchanged. |
 | 2 | Wipe All Transactions: remove? | open |
 | 3 | Runway: also subtract what is still to pay this month (M8; changes the headline)? | open |
