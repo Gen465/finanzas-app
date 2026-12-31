@@ -2,9 +2,10 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Concept C: The Monthly</title>
 <link rel="stylesheet" href="fonts-c.css">
+<link rel="stylesheet" href="screens.css">
 <style>
 /* A private monthly report: the finding is a sentence, the figures are its evidence. Aubergine ink, serif numerals. */
-:root{color-scheme:light;--bg:#f5f0f5;--ink:#2a1030;--soft:#6a5670;--line:#d8cbda;--tint:#e9dfeb;--wine:#8b1d5c;--alert:#b83a08;--head:#2a1030;--onhead:#f7eff7}
+:root{color-scheme:light;--bg:#f5f0f5;--ink:#2a1030;--soft:#6a5670;--line:#d8cbda;--tint:#e9dfeb;--wine:#8b1d5c;--alert:#a93506;--head:#2a1030;--onhead:#f7eff7}
 :root[data-theme=dark]{color-scheme:dark;--bg:#190e1d;--ink:#f3e9f4;--soft:#b6a2bb;--line:#3b2942;--tint:#2b1a31;--wine:#e58abb;--alert:#ff9a63;--head:#2b1532;--onhead:#f7eff7}
 *{box-sizing:border-box;margin:0;min-width:0}
 body{background:var(--bg);color:var(--ink);font:400 15px/1.45 Franklin,sans-serif;font-variant-numeric:lining-nums tabular-nums;-webkit-font-smoothing:antialiased}
@@ -56,16 +57,26 @@ nav button{height:58px;padding:0 8px;font:500 16px Serif4,Georgia,serif;color:va
  .lead{grid-column:1}.worth{grid-column:2;grid-row:2;margin-top:0}.chart{grid-column:1/-1;grid-row:3}.folds{grid-column:3;grid-row:2}
  .where{grid-column:1/-1}.gs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:40px}.gs .g:first-child{grid-row:1/3}.g.mtg{grid-column:2;grid-row:2}
 }
+
+/* other screens */
+:root{--ff:Franklin,sans-serif;--act:var(--wine);--onact:#fff;--sf:var(--bg);--fs:var(--tint);--track:var(--tint);--rr:0;--sr:0;--c1:var(--wine);--c2:#6a5670;--c3:#cdb6d0}:root[data-theme=dark]{--onact:#190e1d;--c2:#b6a2bb;--c3:#553b5d}
+.ldx{padding:0 20px}.ldx .head{margin-top:20px;font-size:34px}.ldx .month+.l .head{margin-top:0}.ldx .bar{height:9px;margin-top:18px}.ldx .mt{display:flex;justify-content:space-between;color:var(--soft);font-size:13.5px;margin-top:9px}.gx .v,.gx .gtv,.sheet .amt,.wi strong{font-family:Serif4,Georgia,serif;font-weight:600}.gx .v{font-size:17px}.gx .btn{font-family:Franklin}.gx .v small{font-family:Franklin}.gtv{font-size:20px}.v2{margin-top:4px}.gx .cl>.s,.gx .lst>.s{border-top:3px solid var(--ink)}.gx>.cl,.gx>.lst{border:0;padding:0;margin:0}.gx .cl{}.ldx .figs dd{white-space:nowrap;font-size:24px}.figs.n4{grid-template-columns:repeat(2,auto);gap:12px 0}.gx .fold{font-size:17px}.gx .s.fp{border-top-width:1px;margin-top:30px}
+@media(min-width:900px){.ldx{width:100%;max-width:1320px;margin:0 auto;padding:18px 40px 0;order:2}.ldx .head{font-size:54px}.ldx .figs,.ldx .gx .cl{}.ldx .figs dd{white-space:nowrap;font-size:24px}.figs.n4{grid-template-columns:repeat(4,auto)}main.gx{order:3}.c1b{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);margin-bottom:22px}.c1b .views:only-child{border:0}}
 </style></head><body data-concept="c">
 <div id="app"></div>
-<script src="data.js"></script><script src="kit.js"></script>
+<script src="data.js"></script><script src="data-all.js"></script><script src="kit.js"></script><script src="screens.js"></script>
 <script>
-const nb = (n, on, k) => `<button class="${k}" ${n === on ? 'aria-current="page"' : ''}>${n}</button>`;
+const nb = (n, on, k) => `<button class="${k}" ${(n === on || (n === 'More' && ['Balances', 'Mortgage', 'Runway', 'Inbox', 'Settings'].includes(on))) ? 'aria-current="page"' : ''}>${n}</button>`;
 const nav = on => `<nav aria-label="Sections">${['Add', 'Dashboard', 'Activity', 'Budget', 'More'].map(n => nb(n, on, 'sm')).join('')}${D.nav.map(n => nb(n, on, 'big')).join('')}</nav>`;
 const cat = ([n, a, b, vs, tot, sub]) => { const o = a > b; const note = [o ? `<em>${eur(a - b)} over its guide</em>` : '', ...(sub || []).map(s => `${s[0]} ${eur(s[1])}`)].filter(Boolean).join(', ');
   return `<div class="c${o ? ' over' : ''}"><span class="n">${n}</span><span class="v">${eur(a)}</span><span class="b">of ${b}</span><span class="p">${pct(vs)}</span><span class="note">${note ? note + '. ' : ''}${pct(tot)} of spending</span></div>`; };
 const top_ = () => `<header class="top"><h1>Finanzas</h1>${ui.year()}${ui.conn()}</header>`;
-start({
+const K = { id: 'c', nav: () => '', year: 'table',
+  lead: o => `<header class="top"><h1>Finanzas</h1>${o.y ? ui.year() : ''}${o.eye ? ui.eye().replace('class="eye"', 'class="eye" style="margin:0;color:inherit"') : ''}${ui.conn()}</header>${nav(o.name)}<div class="ldx">${o.ctl || o.m ? `<div class="c1b">${o.ctl || ''}${o.m ? ui.month() : ''}</div>` : ''}<div class="l"><p class="head">${o.plain ? 'Settings' : o.sent}</p>${o.plain ? '' : `<p class="stand">${o.stand}</p>${o.meter ? ui.bar(o.meter[0], o.meter[4]) + `<p class="mt"><span>${o.meter[2]}</span><span>${o.meter[3]}</span></p>` : ''}<dl class="figs n${o.kpi.length}">${o.kpi.map(k => `<div><dt>${k[0]}</dt><dd>${k[1]}</dd>${k[2] ? `<small>${k[2]}</small>` : ''}</div>`).join('')}</dl>`}</div></div>`,
+  bud: ([n, a, b], t) => { const o = a > b; return `<div class="li"><span class="n">${n}<small>${o ? `<span class="al">${eur(Math.round(a) - b)} over its guide</span>` : `${eur(b - Math.round(a))} left`}</small></span><span class="v">${eur(a)}<small>of ${b.toLocaleString('en-US')}${t === 'yr' ? ' a year' : ''}</small></span></div>`; },
+  bal: r => { const d = r[3] === '—' ? null : num(r[4]) - num(r[3]); return `<div class="ba"><span class="n">${r[0]}<small>${r[1]}. ${d == null ? 'New this month' : `${sgn(d)} since October, ${r[3].replace('-', '−')} then and ${r[2].replace('-', '−')} in September`}</small></span><span class="v">${r[4].replace('-', '−')}</span></div>`; } };
+const S = buildScreens(K);
+const own = {
   chart: w => ({ h: w > 900 ? 250 : 200, strip: 44, left: 0, right: 4 }),
   dashboard: () => `${top_()}${nav('Dashboard')}<main><div class="bar1">${ui.views()}${ui.month()}</div>
   <div class="lead"><p class="head">You have ${eur(D.left)} left for the last ${D.days - D.day} days of ${D.monthShort}</p>
@@ -80,5 +91,6 @@ start({
   add: () => `${top_()}${nav('Add')}<main>${ui.month()}<p class="tot">${D.add.total}</p><p class="soft">spent in ${D.monthShort}, mortgage included. ${D.add.pesos}, not in the total.</p>
   <div class="tools">${ui.seg()}<button class="xfer">${I.swap}Transfer</button></div>
   <div class="cats">${D.add.cats.map(([n, v]) => `<button class="cat${v ? '' : ' none'}">${catIc(n)}<span>${n}</span><b>${v ? eur(v) : '—'}</b></button>`).join('')}</div></main>`,
-});
+};
+S.addv = own.add; S.dashv = own.dashboard; start({ ...S, ...own });
 </script></body></html>

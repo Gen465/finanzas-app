@@ -9,6 +9,7 @@ const NAV_IC = {
   Budget: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.2"/><path d="M12 12h.01"/>',
   Balances: '<path d="M4 7.500h14.500A1.500 1.5 0 0 1 20 9v9a1.500 1.5 0 0 1-1.5 1.500h-13A1.500 1.5 0 0 1 4 18V6.500A1.500 1.5 0 0 1 5.5 5H17"/><path d="M16 13.500h.01"/>',
   Mortgage: '<path d="M3.500 11.500L12 4l8.500 7.5"/><path d="M6 10v10h12V10"/><path d="M10 20v-5.500h4V20"/>',
+  Runway: '<path d="M4 19h16M5 5v14"/><path d="M5 7c5 0 7 9 15 9"/>',
   Inbox: '<path d="M4 13l2.500-8h11L20 13v6H4z"/><path d="M4 13h4.500l1 2.500h5l1-2.500H20"/>',
   Settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   More: '<path stroke-width="2.6" d="M6 12h.01M12 12h.01M18 12h.01"/>',
@@ -33,7 +34,7 @@ const ui = {
 function spendChart(el, o) {
   const draw = () => {
     const W = el.clientWidth; if (!W) return;
-    const H = o.h, S = o.strip, L = o.left, R = o.right, T = 22, B = 22, mx = o.max || 1400, n = D.days;
+    const H = o.h, S = o.strip, L = o.left, R = o.right, T = 22, B = 22, mx = Math.max(1400, D.spent * 1.08), n = D.days;
     const x = d => L + (W - L - R) * (d - .5) / n, y = v => T + (H - T) * (1 - v / mx);
     let c = 0; const cum = D.daily.map(v => c += v);
     const pts = cum.map((v, i) => `${x(i + 1).toFixed(1)},${y(v).toFixed(1)}`), last = [x(D.day), y(cum[D.day - 1])];
@@ -49,22 +50,24 @@ function spendChart(el, o) {
       t(x(23.5), y(D.budget * 23.5 / n) + 20, 'even pace', 'pacet') +
       D.daily.map((v, i) => `<rect class="day${i === hi ? ' hi' : ''}" x="${(x(i + 1) - bw / 2).toFixed(1)}" y="${(y0 - S * v / dm).toFixed(1)}" width="${bw.toFixed(1)}" height="${(S * v / dm).toFixed(1)}" rx="${o.rx || 0}"><title>${i + 1} ${D.monthShort}: ${eur(v)}</title></rect>`).join('') +
       `<line class="base" x1="${L}" x2="${W - R}" y1="${y0}" y2="${y0}"/>` +
-      t(last[0] + 9, y0 - 24, 'spent per day', 'pacet') + t(last[0] + 9, y0 - 8, `most: ${eur(dm)}`, 'pacet') +
-      [1, 6, 12, D.day, 24, 30].map(d => t(x(d), y0 + 17, d === D.day ? 'day 18' : d, d === D.day ? 'ax today' : 'ax', 'middle')).join('') + '</svg>';
+      (D.day < 21 ? t(last[0] + 9, y0 - 24, 'spent per day', 'pacet') + t(last[0] + 9, y0 - 8, `most: ${eur(dm)}`, 'pacet') : '') +
+      [1, 6, 12, 24, 30].filter(d => Math.abs(d - D.day) > 3).concat(D.day).map(d => t(x(d), y0 + 17, d === D.day ? (d === n ? n : 'day ' + d) : d, d === D.day ? 'ax today' : 'ax', 'middle')).join('') + '</svg>';
   };
   new ResizeObserver(draw).observe(el); draw();
 }
-// #dashboard-light, #dashboard-dark, #add-light, #add-dark
+// #<screen>[.<case>]-<theme>, such as #dashboard-light, #balances.many-dark
 function start(screens) {
   const go = () => {
-    const [s, th] = (location.hash.slice(1) || 'dashboard-light').split('-');
+    const [sc, th] = (location.hash.slice(1) || 'dashboard-light').split('-'), [s, cs] = sc.split('.');
     document.documentElement.dataset.theme = th === 'dark' ? 'dark' : 'light';
     document.body.dataset.screen = s;
-    document.getElementById('app').innerHTML = (screens[s] || screens.dashboard)();
+    CHS = []; const f = screens[s] || screens.dashboard;
+    document.getElementById('app').innerHTML = f(cs);
+    document.querySelectorAll('.ch').forEach(e => drawChart(e, CHS[e.dataset.i]));
     const c = document.getElementById('chart'); if (c) spendChart(c, screens.chart(innerWidth));
     scrollTo(0, 0); tell();
   };
-  const tell = () => parent !== window && parent.postMessage({ concept: document.body.dataset.concept, h: Math.ceil(document.querySelector('main').getBoundingClientRect().bottom + scrollY) }, '*');
+  const tell = () => parent !== window && parent.postMessage({ concept: document.body.dataset.concept, h: document.querySelector('.sheet') ? 0 : Math.ceil(document.querySelector('main').getBoundingClientRect().bottom + scrollY) }, '*');
   addEventListener('hashchange', go); addEventListener('resize', tell); go();
   document.fonts.ready.then(tell);
 }

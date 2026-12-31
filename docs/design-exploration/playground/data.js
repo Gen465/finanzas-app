@@ -23,7 +23,7 @@ window.D = {
     ['Fiesta', 56, 'disc'], ['Ropa/Zapatos', 102, 'disc'], ['Vacaciones', 0, 'disc'], ['Dates', 0, 'disc'],
     ['Hobbies', 49, 'disc'], ['Otros', 92, 'disc'], ['Suscripciones', 28, 'semi'], ['House Expenses', 146, 'fix'],
     ['Fixed Expenses', 99, 'fix'], ['Gym', 33, 'fix'], ['Mortgage Interest', 820, 'mtg'], ['Mortgage Principal', 620, 'mtg']] },
-  nav: ['Add', 'Dashboard', 'Activity', 'Budget', 'Balances', 'Mortgage', 'Inbox', 'Settings'],
+  nav: ['Add', 'Dashboard', 'Activity', 'Budget', 'Balances', 'Mortgage', 'Runway', 'Inbox', 'Settings'],
 };
 // Category drawings copied from the app
 window.CAT_ICONS = {

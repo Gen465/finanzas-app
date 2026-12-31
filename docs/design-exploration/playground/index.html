@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Finanzas design playground</title>
-<meta name="claude:search" content="Side by side comparison of three visual design concepts for a personal finance app, next to the current design. Switch between phone dashboard, desktop dashboard and add screen, light or dark, and read the UI assessment and the comparison. Sample data is invented.">
+<meta name="claude:search" content="Side by side comparison of redesign mockups for a personal finance app next to the current app. Pick any screen (add, edit, dashboard, activity, budget, balances, mortgage, runway, inbox, settings) or a special case (no bank files yet, over budget, long names, many accounts), on phone or computer, light or dark. Sample data is invented.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#dcdfe1,#202325);--bar:light-dark(#fff,#131516);--ink:light-dark(#17191b,#eceeef);--soft:light-dark(#54595d,#a6acb0);--line:light-dark(#c5c9cc,#3a3f42)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -22,7 +22,7 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em;margin-right:au
 .box{position:relative;overflow:hidden;background:#fff}.phone .box{border-radius:26px;box-shadow:0 0 0 7px #0d0f10,0 14px 34px rgb(0 0 0/.22);margin:7px}.wide .box{border-radius:8px;box-shadow:0 10px 30px rgb(0 0 0/.18)}
 .in{transform-origin:0 0;position:absolute;inset:0 auto auto 0}iframe{border:0;display:block;width:100%;height:100%}
 .cur{width:100%;height:100%;overflow-y:auto;position:relative}.cur>img{display:block;width:100%}.cur .n{position:sticky;bottom:0}
-.wide .cur .n{width:50%;margin:auto}
+.wide .cur .n{width:50%;margin:auto}.cur.none{display:grid;place-items:center;padding:40px}.cur.none p{font-size:18px;text-align:center;color:var(--soft)}.pick select{font:inherit;font-size:14.5px;font-weight:600;color:inherit;background:var(--bar);border:0;min-height:40px;max-width:270px}.grp button:disabled{opacity:.4;cursor:default}
 .hint{padding:0 20px 24px;font-size:14px;color:var(--soft);margin:0;max-width:80ch}
 article{background:var(--bar)}article>div{max-width:860px;margin:auto;padding:36px 20px 80px}
 article h1{font-size:34px;line-height:1.15;margin:0 0 6px}article h2{font-size:25px;margin:52px 0 10px;line-height:1.2;letter-spacing:-.01em}article h3{font-size:20px;margin:36px 0 8px}article h4{font-size:17px;margin:32px 0 6px}
@@ -32,9 +32,74 @@ article p,article li{max-width:70ch}article img{display:block;width:min(300px,10
 @media(max-width:600px){table{font-size:13px}.scroll table{min-width:520px}#stage{scroll-snap-type:x mandatory;scroll-padding:16px;padding:16px}}
 [hidden]{display:none!important}
 </style></head><body>
-<header><div class="r"><h1>Finanzas design playground</h1><nav class="tabs" aria-label="Pages"><a href="#compare">Compare designs</a><a href="#report">Assessment</a><a href="#recommendation">Comparison</a></nav></div>
+<header><div class="r"><h1>Finanzas design playground</h1><nav class="tabs" aria-label="Pages"><a href="#compare">Compare designs</a><a href="#combined">About design 4</a><a href="#report">Assessment</a><a href="#recommendation">A, B and C</a></nav></div>
 <div class="r" id="ctl"></div></header>
-<main id="compare-v"><div id="stage"></div><p class="hint">All figures are invented and identical in every column. The concepts are mockups: scroll them, but buttons do nothing. "App today" is a picture of the real app with the same invented data.</p></main>
+<main id="compare-v"><div id="stage"></div><p class="hint"><b id="why" style="color:var(--ink);font-weight:600"></b> All figures are invented. The designs are mockups: scroll them, but buttons do nothing. "App today" is a picture of the real app (rounds 1 to 4) with the same invented data.</p></main>
+<article id="combined-v" hidden><div><h1>Design 4: the combined design</h1>
+<p>A mockup of every screen, with invented data. The app is unchanged.</p>
+<h2>What it takes from each concept</h2>
+<ul>
+<li><strong>From B, the structure.</strong> The month fits one computer screen, sections are grouped in columns, and the phone bar has five places: Dashboard, Activity, Add, Budget and More.</li>
+<li><strong>From A, the calm.</strong> White ground, no boxes. The line under each category is its budget bar. Red means "over" and nothing else. B's three group colours are gone.</li>
+<li><strong>From C, one opening sentence.</strong> Each screen except Settings starts with its answer: "You had 332 € left on 15 November". There is one sentence, not a story.</li>
+</ul>
+<h2>The rule about dates</h2>
+<p>"Left" and the pace stop at the last day the bank files reach.</p>
+<ul>
+<li>In the sample, today is 18 November and the files stop on the 15th. The app today shows 1,071 € spent; design 4 shows <strong>963 €</strong>, with 332 € left.</li>
+<li>The 4 entries typed after the 15th (108 €) are named under the sentence. They count when their files arrive.</li>
+<li>Pace compares spending with an even share of the budget on that same day: 648 € on the 15th.</li>
+<li>Activity, Add and Year still show everything that was typed, and Activity separates the entries after the files.</li>
+<li>Expected bills are not in "left". They keep their own list in Activity.</li>
+</ul>
+<h2>Special cases</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>Case</th>
+<th>What the design does</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>No files yet for December</td>
+<td>Opens on November, the last complete month, and says why. December itself says there is nothing to measure yet and lists what you typed.</td>
+</tr>
+<tr class="even">
+<td>Files only to the 15th, today the 28th</td>
+<td>Same figures as on the 18th. Only the count of later entries grows: 14 entries, 441 €.</td>
+</tr>
+<tr class="odd">
+<td>Over budget</td>
+<td>The sentence says by how much, in red, and names the group that caused it.</td>
+</tr>
+<tr class="even">
+<td>Long account names</td>
+<td>The name wraps. The balance keeps its own space and is never cut.</td>
+</tr>
+<tr class="odd">
+<td>Many accounts</td>
+<td>The same list, longer. The entry sheet shows a few accounts and puts the rest under More.</td>
+</tr>
+</tbody>
+</table></div>
+<h2>What moved or changed compared with the app today</h2>
+<ul>
+<li><strong>Net worth</strong> comes after the month on the phone Dashboard, not before it.</li>
+<li><strong>Balances on the phone</strong> show the change since October instead of the September and October columns. The computer keeps all three columns.</li>
+<li><strong>Year on the phone</strong> shows a small bar per month for each category. The full table is one tap away, and on the computer it is always open.</li>
+<li><strong>Share of spending (% of total)</strong> and the "vs budget" percentage are not shown on Month. The bars and "over" amounts do that job.</li>
+<li><strong>Interest and market</strong> are left out of Month when they are empty.</li>
+<li><strong>Long explanations</strong> in Budget are behind one line, "How limits and guides work".</li>
+<li><strong>More</strong> holds Balances, Mortgage, Runway, Inbox and Settings: two taps instead of a sideways scroll.</li>
+</ul>
+<h2>Limits of these mockups</h2>
+<ul>
+<li>Buttons do nothing. Fold-out rows ("10 more suggestions", "Every month as a table") are drawn closed.</li>
+<li>Inbox shows 5 of the 15 suggestions of the sample.</li>
+<li>They were checked in Chromium at 390 and 1440 pixels wide, not on a real phone.</li>
+</ul>
+</div></article>
 <article id="report-v" hidden><div><h1>Finanzas: UI/UX assessment</h1>
 <p>31 December 2026 · Phase 1 of 4 · Written before any design work. The app was not changed.</p>
 <p><strong>How it was inspected.</strong> The real <code>index.html</code> was run with an invented household (one year of made-up entries, 11 accounts) on a phone (390 × 844) and a desktop (1440 × 900). Every tab was opened, in light mode and partly in dark mode. No real data was used. Sizes and contrast below were measured in the running app, not estimated.</p>
@@ -465,26 +530,38 @@ article p,article li{max-width:70ch}article img{display:block;width:min(300px,10
 </div></article>
 <script>
 {
-const S = { screen: 'phone', theme: 'light', size: 'fit', len: 'screen', on: { now: 1, a: 1, b: 1, c: 1 } };
-const C = [['now', 'App today', 'For reference. Unchanged.'], ['a', 'A. Quiet', 'One number, black on white. Colour only when something is over.'],
+const S = { dev: 'phone', scr: 'dashboard', theme: 'light', size: 'fit', len: 'screen', on: { now: 1, d: 1, a: 0, b: 0, c: 0 } };
+const C = [['now', 'App today', 'For reference. Unchanged.'], ['d', '4. Combined', 'B’s structure, A’s calm, C’s one opening sentence. Measured to the bank files.'], ['a', 'A. Quiet', 'One number, black on white. Colour only when something is over.'],
   ['b', 'B. Control room', 'The whole month at once. Three colours for three spending groups.'], ['c', 'C. The Monthly', 'A private report. The finding is a sentence, the figures are its evidence.']];
-const G = [['screen', [['phone', 'Dashboard, phone'], ['desktop', 'Dashboard, desktop'], ['add', 'Add, phone']]], ['theme', [['light', 'Light'], ['dark', 'Dark']]], ['len', [['screen', 'One screen'], ['page', 'Whole page']]], ['size', [['fit', 'Fit'], ['full', 'Actual size']]]];
+const SCR = { phone: [['add', 'Add'], ['entry', 'Add: entry sheet'], ['edit', 'Edit entry'], ['dashboard', 'Dashboard: Month'], ['year', 'Dashboard: Year'], ['wealth', 'Dashboard: Wealth'], ['activity', 'Activity'], ['budget', 'Budget: Month'], ['budgetyear', 'Budget: Year'], ['balances', 'Balances'], ['mortgage', 'Mortgage'], ['runway', 'Runway'], ['inbox', 'Inbox'], ['settings', 'Settings'], ['more', 'More menu']],
+  desktop: [['dashboard', 'Dashboard: Month'], ['year', 'Dashboard: Year'], ['activity', 'Activity'], ['budget', 'Budget: Month'], ['balances', 'Balances'], ['runway', 'Runway']] };
+const CASE = [['dashboard.late', 'Files only to the 15th: Month'], ['budget.late', 'Files only to the 15th: Budget'], ['dashboard.nofiles', 'No files yet: Month opens on November'], ['dashboard.dec', 'No files yet: December itself'], ['budget.nofiles', 'No files yet: Budget'], ['dashboard.over', 'Over budget: Month'], ['budget.over', 'Over budget: Budget'], ['balances.long', 'Long names: Balances'], ['entry.long', 'Long names: entry sheet'], ['balances.many', 'Many accounts: Balances'], ['entry.many', 'Many accounts: entry sheet']];
+const WHY = { late: 'Today is 28 November; the bank files stop on the 15th.', nofiles: 'Today is 3 December; the bank files stop on 30 November.', dec: 'Today is 3 December; the bank files stop on 30 November.', over: 'Today is 24 November; the bank files stop on the 23rd.', long: 'Seven accounts with long names.', many: 'Twenty accounts.' };
+const cases = () => CASE.filter(c => S.dev === 'phone' || !c[0].startsWith('entry')), isCase = () => S.scr.includes('.');
+const G = [['dev', [['phone', 'Phone'], ['desktop', 'Computer']]], ['theme', [['light', 'Light'], ['dark', 'Dark']]], ['len', [['screen', 'One screen'], ['page', 'Whole page']]], ['size', [['fit', 'Fit'], ['full', 'Actual size']]]];
 const $ = i => document.getElementById(i), H = {}, st = $('stage');
-const ctl = () => $('ctl').innerHTML = G.map(([k, o]) => `<div class="grp" role="group">${o.map(([v, t]) => `<button id="${k}-${v}" aria-pressed="${S[k] === v}">${t}</button>`).join('')}</div>`).join('') +
-  `<div class="grp" role="group" aria-label="Show">${C.map(([k, t]) => `<button id="on-${k}" aria-pressed="${!!S.on[k]}">${k === 'now' ? 'Today' : k.toUpperCase()}</button>`).join('')}</div>`;
-$('ctl').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const id = b.id, [k, v] = b.id.split('-');
-  if (k === 'on') { S.on[v] = !S.on[v]; if (!Object.values(S.on).some(Boolean)) S.on[v] = true; } else S[k] = v; ctl(); $(id).focus(); build(); });
+const grp = ([k, o]) => `<div class="grp" role="group">${o.map(([v, t]) => `<button id="${k}-${v}" aria-pressed="${S[k] === v}">${t}</button>`).join('')}</div>`;
+const ctl = () => { const op = l => l.map(([v, t]) => `<option value="${v}"${v === S.scr ? ' selected' : ''}>${t}</option>`).join('');
+  $('ctl').innerHTML = grp(G[0]) + `<div class="grp pick"><button id="step-prev" aria-label="Previous screen">←</button><select id="scr" aria-label="Screen"><optgroup label="Screens">${op(SCR[S.dev])}</optgroup><optgroup label="Special cases (design 4)">${op(cases())}</optgroup></select><button id="step-next" aria-label="Next screen">→</button></div>` + G.slice(1).map(grp).join('') +
+  `<div class="grp" role="group" aria-label="Show">${C.map(([k, t]) => `<button id="on-${k}" aria-pressed="${!!S.on[k]}"${isCase() && 'abc'.includes(k) ? ' disabled' : ''}>${k === 'now' ? 'Today' : k === 'd' ? '4' : k.toUpperCase()}</button>`).join('')}</div>`; };
+$('ctl').addEventListener('change', e => { if (e.target.id === 'scr') { S.scr = e.target.value; ctl(); $('scr').focus(); build(); } });
+$('ctl').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const id = b.id, [k, v] = b.id.split('-'), all = () => [...SCR[S.dev], ...cases()].map(x => x[0]);
+  if (k === 'on') { S.on[v] = !S.on[v]; if (!Object.values(S.on).some(Boolean)) S.on[v] = true; } else if (k === 'step') { const l = all(); S.scr = l[(l.indexOf(S.scr) + (v === 'next' ? 1 : l.length - 1)) % l.length]; }
+  else S[k] = v; if (!all().includes(S.scr)) S.scr = 'dashboard'; ctl(); $(id).focus(); build(); });
+const SEC = { dashboard: 'dashboard', year: 'dashboard', wealth: 'dashboard', budgetyear: 'budget' };
 const build = () => {
-  const d = S.screen === 'desktop', scr = S.screen === 'add' ? 'add' : 'dashboard', dev = d ? 'desktop' : 'phone';
-  st.className = d ? 'wide' : 'phone';
-  st.innerHTML = C.filter(c => S.on[c[0]]).map(([k, t, p]) => `<section class="col" data-k="${k}"><h2>${t}</h2><p>${p}</p><div class="box"><div class="in">${k === 'now'
-    ? `<div class="cur" tabindex="0" style="background:${S.theme === 'dark' ? '#0b1220' : '#f1f5f9'}"><img src="current/${scr}-${dev}-${S.theme}.webp" alt="The app today"><img class="n" src="current/${scr}-${dev}-${S.theme}-nav.webp" alt=""></div>`
-    : `<iframe title="${t}" src="concept-${k}.html#${scr}-${S.theme}"></iframe>`}</div></div></section>`).join('');
+  const d = S.dev === 'desktop', [scr, cs] = S.scr.split('.'), sheet = ['entry', 'edit'].includes(scr), pic = S.scr === 'dashboard.dec' ? 'dashboard.nofiles' : S.scr;
+  st.className = d ? 'wide' : 'phone'; let cols = C.filter(c => S.on[c[0]] && !(cs && 'abc'.includes(c[0]))); if (!cols.length) cols = C.slice(0, 2);
+  st.innerHTML = cols.map(([k, t, p]) => `<section class="col" data-k="${k}"><h2>${t}</h2><p>${p}</p><div class="box"><div class="in">${scr === 'more' && (k === 'now' || k === 'a')
+    ? `<div class="cur none" style="background:${S.theme === 'dark' ? '#17191b' : '#fff'}"><p>${k === 'now' ? 'No More menu today. The sections sit in one bar that scrolls sideways.' : 'No More menu. All sections are icons in the bar.'}</p></div>` : k === 'now'
+    ? `<div class="cur" tabindex="0" style="background:${S.theme === 'dark' ? '#0b1220' : '#f1f5f9'}"><img src="current/${pic}-${S.dev}-${S.theme}.webp" alt="The app today">${sheet ? '' : `<img class="n" src="current/nav-${SEC[scr] || scr}-${S.dev}-${S.theme}.webp" alt="">`}</div>`
+    : `<iframe title="${t}" src="concept-${k}.html#${S.scr}-${S.theme}"></iframe>`}</div></div></section>`).join('');
+  $('why').textContent = cs ? WHY[cs] + ' Special cases are drawn for design 4 only.' : 'Today is 18 November; the bank files stop on the 15th. Design 4 measures to the 15th; the other columns count everything typed until today.';
   for (const k in H) delete H[k];
   st.querySelectorAll('.cur img').forEach(i => i.onload = lay); lay();
 };
 const lay = () => {
-  const d = S.screen === 'desktop', w = d ? 1440 : 390, h0 = d ? 900 : 844, cols = [...st.children], av = document.documentElement.clientWidth - 40;
+  const d = S.dev === 'desktop', w = d ? 1440 : 390, h0 = d ? 900 : 844, cols = [...st.children], av = document.documentElement.clientWidth - 40;
   let z = 1; if (S.size === 'fit') z = d ? Math.min(1, av / w) : innerWidth < 700 ? Math.min(1, (av - 14) / w) : Math.max(.6, Math.min(1, ((av - 24 * (cols.length - 1)) / cols.length - 14) / w));
   cols.forEach(c => { const k = c.dataset.k, cur = c.querySelector('.cur'); let h = h0;
     if (S.len === 'page') h = Math.max(h0, cur ? [...cur.children].reduce((s, i) => s + (i.naturalWidth ? i.naturalHeight * (i.className && d ? w / 2 : w) / i.naturalWidth : 0), 0) : H[k] || h0);
@@ -492,8 +569,8 @@ const lay = () => {
 };
 addEventListener('message', e => { if (e.data && e.data.concept && e.data.h) { const f = [...st.querySelectorAll('iframe')].find(f => f.contentWindow === e.source); if (f) { H[e.data.concept] = e.data.h; if (S.len === 'page') lay(); } } });
 addEventListener('resize', lay);
-const page = () => { const p = ['report', 'recommendation'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'compare';
-  ['compare', 'report', 'recommendation'].forEach(i => { $(i + '-v').hidden = i !== p; });
+const page = () => { const p = ['combined', 'report', 'recommendation'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'compare';
+  ['compare', 'combined', 'report', 'recommendation'].forEach(i => { $(i + '-v').hidden = i !== p; });
   document.querySelectorAll('.tabs a').forEach(a => a.hash === '#' + p ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   $('ctl').hidden = p !== 'compare'; scrollTo(0, 0); if (p === 'compare') lay(); };
 addEventListener('hashchange', page); ctl(); build(); page();

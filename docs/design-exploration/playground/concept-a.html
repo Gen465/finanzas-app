@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Concept A: Quiet</title>
 <link rel="stylesheet" href="fonts-a.css">
+<link rel="stylesheet" href="screens.css">
 <style>
 /* One typeface, black ink on white, no boxes. The only colour is the exception. */
 :root{color-scheme:light;--bg:#fff;--ink:#121517;--soft:#5b6367;--line:#e4e7e8;--track:#e6e9ea;--press:#f3f5f5;--alert:#bd3216}
@@ -48,7 +49,7 @@ h3{font-size:22px;font-weight:600;letter-spacing:-.015em;margin-bottom:14px}
 #chart .big{font-size:16px;font-weight:600;fill:var(--ink)}#chart .budt,#chart .today{fill:var(--ink)}
 nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);display:flex;padding:0 6px}
 nav button{flex:1 1 0;height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--soft)}nav span{font-size:12px;display:none}
-nav [aria-current]{color:var(--ink);flex:0 0 78px;font-weight:600}nav [aria-current] span{display:block}nav [aria-current] .ic{stroke-width:2.2}
+nav [aria-current]{color:var(--ink);flex:0 0 72px;font-weight:600}nav [aria-current] span{display:block}nav [aria-current] .ic{stroke-width:2.2}
 /* Add */
 .seg{display:flex;gap:22px}.seg button{min-height:44px;color:var(--soft)}.seg [aria-pressed=true]{color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:8px;text-decoration-thickness:2px}
 .tools{display:flex;justify-content:space-between;margin:14px 0 10px}.xfer{display:flex;align-items:center;gap:8px;min-height:44px}
@@ -70,15 +71,27 @@ nav [aria-current]{color:var(--ink);flex:0 0 78px;font-weight:600}nav [aria-curr
  .where{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:44px}.where h3{grid-column:1/-1}
  .g:nth-of-type(1){grid-row:2/4}.g.mtg{grid-column:2;grid-row:3}.folds{grid-column:3;grid-row:3}
 }
+
+/* other screens */
+:root{--ff:Hanken,sans-serif;--act:var(--ink);--onact:var(--bg);--sf:var(--bg);--fs:var(--press);--rr:4px;--sr:14px;--c1:var(--ink);--c2:#8b9498;--c3:#d3d8da}:root[data-theme=dark]{--c2:#7e878b;--c3:#3c4346}
+.gx .s{margin-top:44px}.gx .fp{margin-top:24px}.gx h3{font-size:20px}.gx .lst>.s:first-child,.gx .cl>.s:first-child{margin-top:0}.gtv{font-size:19px}.gx>.s.w8.lst,.gx>.cl{margin-top:36px}.alert{color:var(--alert)}
+.ldx{padding:0 24px}.ldx dl{margin-top:16px}.ldx .bar{height:6px}.ldx .mt{display:flex;justify-content:space-between;color:var(--soft);font-size:14px;margin-top:9px}.hero.sm{font-size:64px}.v2{margin-top:10px}.gx .fold:last-child{border-bottom:0}.ba small,.b0{font-size:14px}
+.bg .c{border:0}.gx .c .n small{display:inline}
+@media(min-width:900px){main.gx{column-gap:56px}.ldx{padding:0 56px;max-width:1200px;display:grid;grid-template-columns:minmax(0,1fr) 340px;column-gap:88px;align-items:end}.ldx .views,.ldx .month{grid-column:1/-1}.ldx dl{grid-column:2}.ldx .l{grid-column:1}.hero.sm{font-size:92px}}
 </style></head><body data-concept="a">
 <div id="app"></div>
-<script src="data.js"></script><script src="kit.js"></script>
+<script src="data.js"></script><script src="data-all.js"></script><script src="kit.js"></script><script src="screens.js"></script>
 <script>
 const nav = on => `<nav aria-label="Sections">${D.nav.map(n => `<button ${n === on ? 'aria-current="page"' : ''} aria-label="${n}">${navIc(n)}<span>${n}</span></button>`).join('')}</nav>`;
 const row = (k, v, s = '') => `<div><dt>${k}${s ? ` <small>${s}</small>` : ''}</dt><dd>${v}</dd></div>`;
 const cat = ([n, a, b, vs, tot, sub]) => { const o = a > b; return `<div class="c"><span class="n">${n}${o ? `<small>${eur(a - b)} over</small>` : ''}</span><span class="v">${eur(a)} <small>of ${b}</small></span><span class="sub">${pct(vs)} used, ${pct(tot)} of spending${sub ? '<br>' + sub.map(s => `${s[0]} ${eur(s[1])}`).join(', ') : ''}</span>${ui.bar(vs, o)}</div>`; };
 const big = s => s.replace(/\u00a0?€/, '<small> €</small>');
-start({
+const K = { id: 'a', nav: () => '', year: 'spark',
+  lead: o => `<header class="top"><h1>${o.name}</h1>${o.y ? ui.year() : ''}${o.eye ? ui.eye() : ''}${ui.conn()}</header>` + (o.plain ? '' : `<div class="ldx">${o.ctl || ''}${o.m ? ui.month() : ''}<div class="l"><p class="hero sm${o.alert ? ' alert' : ''}" style="margin-top:22px">${o.unit ? o.num + `<small> ${o.unit}</small>` : big(o.num)}</p><p class="cap">${o.cap}</p>${o.meter ? ui.bar(o.meter[0], o.meter[4]) + `<p class="mt"><span>${o.meter[2]}</span><span>${o.meter[3]}</span></p>` : ''}</div><dl>${o.kpi.filter(k => k[1] !== o.num).map(k => row(...k)).join('')}</dl></div>`) + nav(o.name),
+  bud: ([n, a, b], t) => { const o = a > b; return `<div class="c"><span class="n">${n}${o ? `<small>${eur(a - b)} over</small>` : ''}</span><span class="v">${eur(a)} <small style="display:inline">of ${b.toLocaleString('en-US')}${t === 'yr' ? ' a year' : ''}</small></span>${ui.bar(a / b * 100, o)}</div>`; },
+  bal: r => `<div class="ba"><span class="n">${r[0]}<small>${r[1]}</small></span><span class="v">${r[4].replace('-', '−')}</span><span class="b0"><span>${r[3] === '—' ? 'New this month' : `Sep ${r[2]}, Oct ${r[3]}`.replace(/-/g, '−')}</span></span></div>` };
+const S = buildScreens(K);
+const own = {
   chart: w => ({ h: w > 900 ? 250 : 190, strip: 40, left: 6, right: 6 }),
   dashboard: () => `<header class="top"><h1>Dashboard</h1>${ui.year()}${ui.conn()}</header><main>${ui.views()}${ui.month()}
   <div class="lead"><p class="hero">${big(eur(D.left))}</p><p class="cap">left of ${eur(D.budget)}, day ${D.day} of ${D.days}</p>${ui.bar(D.vs, 0, 1)}
@@ -94,5 +107,6 @@ start({
   <p class="hero">${big(D.add.total)}</p><p class="cap">spent in ${D.monthShort}, mortgage included<br><span class="soft">${D.add.pesos}, not in the total</span></p>
   <div class="tools">${ui.seg()}<button class="xfer">${I.swap}Transfer</button></div>
   <div class="cats">${D.add.cats.map(([n, v]) => `<button class="cat${v ? '' : ' none'}">${catIc(n)}<b>${v ? eur(v) : '—'}</b><span>${n}</span></button>`).join('')}</div></main>${nav('Add')}`,
-});
+};
+S.addv = own.add; S.dashv = own.dashboard; start({ ...S, ...own });
 </script></body></html>

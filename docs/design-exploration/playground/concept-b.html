@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Concept B: Control room</title>
 <link rel="stylesheet" href="fonts-b.css">
+<link rel="stylesheet" href="screens.css">
 <style>
 /* Dense panels under a deep petrol band. Colour names the spending group; magenta-red is only ever "over". */
 :root{color-scheme:light;--bg:#e6edee;--panel:#fff;--deep:#0b3b43;--deep2:#164b54;--on:#fff;--onsoft:#a9cbd0;--ink:#0b2328;--soft:#4b6469;--line:#dde6e7;--track:#e3ebec;--act:#0a6875;--alert:#c01848;--alertbg:#fbe7ed;--disc:#b85c12;--semi:#008594;--fix:#6a55c9;--mtg:#5d7277;--nw1:#0b3b43;--nw2:#2c7a86;--nw3:#6fb0b8;--nw4:#b9dade;--fill:#9fe3e8}
@@ -69,12 +70,19 @@ nav .add .ic{background:var(--act);color:var(--panel);width:44px;height:30px;pad
  .cat-t{display:none}.desk{display:block;grid-column:span 4}td{padding-top:4px;padding-bottom:4px}tbody+tbody tr.gr td{padding-top:14px}
  .pan{padding:12px 16px}.pan.folds{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;column-gap:46px}.folds .fold{border:0}
 }
+
+/* other screens */
+:root{--ff:Geist,sans-serif;--onact:#fff;--sf:var(--panel);--fs:var(--bg);--rr:8px;--sr:18px;--c1:var(--act);--c2:#c4670f;--c3:#b9d0d3}:root[data-theme=dark]{--onact:#0b2328;--c2:#d98a3c;--c3:#35565d}
+.gx{display:grid}.gx .s:not(.pan){display:grid;gap:12px}.k-disc{--c:var(--disc)}.k-semi{--c:var(--semi)}.k-fix{--c:var(--fix)}.bg{--c:var(--act)}.bg .sh h3::before{content:'';display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--c);margin-right:8px}
+.pan .v2{background:var(--bg);margin-top:8px}.pan .v2 button{color:var(--soft)}.pan .v2 [aria-pressed=true]{background:var(--act);color:var(--onact)}.fp{padding:10px 16px}.fp .v2{margin:0}.gtv{font-size:17px}.band .kp.n4{grid-template-columns:1fr 1fr;gap:12px 0}.band .kp.n4>div:nth-child(3){padding-left:0;border:0}.band .kp.gn>div:first-child dd{font-size:28px;line-height:1.2}.band .kp.gn dd{font-size:19px}.band .bar.over i{background:#ff8fab}.meter.gm{margin-top:14px}.t .gr td:first-child::before{display:none}.bd{margin-top:14px}
+.band .eye{margin:0;color:var(--onsoft)}.band .views{margin-top:0}.b3{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);font-size:13px;color:var(--soft)}.b3 b{display:block;font-weight:500;color:var(--ink);font-size:14.5px}.b3 span:nth-child(2){text-align:center}.b3 span:last-child{text-align:right}.b3 span:last-child b{font-weight:600}
+@media(min-width:900px){.gx{align-content:start}.gx .s:not(.pan){gap:12px}.band .kp.gn,.band .kp.n4{grid-template-columns:repeat(4,auto);justify-content:start;gap:0 34px}.band .kp.n4>div:nth-child(3){padding-left:18px;border-left:1px solid var(--deep2)}.band.nob{padding:10px 24px}.gx .li,.gx .by{padding:7px 0}.bd{grid-column:1/-1;margin-top:14px;display:grid;grid-template-columns:auto minmax(260px,1fr);gap:48px;align-items:center}.meter.gm{margin:0}}
 </style></head><body data-concept="b">
 <div id="app"></div>
-<script src="data.js"></script><script src="kit.js"></script>
+<script src="data.js"></script><script src="data-all.js"></script><script src="kit.js"></script><script src="screens.js"></script>
 <script>
 const nb = (n, on, k = '') => `<button class="${k}" ${n === on ? 'aria-current="page"' : ''}>${navIc(n)}<span>${n}</span></button>`;
-const nav = on => `<nav aria-label="Sections"><span class="logo">Finanzas</span>${['Dashboard', 'Activity'].map(n => nb(n, on, 'sm')).join('')}${nb('Add', on, 'add sm')}${nb('Budget', on, 'sm')}${nb('More', on, 'sm')}${D.nav.map(n => nb(n, on, 'big')).join('')}</nav>`;
+const nav = on => `<nav aria-label="Sections"><span class="logo">Finanzas</span>${['Dashboard', 'Activity'].map(n => nb(n, on, 'sm')).join('')}${nb('Add', on, 'add sm')}${nb('Budget', on, 'sm')}${nb('More', ['Balances', 'Mortgage', 'Runway', 'Inbox', 'Settings'].includes(on) ? 'More' : on, 'sm')}${D.nav.map(n => nb(n, on, 'big')).join('')}</nav>`;
 const kp = (k, v, s = '', c = '') => `<div class="${c}"><dt>${k}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`;
 const tr = ([n, a, b, vs, tot, sub]) => { const o = a > b; return `<tr><td>${n}${o ? `<em>+${eur(a - b)}</em>` : ''}</td><td>${a} <small>/ ${b}</small></td><td class="m">${ui.bar(vs, o)}</td><td class="${o ? 'o' : ''}">${pct(vs)}</td><td class="b">${pct(tot)}</td></tr>${(sub || []).map(s => `<tr class="su"><td>${s[0]}</td><td>${eur(s[1])}</td><td colspan="3"></td></tr>`).join('')}`; };
 const th = t => `<thead><tr><th>${t}</th><th>€ / budget</th><th></th><th>Used</th><th>Share</th></tr></thead>`;
@@ -82,7 +90,12 @@ const grp = g => `<tbody style="--c:var(--${g.key})"><tr class="gr"><td colspan=
 const tot_ = () => `<tbody><tr class="tt"><td>Total, no mortgage</td><td colspan="2">${eur(D.spent)} <small>/ 1,295</small></td><td colspan="2">${D.vs}%</td></tr></tbody>`;
 const mtg = () => `<tbody style="--c:var(--mtg)"><tr class="gr"><td colspan="2">Mortgage</td><td colspan="3">${eur(D.mortgage.total)}</td></tr><tr><td>Interest</td><td colspan="4">${eur(D.mortgage.interest)}</td></tr><tr><td>Principal</td><td colspan="4">${eur(D.mortgage.principal)}</td></tr></tbody>`;
 const nwTot = D.netWorth;
-start({
+const K = { id: 'b', nav, year: 'table',
+  lead: o => `<div class="band${o.plain ? ' nob' : ''}"><header class="top"><h1>${o.name}</h1>${o.y ? ui.year() : ''}${o.eye ? ui.eye() : ''}${ui.conn()}</header>${o.ctl || ''}${o.m ? ui.month() : ''}${o.plain ? '' : `<div class="bd"><dl class="kp gn n${o.kpi.length}"${o.ctl || o.m ? '' : ' style="margin-top:6px"'}>${o.kpi.map(k => kp(...k)).join('')}</dl>${o.meter ? `<div class="meter gm">${ui.bar(o.meter[0], o.meter[4])}<p><span>${o.meter[2]}</span><span>${o.meter[3]}</span></p></div>` : ''}</div>`}</div>`,
+  bud: ([n, a, b], t) => { const o = a > b; return `<div class="by"><span class="n">${n}</span><span class="v">${Math.round(a).toLocaleString('en-US')} <small style="display:inline">/ ${b.toLocaleString('en-US')} €</small></span>${ui.bar(a / b * 100, o)}<span class="soft">${pct(a / b * 100)}</span><span class="soft${o ? ' al' : ''}" style="text-align:right">${eur(Math.abs(b - Math.round(a)))} ${o ? 'over' : 'left'}</span></div>`; },
+  bal: r => `<div class="ba"><span class="n">${r[0]}<small>${r[1]}</small></span><span></span><span class="b3">${[['Sep', r[2]], ['Oct', r[3]], ['Now', r[4]]].map(x => `<span>${x[0]}<b>${x[1].replace('-', '−')}</b></span>`).join('')}</span></div>` };
+const S = buildScreens(K);
+const own = {
   chart: w => ({ h: w > 900 ? 178 : 180, strip: w > 900 ? 34 : 44, left: 42, right: 8, ticks: [0, 500, 1000], rx: 1.5 }),
   dashboard: () => `${nav('Dashboard')}<div class="band"><header class="top"><h1>Dashboard</h1>${ui.year()}${ui.conn()}</header>${ui.views()}${ui.month()}
   <div class="kpm"><dl class="kp">${kp('Left to spend', eur(D.left))}${kp('Spent', eur(D.spent), eur(D.spentMtg) + ' with mortgage')}${kp('Savings rate', D.rate.toFixed(1) + '%')}<div class="k2" style="display:none"><dt>Cash income</dt><dd>${eur(D.income)}</dd></div><div class="k2" style="display:none"><dt>Interest, market</dt><dd>—</dd></div></dl>
@@ -99,5 +112,6 @@ start({
   <div class="at"><p>Spent in ${D.monthShort}, mortgage included</p><strong>${D.add.total}</strong><p>${D.add.pesos}, not in the total</p></div>
   <div class="tools">${ui.seg()}<button class="xfer">${I.swap}Transfer</button></div></div>
   <main><div class="cats">${D.add.cats.map(([n, v, g]) => `<button class="cat${v ? ' on' : ''}" style="--c:var(--${g})"><span class="t">${catIc(n)}</span><b>${v ? eur(v) : '—'}</b><span>${n}</span></button>`).join('')}</div></main>`,
-});
+};
+S.addv = own.add; S.dashv = own.dashboard; start({ ...S, ...own });
 </script><style>@media(min-width:900px){.phone-only{display:none}}</style></body></html>
