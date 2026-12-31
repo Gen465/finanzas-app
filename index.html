@@ -4302,7 +4302,7 @@ async function loadRunway() {
     // The rest of this month, from the day of the bank balance. Rules on other currencies or managed accounts stay out: pesos are never counted as euros.
     const ownIds = new Set(accounts.filter(a => a.currency === BASE_CCY && a.in_net_worth !== false).map(a => a.id));
     const rest = rwRest({ ref: rwRefDate(accounts, exp, today), today, rules: rules.filter(r => !r.account_id || ownIds.has(r.account_id)), mortgage, expRows: exp, useIncomeRules: !!ir.n, incomeFlat });
-    RW.d = { today, rest, st, money, billNames: bills.names, expAll, expPace, pastMonths, moneyByYm, todayMk, mortgage, cardPay, bills: bills.byMonth, unknown: bills.unknown, planSpend: rwPlanSpend(bud, CAT_GROUPS), incomeBy, incomeFlat, incomeMonthly, incomeSrc, startMonth };
+    RW.d = { today, rest, st, money, billNames: bills.names, expAll, expPace, pastMonths, moneyByYm, todayMk, mortgage, cardPay, bills: bills.byMonth, unknown: [...new Set([...bills.unknown, ...(rest ? rest.unknown : [])])], planSpend: rwPlanSpend(bud, CAT_GROUPS), incomeBy, incomeFlat, incomeMonthly, incomeSrc, startMonth };
     rwCalc();
     rwRender();
   } catch(e) {
