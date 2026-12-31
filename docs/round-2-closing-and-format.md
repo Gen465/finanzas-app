@@ -45,7 +45,9 @@ statements stop on 29 Dec" for ever, even after January's file is uploaded.
 - Entries dated after the last booking and up to the month's end are now part of the check (pending or flagged like any other).
 - A closed month is still never rewritten. Months already checked are recomputed on open, as today.
 
-## C. Dismissed lines can come back
+## C. Dismissed lines can come back — DROPPED 2026-12-31, do not build
+
+(Review is only a backup now: files are loaded by Claude in a chat, `docs/fill-from-chat.md`.)
 
 **Problem.** Dismiss on an "in the bank, not in the app" card leaves the month unexplained, and there is no list to undo it later.
 

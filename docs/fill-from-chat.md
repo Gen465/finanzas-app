@@ -1,0 +1,34 @@
+# Filling the app from a chat
+
+Owner's decision, 2026-12-31. **This is the main way data gets into the app.** The owner drops files (bank CSV / XLS / PDF, card statements, receipt
+photos, investment text) into a chat; Claude reads them and fills the database. The app records and shows; it holds no category logic of its own.
+Inbox upload, Review and the desktop filing are a backup: they stay as they are and get no new features.
+
+No real names, amounts, IBANs or file contents in this file, in commits or in test fixtures. Files the owner drops stay in the session scratchpad.
+
+## Who decides what
+
+1. **The owner's word wins.** An entry the owner typed or corrected is never overwritten. If a bank file disagrees with it, ask.
+2. **Claude decides categories**, with judgment: the file's text, how earlier entries of the same shop were booked, and `recon_rules`
+   (the shared memory: data in the database, not code). A shop where the owner buys different things is not forced into one category.
+3. **The bank decides amounts, dates and accounts.**
+4. **The app never competes**: no category rules in its code, nothing changed by itself.
+
+## Steps for each load
+
+1. Read this file and the current state: accounts and identifiers, the last bank line per account, open expected entries, entries typed by hand since then.
+2. Parse. Use the app's own parsers (`<csv-pure>` in `index.html`) where the format is known, so `bank_ref` and the duplicate check are the same as in the app;
+   read PDFs and photos directly. Check that balances join the previous file and that totals match the file's own totals.
+3. Match against what is there: entries typed by hand, expected entries, transfers between own accounts (one entry, two bank lines), mortgage payment split.
+   A match links to the existing entry and never creates a second one.
+4. **Show the owner before writing:** per account the period, number of new / matched / already known lines, whether the balance joins, and a short list of only the
+   doubtful ones (new shop, unclear category, odd amount). No full dump.
+5. Write **after the owner's OK**, in one transaction that can be run twice without doubling anything: `inbox_files`, `bank_statements`, `bank_lines`, `transactions`
+   and the links between them. Also update account balances from the statements (`accounts.balance`, `last_updated`), after showing them.
+6. Check afterwards: the Balance check of each account and month (`reconBalance`) must be ok or explained. Report the result.
+7. Remember what was learned: new or changed shops go to `recon_rules`.
+
+## Still to design
+
+- How a correction made in the app is marked, so Claude can tell the owner's choice from its own guess (round 3, `docs/round-3-edit-entry.md`).
+- Repeatable tooling in `tools/` for steps 2, 5 and 6: build it while loading the first real month (December 2026), with synthetic tests.

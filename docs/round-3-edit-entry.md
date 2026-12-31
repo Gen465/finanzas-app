@@ -17,5 +17,4 @@ two places deciding the category, each overriding the other.
 - The app records and shows. It holds no category rules in its code and never changes a category by itself.
 - An entry the owner corrected is the owner's: Claude never overwrites it, and reads the corrections before filling the next file.
 - `recon_rules` (data, not code) is the shared memory. How a correction is recorded so Claude can tell it from its own guess: to be designed in this round.
-- Consequence for the plan, to agree with the owner: loading files in a chat becomes the main way; Inbox upload + Review is a backup and gets no
-  new features; photo entries and balances from files are done by Claude in the chat instead of being built into the app.
+- Loading files in a chat is the main way (agreed 2026-12-31): `docs/fill-from-chat.md`.
