@@ -1320,7 +1320,7 @@ function finaxMonthEnds(trades, cash, prices, fromYm, toYm) {
   return out;
 }
 // </finax-pure>
-const axisEur = v => { const a = Math.abs(v); return (v < 0 ? '−€' : '€') + (a >= 1000 ? (a >= 10000 ? (a / 1000).toFixed(0) : (a / 1000).toFixed(1)) + 'k' : Math.round(a)); };   // chart axis labels: €4.7k, €122k, −€1.5k
+const axisEur = v => { const a = Math.abs(v); return (v < 0 ? '−€' : '€') + (a >= 1000 ? fmtNum(a / 1000, a >= 10000 ? 0 : 1) + 'k' : Math.round(a)); };   // chart axis labels: €4.7k, €122k, −€1.5k
 // <wealth-pure>
 // Wealth view (docs/dashboard-plan.md items 7–10). Pure: dates are ISO strings, months 'YYYY-MM', amounts in the account's own currency.
 // `txs` = confirmed rows {date,type,account_id,to_account_id,amount,amount2,currency2,category,sub_category}; `hist` = account_history rows
@@ -1723,13 +1723,17 @@ function toast(msg) {
 const MONTHS_ES   = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 const MONTHS_FULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
-function fmt(n, dec = 0, ccy = BASE_CCY) {
-  if (n == null) return '—';
-  return new Intl.NumberFormat('de-DE', {
-    style: 'currency', currency: ccy || BASE_CCY,
-    minimumFractionDigits: dec, maximumFractionDigits: dec
-  }).format(n);
+// <fmt-pure>
+// The one formatter for numbers shown to the owner: comma for thousands, dot for cents, never "-0". Files keep their own formats.
+const fmtNum = (n, min = 0, max = min) => new Intl.NumberFormat('en-US', { minimumFractionDigits: min, maximumFractionDigits: max, signDisplay: 'negative' }).format(n);
+function ccySymbol(ccy) {
+  try { return new Intl.NumberFormat('en-US', { style:'currency', currency: ccy }).formatToParts(0).find(p => p.type === 'currency').value; }
+  catch(e) { return ccy; }
 }
+function fmt(n, dec = 0, ccy = BASE_CCY) {   // the symbol goes after the number
+  return n == null ? '—' : fmtNum(n, dec) + '\u00a0' + ccySymbol(ccy || BASE_CCY);
+}
+// </fmt-pure>
 function pct(n) { return n == null ? '—' : (n * 100).toFixed(1) + '%'; }
 function yy(yr) { return String(yr).slice(-2); }
 function monthKey(m, yr) { return `${MONTHS_ES[m]}-${yy(yr)}`; }
@@ -2681,9 +2685,9 @@ function finaxCardHTML(a, nowDate) {
   const name = tk => { const s = secs.find(x => x.ticker === tk); return s && s.name ? s.name : ''; };
   const cell = 'text-align:right;font-variant-numeric:tabular-nums';
   const row = (l, sh, pr, val, w) => `<div class="fx-row"><div style="min-width:0;overflow-wrap:anywhere">${l}</div><div style="${cell}">${sh}</div><div style="${cell}">${pr}</div><div style="${cell}" class="nw-blur-val">${val}</div><div style="${cell}">${w}</div></div>`;
-  const wp = w => w == null ? '—' : (w * 100).toFixed(1).replace('.', ',') + ' %';
+  const wp = w => w == null ? '—' : fmtNum(w * 100, 1) + ' %';
   const rows = v.rows.map(r => row(`<b>${escHtml(r.ticker)}</b>${name(r.ticker) ? `<div style="font-size:var(--fs-2xs);color:var(--muted)">${escHtml(name(r.ticker))}</div>` : ''}`,
-    r.shares.toFixed(3).replace('.', ','), r.price == null ? '—' : escHtml(fmt(r.price, 2, ccy)), r.value == null ? '—' : escHtml(fmt(r.value, 0, ccy)), wp(r.weight))).join('')
+    fmtNum(r.shares, 3), r.price == null ? '—' : escHtml(fmt(r.price, 2, ccy)), r.value == null ? '—' : escHtml(fmt(r.value, 0, ccy)), wp(r.weight))).join('')
     + row('<b>Cash</b>', '', '', escHtml(fmt(v.cash, 0, ccy)), wp(v.total ? v.cash / v.total : 0));
   return `<div class="fx-box" data-fx="${escHtml(a.id)}">
     <div class="fx-calc${warn ? ' wh-late' : ''}" style="font-size:var(--fs-2xs);${warn ? '' : 'color:var(--muted);'}margin-top:4px">${parts.join(' · ')}</div>
@@ -2760,7 +2764,7 @@ function wealthUpdateOpen(id) {
     $('#vuSave').disabled = true;
     if (await wealthUpdateSave(id, v, dt)) close(); else $('#vuSave').disabled = false;
   });
-  const fc = finaxCalc(id, today); if (fc && !fc.v.missing.length) $('#vuVal').value = fc.v.total.toFixed(2).replace('.', ',');   // calculated value, the owner confirms
+  const fc = finaxCalc(id, today); if (fc && !fc.v.missing.length) $('#vuVal').value = fc.v.total.toFixed(2);   // calculated value, the owner confirms
   document.body.appendChild(d); d.showModal(); upd(); $('#vuVal').focus();
 }
 async function wealthRefresh() { try { await loadAccounts(); } catch (e) {} if (activeTab === 'dashboard') loadDashboard(); if (activeTab === 'balances') loadBalances(); }
@@ -2890,7 +2894,7 @@ function renderMonthChart(flow) {
       },
       scales: {
         x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10 } } },
-        y: { stacked: true, grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => v >= 1000 ? `€${(v / 1000).toFixed(0)}k` : `€${v}` } }
+        y: { stacked: true, grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => v >= 1000 ? `€${fmtNum(v / 1000)}k` : `€${v}` } }
       }
     }
   });
@@ -3028,12 +3032,12 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
         yBar: {
           type: 'linear', position: 'left',
           grid: { display: false },
-          ticks: { font: { size: 10 }, callback: v => v >= 1000 ? `€${(v/1000).toFixed(0)}k` : `€${v}` }
+          ticks: { font: { size: 10 }, callback: v => v >= 1000 ? `€${fmtNum(v / 1000)}k` : `€${v}` }
         },
         yCum: {
           type: 'linear', position: 'right',
           grid: { color: 'rgba(0,0,0,0.04)' },
-          ticks: { font: { size: 10 }, callback: v => `€${(v/1000).toFixed(1)}k` }
+          ticks: { font: { size: 10 }, callback: v => `€${fmtNum(v / 1000, 1)}k` }
         },
         x: {
           grid: { display: false },
@@ -4145,7 +4149,7 @@ const RW = { scen: 'base', d: null };
 const rwMon = mk => MONTHS_FULL[+mk.slice(5, 7) - 1].slice(0, 3) + ' ' + mk.slice(0, 4);
 const rwShort = mk => MONTHS_FULL[+mk.slice(5, 7) - 1].slice(0, 3) + ' ' + mk.slice(2, 4);
 const rwDay = iso => { const d = new Date(rcDays(iso) * 86400000); return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MONTHS_FULL[d.getUTCMonth()].slice(0, 3); };
-const rwN = v => new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 }).format(Math.round(v));
+const rwN = v => fmtNum(Math.round(v));
 let rwActualChart = null, rwSaveTimer = null;
 
 async function loadRunway() {
@@ -4378,7 +4382,7 @@ async function rwSaveSettings() {
   const caut = num('rwS_caut', -50, 50, 'Growth Cautious'); if (caut === null) return;
   const hair = num('rwS_hair', 0, 100, 'Drop'); if (hair === null) return;
   const { n: buf, err: bufErr } = bkParseNonNeg(document.getElementById('rwS_buf').value);
-  if (bufErr || buf > 1e7) { err.textContent = 'Buffer: a number from 0 to 10.000.000.'; return; }
+  if (bufErr || buf > 1e7) { err.textContent = 'Buffer: a number from 0 to 10,000,000.'; return; }
   const days = num('rwS_days', 0, 60, 'Working days'); if (days === null) return;
   const st = { ...RW.d.st, baseRate: base / 100, cautiousRate: caut / 100, haircut: hair / 100, buffer: buf, workdays: Math.round(days) };
   const btn = document.getElementById('rwSave'); btn.disabled = true;
@@ -4776,7 +4780,7 @@ async function logMortgageEvent(type) {
   // repeat what was understood, so a misread figure is seen before it is saved
   const money = n => fmt(n, Number.isInteger(n) ? 0 : 2);
   const said = type === 'rate'
-    ? `Rate ${(value * 100).toLocaleString('de-DE', { maximumFractionDigits: 4 })} %${payment === null ? '' : `, payment ${money(payment)}`}`
+    ? `Rate ${fmtNum(value * 100, 0, 4)} %${payment === null ? '' : `, payment ${money(payment)}`}`
     : `House value ${money(value)}`;
   if (!window.confirm(`${said}, from ${dateStr}. Save?`)) return;
   try {
@@ -5389,10 +5393,6 @@ function defaultDebitId() {
   const best = deb.map((a, i) => [a, i]).sort((x, y) => (ACCT_USE[y[0].id] || 0) - (ACCT_USE[x[0].id] || 0) || x[1] - y[1])[0];
   return best ? best[0].id : defaultAccountId();
 }
-function ccySymbol(ccy) {
-  try { return new Intl.NumberFormat('de-DE', { style:'currency', currency: ccy }).formatToParts(0).find(p => p.type === 'currency').value; }
-  catch(e) { return ccy; }
-}
 function isoLocal(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 // Category icons: drawn for this app (24 × 24, stroke only, one weight). A category without a drawing gets the generic tag.
 const CAT_ICONS = {
@@ -5520,12 +5520,11 @@ async function loadAdd() {
 const sheet = { mode: 'entry', type: 'Expense', category: null, sub: null, acct: null, to: null,
                 amt: '', amt2: '', field: 'amt', date: '', note: '', saving: false,
                 id: null, due: '', label: '', fresh: {} };   // id / due / label / fresh: 'confirm' mode (expected entries)
-const parseAmt = s => s ? parseFloat(s.replace(',', '.')) : 0;
+const parseAmt = s => s ? parseFloat(s) : 0;          // the sheet's own string: digits and a dot
 function amtText(s, ccy) {
   if (!s) return { txt: `0 ${ccySymbol(ccy)}`, zero: true };
-  const [i, d] = s.split(',');
-  const int = (i || '0').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return { txt: `${int}${d !== undefined ? ',' + d : ''} ${ccySymbol(ccy)}`, zero: false };
+  const [i, d] = s.split('.');
+  return { txt: `${fmtNum(Number(i) || 0)}${d !== undefined ? '.' + d : ''} ${ccySymbol(ccy)}`, zero: false };
 }
 const sheetCcy  = () => ACCT_BY_ID[sheet.acct]?.currency || BASE_CCY;
 const sheetCcy2 = () => ACCT_BY_ID[sheet.to]?.currency || BASE_CCY;
@@ -5594,8 +5593,8 @@ function renderSheet() {
     </div>
     <div class="sheet-foot">
       <div class="keypad" id="keypad">
-        ${['1','2','3','4','5','6','7','8','9',',','0','back'].map(k =>
-          `<button class="key" data-k="${k}" aria-label="${k === 'back' ? 'Delete' : k === ',' ? 'Decimal comma' : k}">${k === 'back' ? '⌫' : k}</button>`).join('')}
+        ${['1','2','3','4','5','6','7','8','9','.','0','back'].map(k =>
+          `<button class="key" data-k="${k}" aria-label="${k === 'back' ? 'Delete' : k === '.' ? 'Decimal point' : k}">${k === 'back' ? '⌫' : k}</button>`).join('')}
       </div>
       <button class="sheet-save" id="sheetSave" onclick="saveSheet()">Save</button>
     </div>`;
@@ -5650,10 +5649,10 @@ function keyIn(k) {
   if (sheet.fresh[f] && k !== 'back') v = '';          // prefilled amount (confirm): the first key replaces it, backspace edits it
   sheet.fresh[f] = false;
   if (k === 'back') v = v.slice(0, -1);
-  else if (k === ',') { if (!v.includes(',')) v = (v || '0') + ','; }
+  else if (k === '.') { if (!v.includes('.')) v = (v || '0') + '.'; }
   else {
-    if (v.includes(',') && v.split(',')[1].length >= 2) return;
-    if (v.replace(',', '').length >= 9) return;
+    if (v.includes('.') && v.split('.')[1].length >= 2) return;
+    if (v.replace('.', '').length >= 9) return;
     v = v === '0' ? k : v + k;
   }
   sheet[f] = v;
@@ -5906,6 +5905,7 @@ function chartGrid() { return isDark() ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,
 function chartTheme() {   // charts follow the page's palette (called before every chart is built)
   if (!window.Chart || !Chart.defaults) return;
   Chart.defaults.color = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() || '#64748b';
+  Chart.defaults.locale = 'en-US';   // ticks and tooltips Chart.js writes itself: the same separators as fmt
 }
 const reducedMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 function setSheetY(y) {
@@ -5994,7 +5994,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeSheet(); return; }
   if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
   if (/^[0-9]$/.test(e.key)) { keyIn(e.key); e.preventDefault(); }
-  else if (e.key === ',' || e.key === '.') { keyIn(','); e.preventDefault(); }
+  else if (e.key === ',' || e.key === '.') { keyIn('.'); e.preventDefault(); }
   else if (e.key === 'Backspace') { keyIn('back'); e.preventDefault(); }
   else if (e.key === 'Enter') { saveSheet(); e.preventDefault(); }
 });
@@ -6169,15 +6169,17 @@ function bkErrText(e) {
   return m;
 }
 // <amount-pure>
-// The one parser for typed money. Decimal comma or point; a point before groups of exactly three digits (no leading zero)
-// is a thousands point; minus for a negative. Anything unclear is refused, never guessed.
+// The one parser for typed money. Dot for cents; a comma before groups of exactly three digits (no leading zero) is a thousands
+// comma; a comma before one or two digits can only be cents (phone keypads); with both separators the last one is the decimal.
+// Minus for a negative. A lone point before three digits could be the old way of writing thousands: refused, never guessed.
 function bkParseAmount(txt) {
   let s = String(txt ?? '').replace(/[\s€]/g, '').replace(/[−–]/g, '-');
   if (!s) return { err: 'Enter an amount.' };
-  const grouped = /^-?[1-9]\d{0,2}(\.\d{3})+(,\d{1,2})?$/.test(s);
-  if (!grouped && !/^-?\d+([.,]\d{1,2})?$/.test(s)) return { err: 'Use a number like 1.234,56 (up to 2 decimals).' };
-  if (grouped) s = s.replace(/\./g, '');
-  const n = Number(s.replace(',', '.'));
+  if (/^-?[1-9]\d{0,2}(,\d{3})+(\.\d{1,2})?$/.test(s)) s = s.replace(/,/g, '');
+  else if (/^-?[1-9]\d{0,2}(\.\d{3})+,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d+([.,]\d{1,2})?$/.test(s)) s = s.replace(',', '.');
+  else return { err: 'Use a number like 1,234.56 (up to 2 decimals).' };
+  const n = Number(s);
   if (Math.abs(n) >= 1e12) return { err: 'That amount is too large.' };
   return { n };
 }
@@ -6237,9 +6239,9 @@ function bkAnchorForm(a, x, sym) {
     <div class="bk-2">
       <label>Date <span class="ae-hint">balance at the end of this day</span><input class="note-in" type="date" name="asof" value="${x ? escHtml(x.as_of) : ''}"></label>
       <label>Amount<span class="bk-amt"><span class="bk-sym" aria-hidden="true">${escHtml(sym)}</span>
-        <input class="note-in" name="bal" inputmode="text" autocomplete="off" aria-label="Amount in ${escHtml(a.currency)}" placeholder="0,00" value="${x ? escHtml(String(x.balance).replace('.', ',')) : ''}"></span></label>
+        <input class="note-in" name="bal" inputmode="text" autocomplete="off" aria-label="Amount in ${escHtml(a.currency)}" placeholder="0.00" value="${x ? escHtml(String(x.balance)) : ''}"></span></label>
     </div>
-    <p class="bk-help">Negative for a debt, e.g. a card balance owed (−120,50). Stored in ${escHtml(a.currency)}, never converted.</p>
+    <p class="bk-help">Negative for a debt, e.g. a card balance owed (−120.50). Stored in ${escHtml(a.currency)}, never converted.</p>
     <div class="sheet-err" data-err role="alert"></div>
     <div class="ae-actions">${x ? '<button type="button" class="btn btn-secondary" data-act="anchor-cancel">Cancel</button>' : ''}
       <button type="submit" class="btn btn-primary">${x ? 'Save' : 'Set opening balance'}</button></div>
@@ -7092,7 +7094,7 @@ function rqModel(p) {
   }
   return null;
 }
-const rqAmtText = n => (n == null ? '' : String(n).replace('.', ','));
+const rqAmtText = n => (n == null ? '' : String(n));
 const rqAcctOpts = sel => liveAccounts().concat(ACCT_BY_ID[sel] && ACCT_BY_ID[sel].archived ? [ACCT_BY_ID[sel]] : [])
   .map(a => `<option value="${a.id}"${a.id === sel ? ' selected' : ''}>${escHtml(acctLabel(a))} (${escHtml(a.currency)})</option>`).join('');
 function rqCatOpts(type, cur) {
@@ -7106,7 +7108,7 @@ function rqSplitEditHtml(p) {
   const v = rqAmtText(r.interest);
   return `<form class="rq-form" data-id="${p.id}" data-split="1" novalidate>
     <label>Interest<span class="bk-amt"><span class="bk-sym" aria-hidden="true">${escHtml(sym)}</span>
-      <input class="note-in" name="interest" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${escHtml(v)}"></span></label>
+      <input class="note-in" name="interest" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${escHtml(v)}"></span></label>
     <p class="ro-line">Payment ${escHtml(rqMoney(r.total, a))}. The principal is what is left after the interest.</p>
     <div class="sheet-err" data-err role="alert">${escHtml(RQ.err[p.id] || '')}</div>
     <div class="rq-actions"><button type="button" class="ex-btn" data-rq="cancel">Cancel</button>
@@ -7139,10 +7141,10 @@ function rqEditHtml(p) {
     <div class="bk-2">
       <label>Date<input class="note-in" type="date" name="date" value="${escHtml(v.date || '')}"></label>
       <label>${m.mode === 'patch' && m.amtKey === 'amount2' ? 'Amount received' : 'Amount'}<span class="bk-amt"><span class="bk-sym" aria-hidden="true">${escHtml(sym)}</span>
-        <input class="note-in" name="amount" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${escHtml(rqAmtText(amtVal))}"></span></label>
+        <input class="note-in" name="amount" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${escHtml(rqAmtText(amtVal))}"></span></label>
     </div>
     ${m.mode === 'insert' && cross ? `<label>Amount received, optional<span class="bk-amt"><span class="bk-sym" aria-hidden="true">${escHtml(ccySymbol(rqCcy(v.to_account_id)))}</span>
-      <input class="note-in" name="amount2" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${escHtml(rqAmtText(v.amount2))}"></span></label>` : ''}
+      <input class="note-in" name="amount2" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${escHtml(rqAmtText(v.amount2))}"></span></label>` : ''}
     ${m.tr ? '' : `<div class="bk-2"><label>Category<select class="note-in" name="category">${rqCatOpts(v.type, v.category)}</select></label>
       <label>Sub-category<select class="note-in" name="sub">${rqSubOpts(v.category, v.sub_category)}</select></label></div>`}
     <label>Note<input class="note-in" name="notes" autocomplete="off" maxlength="200" value="${escHtml(v.notes || '')}"></label>
@@ -7171,7 +7173,7 @@ function rqCard(p) {
   const actions = edit ? rqEditHtml(p) : `
     ${RQ.err[p.id] ? `<p class="rq-err" role="alert">${escHtml(RQ.err[p.id])}</p>` : ''}
     ${needs ? `<div class="rq-amt-row"><label>Amount that left ${escHtml(rqAcct(fix[0].values.account_id))}<span class="bk-amt"><span class="bk-sym" aria-hidden="true">${escHtml(sym)}</span>
-      <input class="note-in" inputmode="decimal" autocomplete="off" placeholder="0,00" data-rq-amt="${p.id}" value="${escHtml(RQ.amtText[p.id] || '')}"></span></label></div>` : ''}
+      <input class="note-in" inputmode="decimal" autocomplete="off" placeholder="0.00" data-rq-amt="${p.id}" value="${escHtml(RQ.amtText[p.id] || '')}"></span></label></div>` : ''}
     <div class="rq-actions">
       ${empty ? '' : `<button type="button" class="ex-btn primary" data-rq="accept" data-id="${p.id}"${dis}${needs && !(bkParseAmount(RQ.amtText[p.id]).n > 0) ? ' disabled' : ''}>Accept</button>`}
       ${model && !empty ? `<button type="button" class="ex-btn" data-rq="edit" data-id="${p.id}"${dis}>Edit</button>` : ''}
@@ -7526,7 +7528,7 @@ function bcRefresh() {
 const bcSettled = () => bcRunning || Promise.resolve();
 
 // ── Words and layout ────────────────────────────────────────────────────────
-const bcMoney = (n, ccy) => fmt(Number(n) || 0, 2, ccy);           // `|| 0`: never show "-0,00"
+const bcMoney = (n, ccy) => fmt(Number(n) || 0, 2, ccy);           // `|| 0`: never show "-0.00"
 const bcSigned = (n, ccy) => (n > 0 ? '+' : '') + bcMoney(n, ccy);
 const bcDay = iso => rqDate(iso);
 const bcCountText = (k, n) => `${n} ${BC_STATUS[k].toLowerCase()}${k === 'gap' && n > 1 ? 's' : ''}`;   // "2 gaps"; the other labels read as they are ("2 unexplained")
@@ -7565,7 +7567,7 @@ function bcRowHtml(r) {
   const typedForm = !closed && r.status !== 'gap' && (r.status === 'no_bank' || r.source === 'owner') ? `
     <form class="bc-form" data-bc-form="typed" data-acct="${r.account_id}" data-month="${r.month}" novalidate>
       <label>Bank balance${r.hasStatements ? '' : ' (this account has no statements)'}<span class="bk-amt"><span class="bk-sym" aria-hidden="true">${escHtml(ccySymbol(ccy))}</span>
-        <input class="note-in" name="bal" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${r.source === 'owner' ? escHtml(rqAmtText(r.bank_balance)) : ''}"></span></label>
+        <input class="note-in" name="bal" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${r.source === 'owner' ? escHtml(rqAmtText(r.bank_balance)) : ''}"></span></label>
       <button type="submit" class="ex-btn"${dis}>${r.source === 'owner' ? 'Update' : 'Save'}</button>
       ${r.source === 'owner' ? `<button type="button" class="ex-btn bk-danger" data-bc="clear" data-acct="${r.account_id}" data-month="${r.month}"${dis}>Remove</button>` : ''}
       <div class="sheet-err" data-err role="alert"></div></form>` : '';
@@ -7607,7 +7609,7 @@ function bcHtml() {
   const free = liveAccounts().filter(a => !have.has(a.id));
   const add = free.length ? `<form class="bc-form" data-bc-form="add" data-month="${BC.month}" novalidate style="padding:12px 16px 16px;border-top:1px solid var(--border)">
       <label>Type a bank balance for<select class="note-in" name="acct">${free.map(a => `<option value="${a.id}">${escHtml(acctLabel(a))} (${escHtml(a.currency)})</option>`).join('')}</select></label>
-      <label>Balance at the end of the month<span class="bk-amt"><span class="bk-sym" aria-hidden="true" data-sym>${escHtml(ccySymbol(free[0].currency))}</span><input class="note-in" name="bal" inputmode="decimal" autocomplete="off" placeholder="0,00"></span></label>
+      <label>Balance at the end of the month<span class="bk-amt"><span class="bk-sym" aria-hidden="true" data-sym>${escHtml(ccySymbol(free[0].currency))}</span><input class="note-in" name="bal" inputmode="decimal" autocomplete="off" placeholder="0.00"></span></label>
       <button type="submit" class="ex-btn"${BC.busy ? ' disabled' : ''}>Save</button><div class="sheet-err" data-err role="alert"></div></form>` : '';
   return `${BC.saveError ? `<p class="rq-warn" style="margin:0 0 10px">${escHtml(BC.saveError)}</p>` : ''}
     <div class="card ae-card"><div class="bc-bar"><label>Month<select class="note-in" id="bcMonth">${opts}</select></label><div class="bc-count">${escHtml(summary)}</div></div>
@@ -8856,7 +8858,7 @@ function recForm(r) {
       <label>Category<select class="note-in" id="rcCat"></select></label>
       <label id="rcSubWrap" hidden>Sub-category <span class="ae-hint">optional</span><select class="note-in" id="rcSub"></select></label>
     </div>
-    <label>Amount <span class="ae-hint" id="rcCcy"></span><input class="note-in" id="rcAmt" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${v.amount === '' ? '' : String(v.amount).replace('.', ',')}"></label>
+    <label>Amount <span class="ae-hint" id="rcCcy"></span><input class="note-in" id="rcAmt" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${v.amount === '' ? '' : String(v.amount)}"></label>
     <label>Note <span class="ae-hint">optional</span><input class="note-in" id="rcNote" maxlength="200" autocomplete="off" value="${escHtml(v.notes || '')}"></label>
     <div class="rec-2">
       <label>Every<input class="note-in" id="rcEvery" type="number" inputmode="numeric" min="1" max="24" step="1" value="${v.interval_n}"></label>
@@ -8958,7 +8960,7 @@ function recRead(form) {
     if (to === account_id) return { err: 'From and To must differ.' };
   } else if (!cat) return { err: 'Pick a category.' };
   const amt = bkParseNonNeg(g('rcAmt'));
-  if (amt.err || !(amt.n > 0) || amt.n >= 1e9) return { err: 'Amount must be a number above 0, like 12,50.' };
+  if (amt.err || !(amt.n > 0) || amt.n >= 1e9) return { err: 'Amount must be a number above 0, like 12.50.' };
   const n = g('rcEvery'), dayTxt = g('rcDay');
   if (!/^\d+$/.test(n) || +n < 1 || +n > 24) return { err: 'Every must be a whole number from 1 to 24.' };
   if (freq !== 'weekly' && dayTxt && (!/^\d+$/.test(dayTxt) || +dayTxt < 1 || +dayTxt > 31)) return { err: 'Day of month must be from 1 to 31.' };
@@ -9076,7 +9078,7 @@ const generateExpected = () => (_genChain = _genChain.then(runGeneration, runGen
 // generated_until already covers it.
 let EXPECTED = [];       // expected rows of the month(s) Activity is showing
 const round2  = n => Math.round(+n * 100) / 100;
-const numToAmt = n => String(round2(n)).replace('.', ',');
+const numToAmt = n => String(round2(n));
 const xferLabel = r => `${acctLabel(ACCT_BY_ID[r.account_id])} → ${acctLabel(ACCT_BY_ID[r.to_account_id])}`;
 const expLabel  = r => r.type === 'Transfer' ? xferLabel(r) : [r.category, r.sub_category].filter(Boolean).join(' · ') || '—';
 

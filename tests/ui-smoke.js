@@ -114,20 +114,20 @@ async function step1(browser) {
   await page.waitForSelector('#addContent .cat-grid');
   ok(await page.isVisible('#tab-add'), 'Add tab is the home tab');
   const total = await page.textContent('.add-total .val');
-  ok(/1\.087,70/.test(total), `month total is EUR expenses only (got "${total.trim()}")`);   // 45,20 + 30 + 12,50 + 600 + 400
+  ok(/1,087\.70/.test(total), `month total is EUR expenses only (got "${total.trim()}")`);   // 45.20 + 30 + 12.50 + 600 + 400
   ok(/Pesos: .*350/.test(await page.textContent('.add-total')), 'pesos shown on their own line, not added');
   const names = await page.$$eval('.cat .name', els => els.map(e => e.textContent));
   ok(names[0] === 'Comida Fuera' && names.includes('Super') && names.includes('Mortgage Interest'), 'grid: CAT_GROUPS order first, then other expense categories');
   await shot(page, '1-add-grid');
 
-  // open Super, type 12,5, pick sub-category, save
+  // open Super, type 12.5, pick sub-category, save
   await page.click('.cat:has(.name:text-is("Super"))');
   await settle(page);
   ok(await sheetOpen(page), 'tapping a bubble opens the sheet');
   const pre = await page.$eval('#chipsFrom .chip.on', e => e.textContent.trim());
   ok(pre === 'Card', `no history yet: the account defaults to the first credit card (got "${pre}")`);
-  for (const k of ['1', '2', ',', '5']) await page.click(`.key[data-k="${k}"]`);
-  ok((await page.textContent('#amtRow .num')).trim() === '12,5 €', 'keypad builds 12,5 €');
+  for (const k of ['1', '2', '.', '5']) await page.click(`.key[data-k="${k}"]`);
+  ok((await page.textContent('#amtRow .num')).trim() === '12.5 €', 'keypad builds 12.5 €');
   await page.click('#chipsSub .chip:text-is("Tienda")');
   await page.click('#chipsFrom .chip:has-text("Card")');
   await page.fill('#sheetNote', 'synthetic test');
@@ -141,12 +141,12 @@ async function step1(browser) {
      && post.body.account_id === 'a-card' && post.body.notes === 'synthetic test' && post.body.source === 'manual'
      && post.body.status === 'confirmed' && /^\d{4}-\d{2}-\d{2}$/.test(post.body.date), 'POST body follows the write contract');
   ok(rest.violations.length === 0, 'no from_account / month_year / currency sent' + (rest.violations.length ? ': ' + rest.violations.join(', ') : ''));
-  await page.waitForFunction(() => /1\.100,20/.test(document.querySelector('.add-total .val').textContent));
-  ok(true, 'grid total updates after save (1.100,20 €)');
+  await page.waitForFunction(() => /1,100\.20/.test(document.querySelector('.add-total .val').textContent));
+  ok(true, 'grid total updates after save (1,100.20 €)');
   await shot(page, '3-undo-bar');
   await page.click('#undoBar button');
-  await page.waitForFunction(() => /1\.087,70/.test(document.querySelector('.add-total .val').textContent));
-  ok(rest.log.some(l => l.method === 'DELETE' && l.table === 'transactions' && l.query.includes(post && 'id=eq.')), 'Undo deletes the row; total back to 1.087,70 €');
+  await page.waitForFunction(() => /1,087\.70/.test(document.querySelector('.add-total .val').textContent));
+  ok(rest.log.some(l => l.method === 'DELETE' && l.table === 'transactions' && l.query.includes(post && 'id=eq.')), 'Undo deletes the row; total back to 1,087.70 €');
 
   // last used account is remembered
   await page.click('.cat:has(.name:text-is("Fiesta"))'); await settle(page);
@@ -176,11 +176,11 @@ async function step1(browser) {
 
   // income toggle + month switch
   await page.click('.seg button:text-is("Income")');
-  await page.waitForFunction(() => /2\.500,00/.test(document.querySelector('.add-total .val').textContent));
+  await page.waitForFunction(() => /2,500\.00/.test(document.querySelector('.add-total .val').textContent));
   ok((await page.$$eval('.cat .name', e => e.map(x => x.textContent))).join() === 'Salario', 'Income shows income categories and total');
   await page.click('.month-step[aria-label="Previous month"]');
   await page.waitForFunction(() => document.querySelector('.month-name').textContent.length > 0);
-  ok(/2\.500,00/.test(await page.textContent('.add-total .val')), 'month switcher loads the previous month');
+  ok(/2,500\.00/.test(await page.textContent('.add-total .val')), 'month switcher loads the previous month');
   await shot(page, '4-income');
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
@@ -214,7 +214,7 @@ async function step2(browser) {
   await page.click('.amt[data-f="amt2"]');
   for (const k of ['2', '0', '0', '0']) await page.click(`.key[data-k="${k}"]`);
   const amts = await page.$$eval('#amtRow .num', e => e.map(x => x.textContent.trim()));
-  ok(amts[0] === '100 €' && /^2\.000 MX\$$/.test(amts[1]), `each amount keeps its own currency (${amts.join(' | ')})`);
+  ok(amts[0] === '100 €' && /^2,000 MX\$$/.test(amts[1]), `each amount keeps its own currency (${amts.join(' | ')})`);
   await shot(page, '6-transfer-mxn');
   await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
   const p2 = rest.log.filter(l => l.method === 'POST' && l.table === 'transactions').pop().body;
@@ -247,18 +247,18 @@ async function step3(browser) {
   ok(heads.join(' | ') === 'Debit | Credit cards | Savings · Apartados | Investments | Home equity | Pesos · MXN', `group order (${heads.join(' | ')})`);
   const body = await page.textContent('#balContent');
   ok(!body.includes('Old Account'), 'archived accounts are hidden');
-  ok(/107\.780/.test(await page.textContent('.hero-value')), 'net worth = EUR accounts only (107.780 €)');
+  ok(/107,780/.test(await page.textContent('.hero-value')), 'net worth = EUR accounts only (107,780 €)');
   const totals = await page.$$eval('.ov-card .ov-total', e => e.map(x => x.textContent.trim()));
-  ok(/14\.000,00\s+MX\$/.test(totals[totals.length - 1]), `pesos have their own total in MXN (${totals[totals.length - 1]})`);
-  ok(/100\.000/.test(await page.textContent('.ov-foot .ov-num')), 'home equity = house − debt (100.000 €)');
+  ok(/14,000\.00\s+MX\$/.test(totals[totals.length - 1]), `pesos have their own total in MXN (${totals[totals.length - 1]})`);
+  ok(/100,000/.test(await page.textContent('.ov-foot .ov-num')), 'home equity = house − debt (100,000 €)');
   const eqRows = await page.$$eval('.ov-card:has(.ov-foot) .ov-row:not(.ov-foot) .ov-num', e => e.map(x => x.textContent.replace(/\s/g, '')));
-  ok(eqRows.length === 2 && /^300\.000/.test(eqRows[0]) && /^-200\.000/.test(eqRows[1]), `overview: house value, then the debt as a minus (${eqRows.join(' | ')})`);
+  ok(eqRows.length === 2 && /^300,000/.test(eqRows[0]) && /^-200,000/.test(eqRows[1]), `overview: house value, then the debt as a minus (${eqRows.join(' | ')})`);
   ok(/debt is 67% of the value/.test(await page.textContent('.ov-foot')), 'overview: equity line shows debt as a share of the value');
   ok(!/MX\$/.test(await page.textContent('.ov-card:has(.ov-foot)')), 'overview: no pesos inside the euro equity card');
   await page.click('.nav-btn[data-tab="dashboard"]');
   await page.waitForSelector('.nw-row');
   const eqDash = await page.$$eval('.nw-row', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()).find(t => /^Home Equity/.test(t)) || '');
-  ok(/Home Equity house − debt 100\.000/.test(eqDash), `dashboard: Home Equity = house − debt (${eqDash})`);
+  ok(/Home Equity house − debt 100,000/.test(eqDash), `dashboard: Home Equity = house − debt (${eqDash})`);
   ok(!(await page.$$eval('.nw-row', e => e.map(x => x.textContent).filter(t => /MXN|MX\$/.test(t) && /Equity/.test(t)))).length, 'dashboard: no pesos in Home Equity');
   await page.click('.nav-btn[data-tab="balances"]'); await page.waitForSelector('.ov-card');
   // Budget: spent vs budget per category (current month, EUR confirmed only; pesos and expected never count)
@@ -334,7 +334,7 @@ async function recurringUI(browser) {
   await page.selectOption('#rcSub', 'Mercado');
   await page.click('#rcSave');
   ok((await page.textContent('#rcErr')).includes('Amount'), 'amount is required');
-  await page.fill('#rcAmt', '45,5');
+  await page.fill('#rcAmt', '45.5');
   await page.fill('#rcNote', 'synthetic rule');
   await page.fill('#rcDay', '31');
   ok(/last day of the month/.test(await page.textContent('#rcHint')), 'day 31 hint: lands on the last day of shorter months');
@@ -347,7 +347,7 @@ async function recurringUI(browser) {
      && post.interval_n === 1 && post.day_of_month === 31 && post.start_date === todayISO() && post.end_date === null && post.active === true,
      'POST recurring_rules carries the form (monthly, day 31, start today)');
   ok(/Super · Mercado/.test(await page.textContent('.rec-row')) && /Monthly · day 31/.test(await page.textContent('.rec-row')), 'list row shows title and schedule');
-  ok(/45,50/.test(await page.textContent('.rec-amt')), 'amount shown in the account currency (45,50 €)');
+  ok(/45\.50/.test(await page.textContent('.rec-amt')), 'amount shown in the account currency (45.50 €)');
 
   // 2. every-2-weeks transfer (To excludes From)
   await page.click('#recNew'); await page.waitForSelector('.rec-form');
@@ -381,7 +381,7 @@ async function recurringUI(browser) {
   await page.click('#rcSave');
   await page.waitForFunction(() => document.querySelectorAll('.rec-row').length === 3);
   const incRow = await page.$eval('.rec-row:has(.rec-amt.inc)', e => e.textContent);
-  ok(/\+1\.000,00\s*MX\$/.test(incRow) && /Until 31 Dic 2099/.test(incRow), `income row: +1.000,00 MX$ and end date (${incRow.replace(/\s+/g, ' ').trim().slice(0, 80)})`);
+  ok(/\+1,000\.00\s*MX\$/.test(incRow) && /Until 31 Dic 2099/.test(incRow), `income row: +1,000.00 MX$ and end date (${incRow.replace(/\s+/g, ' ').trim().slice(0, 80)})`);
 
   // 4. end before start is refused; cancel discards
   await page.click('#recNew'); await page.waitForSelector('.rec-form');
@@ -409,10 +409,10 @@ async function recurringUI(browser) {
 
   // 6. edit
   await page.click(`[data-rec-edit="${ids[0]}"]`); await page.waitForSelector('.rec-form');
-  ok((await page.inputValue('#rcAmt')) === '45,5' && (await page.inputValue('#rcDay')) === '31' && (await page.inputValue('#rcCat')) === 'Super', 'edit form is prefilled');
+  ok((await page.inputValue('#rcAmt')) === '45.5' && (await page.inputValue('#rcDay')) === '31' && (await page.inputValue('#rcCat')) === 'Super', 'edit form is prefilled');
   await page.fill('#rcAmt', '50');
   await page.click('#rcSave');
-  await page.waitForSelector('.rec-row:has-text("50,00")');
+  await page.waitForSelector('.rec-row:has-text("50.00")');
   patch = rest.log.filter(l => l.method === 'PATCH' && l.table === 'recurring_rules' && 'amount' in l.body).pop();
   ok(patch.body.amount === 50 && !('id' in patch.body) && typeof patch.body.updated_at === 'string', 'PATCH sends the edited fields and updated_at');
   ok(rest.violations.length === 0, 'no from_account / month_year / currency sent');
@@ -556,7 +556,7 @@ async function expectedUI(browser) {
   ok((await page.$$('#exCard .ex-row')).length === (await page.$$('#exCard [data-confirm]')).length && (await page.$$('#exCard [data-skip]')).length === 6, 'every expected row has Confirm and Skip');
   ok(await page.$eval('#exCard .ex-row', e => getComputedStyle(e).borderTopStyle === 'dashed'), 'expected rows are visually muted (dashed)');
   ok(/not counted until confirmed/.test(await page.textContent('#exCard .ex-head')), 'the card says they are not counted');
-  ok(/^88\s/.test(await kpi('Spent')) && /1\.088 € with mortgage/.test((await page.innerText('#txTiles')).replace(/\s+/g, ' ')) && /9 entries/.test(await page.textContent('#txContent')), 'KPIs and the transaction count ignore expected entries (88 € spent, 1.088 € with mortgage, 9 entries)');
+  ok(/^88\s/.test(await kpi('Spent')) && /1,088 € with mortgage/.test((await page.innerText('#txTiles')).replace(/\s+/g, ' ')) && /9 entries/.test(await page.textContent('#txContent')), 'KPIs and the transaction count ignore expected entries (88 € spent, 1,088 € with mortgage, 9 entries)');
   const banner = await page.textContent('.ex-else');
   ok(/Ene-27 · 1/.test(banner) && /Mar-27 · 4/.test(banner) && !/Feb-27/.test(banner), `other months with expected entries are linked (${banner.replace(/\s+/g, ' ').trim()})`);
   ok((await page.$$eval('button[title$="expected"]', e => e.map(b => b.textContent.trim()))).some(t => t.startsWith('Ene-27')), 'the month stripe marks earlier months that have expected entries');
@@ -593,8 +593,8 @@ async function expectedUI(browser) {
   await page.click(`[data-confirm="${wkId}"]`); await settle(page);
   ok(await sheetOpen(page) && /Confirm · Transporte · Bus/.test(await page.textContent('#sheetTitle')), 'Confirm opens the sheet in confirm mode');
   ok(!(await page.$('#chipsFrom')) && (await page.textContent('.ro-line')).trim() === 'Debit', 'account is shown, not editable');
-  ok((await page.textContent('#amtRow .num')).trim() === '12,5 €' && await page.$eval('#amtRow .num', e => e.classList.contains('sel')), 'amount is prefilled (12,5 €) and marked as replaceable');
-  ok((await page.textContent('#sheetSave')).replace(/\u00a0/g, ' ').trim() === 'Confirm 12,50 €', 'primary button reads Confirm 12,50 €');
+  ok((await page.textContent('#amtRow .num')).trim() === '12.5 €' && await page.$eval('#amtRow .num', e => e.classList.contains('sel')), 'amount is prefilled (12.5 €) and marked as replaceable');
+  ok((await page.textContent('#sheetSave')).replace(/\u00a0/g, ' ').trim() === 'Confirm 12.50 €', 'primary button reads Confirm 12.50 €');
   ok(/Due 15 Feb/.test(await page.textContent('#chipsDate')) && await page.$eval('#chipsDate .chip.on', e => /Due/.test(e.textContent)), 'the scheduled date is preselected as a "Due" chip');
   await shot(page, '13-confirm-sheet');
   await page.keyboard.press('Escape'); await settle(page);
@@ -602,8 +602,8 @@ async function expectedUI(browser) {
 
   // Confirm with an edited amount and date
   await page.click(`[data-confirm="${wkId}"]`); await settle(page);
-  for (const k of ['1', '5', ',', '7', '5']) await page.click(`.key[data-k="${k}"]`);
-  ok((await page.textContent('#amtRow .num')).trim() === '15,75 €', 'the first key replaces the prefilled amount');
+  for (const k of ['1', '5', '.', '7', '5']) await page.click(`.key[data-k="${k}"]`);
+  ok((await page.textContent('#amtRow .num')).trim() === '15.75 €', 'the first key replaces the prefilled amount');
   await page.click('#chipsDate .chip:text-is("Yesterday")');
   mark = rest.log.length;
   await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
@@ -614,9 +614,9 @@ async function expectedUI(browser) {
   ok(c1.status === 'confirmed' && c1.recurring_id === 'r-week' && c1.recurring_due === '2027-02-15' && c1.date === '2027-02-09' && c1.month_year === 'Feb-27' && c1.source === 'recurring',
      'confirmed: date moved, scheduled date (recurring_due) and source kept');
   ok(await until(async () => (await exRows()).length === 5), 'the entry leaves the Expected card');
-  await page.waitForFunction(() => /1\.103\s*€\s*with/.test(document.querySelector('#txTiles').textContent));
+  await page.waitForFunction(() => /1,103\s*€\s*with/.test(document.querySelector('#txTiles').textContent));
   ok(/10 entries/.test(await page.textContent('#txContent')), 'now it counts: Spent 103 €, 10 entries');
-  ok(/Confirmed 15,75/.test(await page.textContent('#undoBar span')), 'undo bar says Confirmed 15,75 €');
+  ok(/Confirmed 15\.75/.test(await page.textContent('#undoBar span')), 'undo bar says Confirmed 15.75 €');
 
   // Undo the confirm → back to expected, original values
   await page.click('#undoBar button');
@@ -627,11 +627,11 @@ async function expectedUI(browser) {
 
   // Confirm again for good, then check the Add tab counts it
   await page.click(`[data-confirm="${wkId}"]`); await settle(page);
-  for (const k of ['1', '5', ',', '7', '5']) await page.click(`.key[data-k="${k}"]`);
+  for (const k of ['1', '5', '.', '7', '5']) await page.click(`.key[data-k="${k}"]`);
   await page.click('#chipsDate .chip:text-is("Yesterday")'); await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
   await page.click('.nav-btn[data-tab="add"]');
-  await page.waitForFunction(() => /1\.103,45/.test(document.querySelector('.add-total .val').textContent));
-  ok(true, 'Add tab: month total 1.103,45 € = confirmed only, plus the one just confirmed');
+  await page.waitForFunction(() => /1,103\.45/.test(document.querySelector('.add-total .val').textContent));
+  ok(true, 'Add tab: month total 1,103.45 € = confirmed only, plus the one just confirmed');
   await page.click('.nav-btn[data-tab="transactions"]'); await page.waitForSelector('#exCard');
 
   // cross-currency transfer: optional received amount
@@ -925,13 +925,13 @@ async function bankAccounts(browser) {
   ok((await page.textContent(`${row('a-deb1')} .bk-sym`)).trim() === '€', 'EUR account shows €');
   await setAnchor('a-deb1', '2026-01-01', 'abc');
   ok(/up to 2 decimals/.test(await page.textContent(`${row('a-deb1')} form[data-form="anchor"] [data-err]`)) && anchors().length === 0, 'bad amount refused');
-  await setAnchor('a-deb1', '2026-01-01', '1.234,56');
+  await setAnchor('a-deb1', '2026-01-01', '1,234.56');
   await page.waitForSelector(`${row('a-deb1')} .bk-bal`);
   ok(anchors().length === 1 && anchors()[0].balance === 1234.56 && anchors()[0].kind === 'opening' && anchors()[0].as_of === '2026-01-01' && anchors()[0].account_id === 'a-deb1', 'EUR opening balance stored (1234.56, kind opening)');
-  ok(/1\.234,56\s*€/.test(await page.textContent(`${row('a-deb1')} .bk-bal`)), 'shown with the € symbol');
+  ok(/1,234\.56\s*€/.test(await page.textContent(`${row('a-deb1')} .bk-bal`)), 'shown with the € symbol');
   await page.click(`${row('a-deb1')} [data-act="anchor-edit"]`);
-  await setAnchor('a-deb1', '2026-01-02', '-50,5');
-  await page.waitForFunction(() => /-50,50/.test(document.querySelector('.bk-bal')?.textContent || ''));
+  await setAnchor('a-deb1', '2026-01-02', '-50.5');
+  await page.waitForFunction(() => /-50\.50/.test(document.querySelector('.bk-bal')?.textContent || ''));
   ok(anchors().length === 1 && anchors()[0].balance === -50.5 && anchors()[0].as_of === '2026-01-02', 'edit changes date and amount (negative allowed)');
   await page.click(`${row('a-deb1')} [data-act="anchor-del"]`);
   await page.waitForSelector(`${row('a-deb1')} form[data-form="anchor"]`);
@@ -941,13 +941,13 @@ async function bankAccounts(browser) {
   // opening balance: MXN, never converted
   await open('a-mxn');
   ok(/MX\$/.test(await page.textContent(`${row('a-mxn')} .bk-sym`)) && /MXN/.test(await page.textContent(`${row('a-mxn')} .bk-panel`)), 'MXN account shows the peso symbol and code');
-  await setAnchor('a-mxn', '2026-01-01', '15000,5');
+  await setAnchor('a-mxn', '2026-01-01', '15000.5');
   await page.waitForSelector(`${row('a-mxn')} .bk-bal`);
   ok(anchors().length === 1 && anchors()[0].balance === 15000.5 && anchors()[0].account_id === 'a-mxn', 'MXN opening balance stored as typed (no conversion)');
-  ok(/15\.000,50\s*MX\$/.test(await page.textContent(`${row('a-mxn')} .bk-bal`)), 'shown in MXN');
+  ok(/15,000\.50\s*MX\$/.test(await page.textContent(`${row('a-mxn')} .bk-bal`)), 'shown in MXN');
   await page.click(`${row('a-mxn')} [data-act="anchor-edit"]`);
   await setAnchor('a-mxn', '2026-01-03', '16000');
-  await page.waitForFunction(() => /16\.000,00/.test(document.querySelector('.bk-bal')?.textContent || ''));
+  await page.waitForFunction(() => /16,000\.00/.test(document.querySelector('.bk-bal')?.textContent || ''));
   ok(anchors()[0].balance === 16000 && anchors()[0].as_of === '2026-01-03', 'MXN edit saved');
   await page.click(`${row('a-mxn')} [data-act="anchor-del"]`);
   await page.waitForSelector(`${row('a-mxn')} form[data-form="anchor"]`);
@@ -1250,13 +1250,13 @@ async function reconQueue(browser) {
   // card content: reason in words, bank line and entry side by side, the fix as a sentence
   const e4 = prop('mismatch', p => p.reason.code === 'amount' && p.tx_ids[0] === 't-e4');
   const c4 = await page.textContent(sel(e4));
-  ok(/Amount differs/.test(c4) && /The bank says 62,40.*your entry says 62,04/.test(c4), 'amount mismatch: reason in plain words');
-  ok(/Bank/.test(c4) && /Your entries/.test(c4) && /SUPER DEMO 123/.test(c4) && /-62,40/.test(c4) && /Super/.test(c4), 'bank line and entry are shown side by side');
-  ok(/Change the amount 62,04.*→ 62,40.*and link the bank line/.test(c4), 'fix as a sentence: "Change the amount 62,04 € → 62,40 €"');
+  ok(/Amount differs/.test(c4) && /The bank says 62\.40.*your entry says 62\.04/.test(c4), 'amount mismatch: reason in plain words');
+  ok(/Bank/.test(c4) && /Your entries/.test(c4) && /SUPER DEMO 123/.test(c4) && /-62\.40/.test(c4) && /Super/.test(c4), 'bank line and entry are shown side by side');
+  ok(/Change the amount 62\.04.*→ 62\.40.*and link the bank line/.test(c4), 'fix as a sentence: "Change the amount 62.04 € → 62.40 €"');
   const e7 = prop('missing_in_app');
-  ok(/Add an expense of 18,00.*Otros.*PARKING CITY.*12 Oct 2026.*link the bank line.*Remember Otros for this payee/.test(await page.textContent(sel(e7))), 'missing in app: the entry to add is described (category Otros, note from the payee)');
+  ok(/Add an expense of 18\.00.*Otros.*PARKING CITY.*12 Oct 2026.*link the bank line.*Remember Otros for this payee/.test(await page.textContent(sel(e7))), 'missing in app: the entry to add is described (category Otros, note from the payee)');
   ok(/Not sure/.test(await page.textContent(sel(e7))) && /pick a category/.test(await page.textContent(sel(e7))), 'no learned rule: flagged as not sure');
-  ok(/matches your recurring entry|looks like your recurring entry due 6 Oct 2026.*13,49.*instead of 12,99/.test(await page.textContent(sel(prop('recurring_match')))), 'recurring: due date and the different amount in words');
+  ok(/matches your recurring entry|looks like your recurring entry due 6 Oct 2026.*13\.49.*instead of 12\.99/.test(await page.textContent(sel(prop('recurring_match')))), 'recurring: due date and the different amount in words');
   const months = await page.$$eval('.rq-month', m => m.map(x => x.dataset.month));
   ok(months.join() === '2026-10-01', 'grouped by month');
   ok((await page.$$eval('.rq-acct', a => a.map(x => x.textContent))).join() === 'CUR,SAV1,MXS', 'and by account, in account order (CUR, SAV1, MXS)');
@@ -1300,12 +1300,12 @@ async function reconQueue(browser) {
   await page.selectOption(`${sel(e7)} select[name=category]`, 'Transporte');
   await page.selectOption(`${sel(e7)} select[name=sub]`, 'Gasolina');
   await page.fill(`${sel(e7)} input[name=notes]`, 'edited note');
-  await page.fill(`${sel(e7)} input[name=amount]`, '18,5');
+  await page.fill(`${sel(e7)} input[name=amount]`, '18.5');
   await page.fill(`${sel(e7)} input[name=date]`, '2026-10-13');
   await page.fill(`${sel(e7)} input[name=amount]`, '0');
   await page.click(`${sel(e7)} [type=submit]`);
   ok(/greater than zero/.test(await page.textContent(`${sel(e7)} [data-err]`)) && e7.status === 'open', 'edit: a zero amount is refused before anything is sent');
-  await page.fill(`${sel(e7)} input[name=amount]`, '18,5');
+  await page.fill(`${sel(e7)} input[name=amount]`, '18.5');
   await page.click(`${sel(e7)} [type=submit]`);
   await page.waitForSelector('#undoBar.show'); await gone(e7);
   const call = rest.log.filter(l => l.table === 'rpc/recon_apply' && l.body.p_id === e7.id).pop();
@@ -1334,7 +1334,7 @@ async function reconQueue(browser) {
   ok(await page.$eval(`${sel(na)} [data-rq="accept"]`, b => b.disabled), 'needs_amount: Accept is disabled');
   ok(/Type the amount that left/i.test(await page.textContent(sel(na))) && /Amount that left CUR/.test(await page.textContent(sel(na))), 'needs_amount: the card asks for the amount that left the euro account');
   for (const bad of ['abc', '0', '-5']) { await page.fill(`${sel(na)} [data-rq-amt]`, bad); ok(await page.$eval(`${sel(na)} [data-rq="accept"]`, b => b.disabled), `needs_amount: "${bad}" does not enable Accept`); }
-  await page.fill(`${sel(na)} [data-rq-amt]`, '24,50');
+  await page.fill(`${sel(na)} [data-rq-amt]`, '24.50');
   await (await page.$(sel(na))).scrollIntoViewIfNeeded(); await shot(page, 'recon-needs-amount');
   ok(!(await page.$eval(`${sel(na)} [data-rq="accept"]`, b => b.disabled)), 'needs_amount: a valid amount enables Accept');
   await accept(na);
@@ -1343,7 +1343,7 @@ async function reconQueue(browser) {
 
   // ── Dismiss stays dismissed (E8, "Keep entry")
   const e8 = prop('missing_in_bank', p => p.tx_ids[0] === 't-e8');
-  ok(/Keep entry/.test(await page.textContent(`${sel(e8)} [data-rq="dismiss"]`)) && /Delete the expense Fiesta of 35,00/.test(await page.textContent(sel(e8))), 'missing in bank: "Keep entry" is the dismiss button; the sentence says what Accept would delete');
+  ok(/Keep entry/.test(await page.textContent(`${sel(e8)} [data-rq="dismiss"]`)) && /Delete the expense Fiesta of 35\.00/.test(await page.textContent(sel(e8))), 'missing in bank: "Keep entry" is the dismiss button; the sentence says what Accept would delete');
   await page.click(`${sel(e8)} [data-rq="dismiss"]`); await page.waitForSelector('#undoBar.show'); await gone(e8);
   ok(e8.status === 'dismissed' && !!tx('t-e8'), 'Dismiss: status dismissed, the entry is untouched');
   const n1 = rest.log.length;
@@ -1461,7 +1461,7 @@ async function balanceCheck(browser) {
   ok(await chip('CUR') === 'Unexplained' && await chip('SAV1') === 'No anchor', 'status chips: CUR (file without balances, stops on the 30th) is checked as of the 30th with a built balance; SAV1 has no opening balance');
   ok(/Settings → Accounts/.test(await txt('SAV1')) && /Open Settings/.test(await txt('SAV1')), 'no anchor: points to Settings → Accounts');
   ok(check('CUR').status === 'unexplained' && check('SAV1').status === 'no_anchor' && db.balance_checks.length === 2, 'balance_checks has one row per account and month (2)');
-  ok(check('CUR').month === M && check('CUR').closed_at == null && check('CUR').bank_balance === -72.76 && check('CUR').bank_source === 'statement' && check('CUR').app_balance === 287.66, 'rows store the first day of the month; not closed; CUR built: opening 1.000,00 + the lines up to the 30th = −72,76 (source statement, nothing typed)');
+  ok(check('CUR').month === M && check('CUR').closed_at == null && check('CUR').bank_balance === -72.76 && check('CUR').bank_source === 'statement' && check('CUR').app_balance === 287.66, 'rows store the first day of the month; not closed; CUR built: opening 1,000.00 + the lines up to the 30th = −72.76 (source statement, nothing typed)');
   ok(/Checked as of 30 Oct 2026: the statements stop there/.test(await txt('CUR')) && /Built from the file's lines/.test(await txt('CUR')) && !(await page.$(card('CUR') + ' form[data-bc-form="typed"]')), 'CUR: partial month built from the lines as of the 30th, said so, no typed field');
   ok(await page.$eval(card('CUR') + ' [data-bc="close"]', b => b.disabled), 'a partial month cannot be closed yet');
   await shot(page, 'balance-1-initial');
@@ -1473,12 +1473,12 @@ async function balanceCheck(browser) {
   ok(!(await page.$(card('CUR'))) && !check('CUR'), 'without a file (and nothing typed) CUR has nothing to check: its stale row is dropped');
   const addF = '#bcBox form[data-bc-form="add"]';
   await page.selectOption(addF + ' select[name="acct"]', 'CUR');
-  await page.fill(addF + ' input[name="bal"]', '-72,76');
+  await page.fill(addF + ' input[name="bal"]', '-72.76');
   await page.click(addF + ' button[type="submit"]');
   await page.waitForSelector(card('CUR')); await bcIdle();
   let c = check('CUR');
-  ok(c.bank_source === 'owner' && c.bank_balance === -72.76 && c.app_balance === 267.66, 'typed -72,76: stored with bank_source owner; app balance = opening 1.000,00 + confirmed entries = 267,66');
-  ok(await chip('CUR') === 'Unexplained' && c.unexplained === -1072.76 && c.flags_sum === 0 && c.pending_sum === 732.34, 'before Reconcile nothing is linked, so the whole bank movement stays unexplained: −1.072,76 (difference −340,42, pending 732,34)');
+  ok(c.bank_source === 'owner' && c.bank_balance === -72.76 && c.app_balance === 267.66, 'typed -72.76: stored with bank_source owner; app balance = opening 1,000.00 + confirmed entries = 267.66');
+  ok(await chip('CUR') === 'Unexplained' && c.unexplained === -1072.76 && c.flags_sum === 0 && c.pending_sum === 732.34, 'before Reconcile nothing is linked, so the whole bank movement stays unexplained: −1,072.76 (difference −340.42, pending 732.34)');
   ok(await page.$eval(card('CUR') + ' [data-bc="close"]', b => b.disabled) && /only when nothing is unexplained/.test(await txt('CUR')), 'Close month is off while something is unexplained');
   ok(!(await page.$(card('CUR') + ' [data-bc="flags"]')), 'no flags link while there are no open suggestions');
 
@@ -1487,17 +1487,17 @@ async function balanceCheck(browser) {
   await page.waitForFunction(() => /Done:/.test(document.getElementById('rqStatus').textContent));
   await idle(); await bcIdle();
   c = check('CUR');
-  ok(await chip('CUR') === 'Explained' && c.status === 'explained' && c.unexplained === 0, 'after Reconcile CUR is explained (unexplained 0,00)');
-  ok(c.bank_balance === -72.76 && c.app_balance === 267.66 && c.flags_sum === -392.32 && c.timing_sum === 0 && c.pending_sum === 51.9 && c.ignored_sum === 0, 'bank −72,76 · app 267,66 · flags −392,32 · timing 0 · pending +51,90 · ignored 0');
+  ok(await chip('CUR') === 'Explained' && c.status === 'explained' && c.unexplained === 0, 'after Reconcile CUR is explained (unexplained 0.00)');
+  ok(c.bank_balance === -72.76 && c.app_balance === 267.66 && c.flags_sum === -392.32 && c.timing_sum === 0 && c.pending_sum === 51.9 && c.ignored_sum === 0, 'bank −72.76 · app 267.66 · flags −392.32 · timing 0 · pending +51.90 · ignored 0');
   const t = await txt('CUR');
-  ok(/Bank balance-72,76/.test(t) && /App balance267,66/.test(t) && /Difference \(bank − app\)-340,42/.test(t) && /Open flags-392,32/.test(t) && /Pending.*\+51,90/.test(t) && /Unexplained0,00/.test(t), 'the screen shows bank, app, difference, flags, pending and the unexplained rest');
+  ok(/Bank balance-72\.76/.test(t) && /App balance267\.66/.test(t) && /Difference \(bank − app\)-340\.42/.test(t) && /Open flags-392\.32/.test(t) && /Pending.*\+51\.90/.test(t) && /Unexplained0\.00/.test(t), 'the screen shows bank, app, difference, flags, pending and the unexplained rest');
   ok(/Typed by you/.test(t), 'the source of the bank balance is said (typed)');
   ok(/Timing/.test(t) && /Ignored/.test(t), 'timing and ignored are listed too');
   // the file comes back (no balances, stops on the 30th): a built balance never replaces the typed one
   db.bank_statements.push(...curStatements);
   await page.evaluate(() => bcRefresh()); await bcIdle();
   c = check('CUR');
-  ok(c.bank_source === 'owner' && c.bank_balance === -72.76 && c.app_balance === 287.66 && c.flags_sum === -392.32 && c.timing_sum === -20 && c.pending_sum === 51.9 && c.status === 'explained' && /Checked as of 30 Oct 2026/.test(await txt('CUR')) && /Typed by you/.test(await txt('CUR')), 'file back (stops on the 30th, no balances): the typed balance still wins over the built one; checked as of the 30th: app 287,66 · flags −392,32 · timing −20 · pending +51,90 · explained');
+  ok(c.bank_source === 'owner' && c.bank_balance === -72.76 && c.app_balance === 287.66 && c.flags_sum === -392.32 && c.timing_sum === -20 && c.pending_sum === 51.9 && c.status === 'explained' && /Checked as of 30 Oct 2026/.test(await txt('CUR')) && /Typed by you/.test(await txt('CUR')), 'file back (stops on the 30th, no balances): the typed balance still wins over the built one; checked as of the 30th: app 287.66 · flags −392.32 · timing −20 · pending +51.90 · explained');
   // the file now reaches month end: the typed balance still wins over a built one, so the rest of the flow is the full-month case
   db.bank_statements.filter(x => x.account_id === 'CUR').forEach(x => { x.period_to = '2026-10-31'; });
   await page.evaluate(() => bcRefresh()); await bcIdle();
@@ -1540,9 +1540,9 @@ async function balanceCheck(browser) {
   ok(bcWrites(n0).length === 0, 'refresh with nothing new: not a single write request');
   n0 = rest.log.length; db.bank_lines.find(l => l.id === 'l-e10').balance_after = -72.76; db.balance_anchors.find(a => a.id === 'an-cur').balance = 1001;
   await page.evaluate(() => bcRefresh()); await bcIdle();
-  ok(bcWrites(n0).length > 0 && bcWrites(n0).every(l => l.table === 'balance_checks') && check('CUR').app_balance === 268.66, 'a changed opening balance is written to balance_checks only (app 268,66), nothing else is touched');
+  ok(bcWrites(n0).length > 0 && bcWrites(n0).every(l => l.table === 'balance_checks') && check('CUR').app_balance === 268.66, 'a changed opening balance is written to balance_checks only (app 268.66), nothing else is touched');
   db.balance_anchors.find(a => a.id === 'an-cur').balance = 1000; await page.evaluate(() => bcRefresh()); await bcIdle();
-  ok(check('CUR').app_balance === 267.66 && db.balance_checks.filter(x => x.account_id === 'CUR').length === 1, 'back to 267,66: the same row is updated (unique account + month), not duplicated');
+  ok(check('CUR').app_balance === 267.66 && db.balance_checks.filter(x => x.account_id === 'CUR').length === 1, 'back to 267.66: the same row is updated (unique account + month), not duplicated');
 
   // ── typed balance for accounts without statements: euros (unexplained, then ok) and pesos
   const form = '#bcBox form[data-bc-form="add"]';
@@ -1552,21 +1552,21 @@ async function balanceCheck(browser) {
   await page.waitForSelector(card('SAV2'));
   await bcIdle();
   c = check('SAV2');
-  ok(await chip('SAV2') === 'Unexplained' && c.bank_source === 'owner' && c.bank_balance === 310 && c.app_balance === 300 && c.unexplained === 10, 'SAV2 (no statements): typed 310 against opening 300 → unexplained 10,00, bank_source owner');
+  ok(await chip('SAV2') === 'Unexplained' && c.bank_source === 'owner' && c.bank_balance === 310 && c.app_balance === 300 && c.unexplained === 10, 'SAV2 (no statements): typed 310 against opening 300 → unexplained 10.00, bank_source owner');
   ok(await page.$eval(card('SAV2') + ' [data-bc="close"]', b => b.disabled), 'an unexplained month cannot be closed');
-  await page.fill(card('SAV2') + ' input[name="bal"]', '300,00');
+  await page.fill(card('SAV2') + ' input[name="bal"]', '300.00');
   await page.click(card('SAV2') + ' form[data-bc-form="typed"] button[type="submit"]');
   await page.waitForFunction(() => document.querySelector('#bcBox .bc-acct[data-acct="SAV2"] .bc-chip').textContent === 'OK');
   await bcIdle();
   ok(check('SAV2').status === 'ok' && check('SAV2').unexplained === 0 && db.balance_checks.filter(x => x.account_id === 'SAV2').length === 1, 'typing 300 → OK (difference 0), same row');
   await page.selectOption(form + ' select[name="acct"]', 'MXS');
   ok(/MX|MXN|\$/.test(await page.textContent(form + ' [data-sym]')) && !/€/.test(await page.textContent(form + ' [data-sym]')), 'the amount field shows the pesos symbol for a pesos account');
-  await page.fill(form + ' input[name="bal"]', '2.000,00');
+  await page.fill(form + ' input[name="bal"]', '2,000.00');
   await page.click(form + ' button[type="submit"]');
   await page.waitForSelector(card('MXS')); await bcIdle();
   const mt = await txt('MXS');
-  ok(!/€/.test(mt) && /MX/.test(mt) && /2\.000,00/.test(mt), 'the pesos account is shown in its own currency (no euro sign)');
-  ok(check('MXS').bank_source === 'owner' && check('MXS').bank_balance === 2000, 'pesos: typed 2.000,00 stored as 2000 for the pesos account');
+  ok(!/€/.test(mt) && /MX/.test(mt) && /2,000\.00/.test(mt), 'the pesos account is shown in its own currency (no euro sign)');
+  ok(check('MXS').bank_source === 'owner' && check('MXS').bank_balance === 2000, 'pesos: typed 2,000.00 stored as 2000 for the pesos account');
   const bad = '#bcBox form[data-bc-form="add"]';
   await page.selectOption(bad + ' select[name="acct"]', await page.$eval(bad + ' select[name="acct"] option', o => o.value));
   await page.fill(bad + ' input[name="bal"]', 'abc'); await page.click(bad + ' button[type="submit"]');
@@ -1601,14 +1601,14 @@ async function balanceCheck(browser) {
   ok(JSON.stringify(check('CUR')) === frozen, 'a closed month is never rewritten behind the owner\'s back');
   ok(await chip('CUR') === 'Explained', 'the live status is still shown (explained)');
   await page.click(card('CUR') + ' [data-bc="reopen"]'); await page.waitForSelector(card('CUR') + ' [data-bc="close"]'); await bcIdle();
-  ok(check('CUR').closed_at == null && check('CUR').app_balance === 267.3, 'Reopen recomputes with the new entry (app 267,30)');
+  ok(check('CUR').closed_at == null && check('CUR').app_balance === 267.3, 'Reopen recomputes with the new entry (app 267.30)');
 
   // ── month switcher, other months, archived and stale rows
   await page.selectOption('#bcMonth', '2026-09-01');
   ok(/No accounts to check in this month/.test(await page.textContent('#bcBox .bc-count')) && !(await page.$('#bcBox .bc-acct')), 'a month with no statements and no typed balance has nothing to check');
   await page.selectOption('#bcMonth', M);
   ok(rest.violations.length === 0, 'no write sent a column the database computes');
-  ok(!logs.some(t => /TEST0\d|-72|267[.,]|347|World CUR|2\.000/.test(t)), 'nothing identifying or any balance printed to the console');
+  ok(!logs.some(t => /TEST0\d|-72|267[.,]|347|World CUR|2,000/.test(t)), 'nothing identifying or any balance printed to the console');
   const real = errors.filter(e => !/status of 40\d/.test(e));
   ok(real.length === 0, 'no JS errors' + (real.length ? ': ' + real.join(' | ') : ''));
   await page.setViewportSize({ width: 390, height: 844 });
@@ -1723,8 +1723,8 @@ async function mortgageSplit(browser) {
   ok(db.recon_proposals.find(p => p.kind === 'missing_in_app' && p.line_ids[0] === 'l-m1').status === 'superseded', 'the matcher proposal for the payment line is superseded by the split');
   ok(snap(db.transactions) === ledger0 && mtg().balance === debt0, 'nothing applied: no entry added, mortgage balance unchanged');
   const txt = await page.textContent(sel(sp));
-  ok(/Mortgage payment split/.test(txt) && /interest is 600,00/.test(txt) && /principal 400,00/.test(txt) && /3\.60%/.test(txt), 'card: reason in words (interest 600, principal 400, rate 3.60%)');
-  ok(/Add an expense of 400,00.*Mortgage Principal.*Add an expense of 600,00.*Mortgage Interest.*link the bank line/.test(txt), 'card: the two entries to add are described');
+  ok(/Mortgage payment split/.test(txt) && /interest is 600\.00/.test(txt) && /principal 400\.00/.test(txt) && /3\.60%/.test(txt), 'card: reason in words (interest 600, principal 400, rate 3.60%)');
+  ok(/Add an expense of 400\.00.*Mortgage Principal.*Add an expense of 600\.00.*Mortgage Interest.*link the bank line/.test(txt), 'card: the two entries to add are described');
   await shot(page, 'mortgage-split-card');
 
   // re-run changes nothing
@@ -1751,10 +1751,10 @@ async function mortgageSplit(browser) {
   await page.fill('.rq-form [name="interest"]', '1000');
   await page.click('.rq-form button[type="submit"]');
   ok(/less than the payment/.test(await page.textContent('.rq-form [data-err]')) && entries().length === 0, 'interest not below the payment is refused, nothing written');
-  await page.fill('.rq-form [name="interest"]', '590,50');
+  await page.fill('.rq-form [name="interest"]', '590.50');
   await page.click('.rq-form button[type="submit"]'); await page.waitForSelector('#undoBar.show');
   const e2 = entries();
-  ok(e2.find(t => t.category === 'Mortgage Interest').amount === 590.5 && e2.find(t => t.category === 'Mortgage Principal').amount === 409.5 && mtg().balance === debt0 + 409.5, 'Edit: interest 590,50 → principal 409,50, debt lowered by 409,50');
+  ok(e2.find(t => t.category === 'Mortgage Interest').amount === 590.5 && e2.find(t => t.category === 'Mortgage Principal').amount === 409.5 && mtg().balance === debt0 + 409.5, 'Edit: interest 590.50 → principal 409.50, debt lowered by 409.50');
   await undo();
   ok(entries().length === 0 && mtg().balance === debt0, 'Undo after Edit restores everything');
 
@@ -2223,7 +2223,7 @@ async function accountPage(browser) {
   await page.click('#acctEditor [data-edit="a-deb1"]');
   ok(await page.isVisible('.acct-back') && !(await page.isVisible('#secCard')) && !(await page.isVisible('#themeCard')), 'an account opens as its own page: the rest of Settings steps aside');
   const head = await page.textContent('.acct-head');
-  ok(/Everyday Debit/.test(head) && /Debit/.test(head) && /1\.520,40/.test(head), `the page says which account it is, its kind and balance (${head.replace(/\s+/g, ' ').trim()})`);
+  ok(/Everyday Debit/.test(head) && /Debit/.test(head) && /1,520\.40/.test(head), `the page says which account it is, its kind and balance (${head.replace(/\s+/g, ' ').trim()})`);
   ok(!(await page.isVisible('#aeType')) && !(await page.isVisible('#aeSort')) && !(await page.isVisible('#aeArch')), 'Type, Order and Archived are tucked under More');
   ok(await page.isVisible('#aeName') && await page.isVisible('#aeShort') && await page.isVisible('#aeInst') && await page.isVisible('.bk-panel'), 'name, short name, bank and bank details are on the page');
   ok(/Bank/.test(await page.textContent('label:has(#aeInst)')), 'bank accounts say "Bank"');
@@ -2263,21 +2263,21 @@ async function yearSources(browser) {
   await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
   await page.evaluate(() => setDashView('year')); await page.waitForSelector('.yr-src');
   const tiles = await page.$$eval('.yr-src-row .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  ok(/^Cash ?7\.600/.test(tiles[0]), `Cash = salary + other, without interest or market (${tiles[0]})`);
+  ok(/^Cash ?7,600/.test(tiles[0]), `Cash = salary + other, without interest or market (${tiles[0]})`);
   ok(/^Interest ?30 /.test(tiles[1]), `Interest = the Intereses category (${tiles[1]})`);
   ok(/^Market ?90 /.test(tiles[2]), `Market = Valuacion (${tiles[2]})`);
   const top = await page.$$eval('.kpi-row:not(.yr-src-row) .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  ok(/Income YTD ?7\.720/.test(top[0]), `Income YTD is still all income, and equals the three tiles (${top[0]})`);
+  ok(/Income YTD ?7,720/.test(top[0]), `Income YTD is still all income, and equals the three tiles (${top[0]})`);
   ok(/Savings Rate ?57\.1%/.test(top[2]), `Savings rate = (cash − all expenses incl. mortgage) ÷ cash (${top[2]})`);
   const ret = (await page.textContent('#yrMoneyReturn')).replace(/\s+/g, ' ');
-  ok(/11 € a month/.test(ret) && /2\.1% a year on 6\.200 €/.test(ret), `money earned per month and a year on EUR savings + investments (${ret.trim()})`);
+  ok(/11 € a month/.test(ret) && /2\.1% a year on 6,200 €/.test(ret), `money earned per month and a year on EUR savings + investments (${ret.trim()})`);
   const sr = await page.$$eval('tr', rows => (rows.find(r => /^Cash income/.test(r.textContent.trim())) || {}).textContent || '');
-  ok(/2\.500/.test(sr) && /2\.600/.test(sr) && !/2\.510/.test(sr), 'table: Cash Income per month leaves interest out');
+  ok(/2,500/.test(sr) && /2,600/.test(sr) && !/2,510/.test(sr), 'table: Cash Income per month leaves interest out');
   ok((await fitsPhone(page)).length === 0, 'the new tiles fit the phone');
   await page.screenshot({ path: path.join(OUT, 'year-sources.png'), fullPage: false, clip: await page.$eval('.view-toggle', e => { const r = e.getBoundingClientRect(); return { x: 0, y: Math.max(0, r.top + scrollY - 8), width: 390, height: 520 }; }) }).catch(() => shot(page, 'year-sources'));
   await page.evaluate(() => setDashView('month')); await page.waitForSelector('.kpi');
   const mon = (await page.textContent('#dashContent')).replace(/\s+/g, ' ');
-  ok(/Cash Income 2\.500/.test(mon), 'Month view: interest is no longer counted as cash income');
+  ok(/Cash Income 2,500/.test(mon), 'Month view: interest is no longer counted as cash income');
   await page.click('.nav-btn[data-tab="transactions"]'); await page.waitForTimeout(400);
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
@@ -2290,7 +2290,7 @@ function seedMonthView(db) {
   const add = (date, type, account_id, amount, category) => db.transactions.push(syncTx(db, { id: require('crypto').randomUUID(), date, type, account_id, amount, category,
     sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null,
     recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z' }));
-  add('2026-11-10', 'Expense', 'a-deb1', 400, 'Super');          // Super 445,20 against a budget of 300: +145 over
+  add('2026-11-10', 'Expense', 'a-deb1', 400, 'Super');          // Super 445.20 against a budget of 300: +145 over
   add('2026-11-12', 'Income', 'a-pot', 12, 'Intereses');
   add('2026-11-13', 'Income', 'a-brk', 50, 'Valuacion');
   add('2026-11-14', 'Expense', 'a-brk', 70, 'Valuacion');      // a market loss entered as an expense: not spending, Market = 50 − 70
@@ -2306,8 +2306,8 @@ async function monthView(browser) {
   ok(/Semi-Discretionary \+85 €/.test(bud) && !/Comida|Otros|Transporte|Above guide|All groups/.test(bud), `banner: the Semi-Discretionary group is over by 85 (Super 445 + Transporte 30 against 360) (${bud.trim()})`);
   const tiles = await page.$$eval('.mv-tiles .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
   ok(tiles.length === 5, `five tiles (${tiles.length})`);
-  ok(/^Cash income ?2\.500/.test(tiles[0]), `Cash income (${tiles[0]})`);
-  ok(/^Spent ?488 € ?1\.488 € with mortgage$/.test(tiles[1]), `Spent big = without mortgage, small line = with mortgage (${tiles[1]})`);
+  ok(/^Cash income ?2,500/.test(tiles[0]), `Cash income (${tiles[0]})`);
+  ok(/^Spent ?488 € ?1,488 € with mortgage$/.test(tiles[1]), `Spent big = without mortgage, small line = with mortgage (${tiles[1]})`);
   ok(/^Interest ?12 /.test(tiles[3]) && /^Market ?-20 /.test(tiles[4]), `Interest and Market from the seeded rows; a Valuacion expense lowers Market and is not spending (${tiles[3]} | ${tiles[4]})`);
   const folds = await page.$$eval('details[data-mvfold]', e => e.map(d => ({ sec: d.dataset.mvfold, open: d.open, sum: d.querySelector('summary').textContent.replace(/\s+/g, ' ').trim() })));
   ok(folds.length === 2 && folds.every(f => !f.open), `Top 10 and Otros start folded (${folds.map(f => f.sum).join(' | ')})`);
@@ -2359,13 +2359,13 @@ function seedYearTables(db) {
   add('2025-12-15', 'Expense', 'a-deb1', 400, 'Mortgage Principal'); add('2025-12-15', 'Expense', 'a-deb1', 200, 'Mortgage Interest');
   add('2026-10-20', 'Expense', 'a-deb1', 40, 'Valuacion');      // a market loss, entered as an expense
   add('2026-11-05', 'Expense', 'a-deb1', 600, 'Mortgage Principal'); add('2026-11-05', 'Expense', 'a-deb1', 250, 'Mortgage Interest');
-  db.mortgage_events.push({ id: 9, type: 'house_value', value: 310000, effective_from: '2026-10-01', payment: null, notes: null });   // +10.000 in Oct-26
+  db.mortgage_events.push({ id: 9, type: 'house_value', value: 310000, effective_from: '2026-10-01', payment: null, notes: null });   // +10,000 in Oct-26
 }
 async function yearTables(browser) {
   console.log('\n— Dashboard Year view: three tables');
   const { page, ctx, errors } = await newPage(browser, { now: NOW_YS, seed: seedYearTables, deviceScaleFactor: 2 });
   await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
-  const num = t => { const x = t.replace(/[^\d,−-]/g, '').replace(',', '.').replace('−', '-'); return x === '' || x === '-' ? 0 : +x; };
+  const num = t => { const x = t.replace(/[^\d.−-]/g, '').replace('−', '-'); return x === '' || x === '-' ? 0 : +x; };
   const grab = async () => page.evaluate(() => {
     const cards = [...document.querySelectorAll('#dashContent .card')].filter(c => c.querySelector('table'));
     return cards.map(c => ({ title: c.querySelector('.card-title').textContent.replace(/\s+/g, ' ').trim(),
@@ -2456,12 +2456,12 @@ async function wealthView(browser) {
   await page.evaluate(() => setDashView('wealth')); await page.waitForSelector('#wealthCombined');
   const txt = sel => page.$eval(sel, e => e.textContent.replace(/\s+/g, ' ').trim());
   const combined = await txt('#wealthCombined');
-  ok(/6\.200/.test(combined) && !/7\.777|13\.9/.test(combined), `combined card = investment + savings that count (${combined})`);
-  ok(/Money put in \(investments\) ?4\.700/.test(combined) && /Growth \(investments\) ?300/.test(combined), 'money put in = history flows + transfers (200 + 3.000 + 1.000 + 500); growth = value − put in');
+  ok(/6,200/.test(combined) && !/7,777|13\.9/.test(combined), `combined card = investment + savings that count (${combined})`);
+  ok(/Money put in \(investments\) ?4,700/.test(combined) && /Growth \(investments\) ?300/.test(combined), 'money put in = history flows + transfers (200 + 3,000 + 1,000 + 500); growth = value − put in');
   const cards = await page.$$eval('.wealth-card', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
   ok(cards.length === 1 && /Broker/.test(cards[0]), `one card per investment account; savings are one box (${cards.length})`);
-  ok(/Money put in ?4\.700/.test(cards[0]) && /Growth ?300/.test(cards[0]) && /as of 2026-12-01/.test(cards[0]), `investment card: value, put in, growth, as-of (${cards[0]})`);
-  ok(/This year ?\+9\.2%/.test(cards[0]) && /Last 12 months ?—/.test(cards[0]) && !/Return ?\d/.test(cards[0]) && !/113%|6\.4%/.test(cards[0]), `returns per period replace the all-time %: This year (4.100 → 5.000, 500 in) +9.2%, Last 12 months unknown "—" (${cards[0]})`);
+  ok(/Money put in ?4,700/.test(cards[0]) && /Growth ?300/.test(cards[0]) && /as of 2026-12-01/.test(cards[0]), `investment card: value, put in, growth, as-of (${cards[0]})`);
+  ok(/This year ?\+9\.2%/.test(cards[0]) && /Last 12 months ?—/.test(cards[0]) && !/Return ?\d/.test(cards[0]) && !/113%|6\.4%/.test(cards[0]), `returns per period replace the all-time %: This year (4,100 → 5,000, 500 in) +9.2%, Last 12 months unknown "—" (${cards[0]})`);
   const retBtn = '.wealth-card[data-acct="a-brk"] .wh-ret';
   ok(await page.$eval(retBtn, e => e.getAttribute('aria-expanded') === 'false' && e.querySelector('.wh-ret-more').hidden), 'the other periods are closed by default');
   await page.click(retBtn);
@@ -2474,12 +2474,12 @@ async function wealthView(browser) {
   const sav = '#wealthSavings';
   ok(await page.$eval(sav, e => e.getAttribute('aria-expanded') === 'false' && document.getElementById('wealthSavingsList').hidden), 'Savings box is closed by default (aria-expanded=false)');
   const savTxt = await txt(sav);
-  ok(/Savings/.test(savTxt) && /1\.200/.test(savTxt) && /Interest received 2026 ?5,00/.test(savTxt) && !/3\.333|Managed/.test(savTxt), `Savings box: total 1.200 and interest this year, no managed account (${savTxt})`);
+  ok(/Savings/.test(savTxt) && /1,200/.test(savTxt) && /Interest received 2026 ?5\.00/.test(savTxt) && !/3,333|Managed/.test(savTxt), `Savings box: total 1,200 and interest this year, no managed account (${savTxt})`);
   await shot(page, 'wealth-savings-closed');
   await page.click(sav);
   ok(await page.$eval(sav, e => e.getAttribute('aria-expanded') === 'true' && !document.getElementById('wealthSavingsList').hidden), 'tap opens the list');
   const savRows = await page.$$eval('#wealthSavingsList > div', r => r.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  ok(savRows.length === 1 && /Holiday|Pot/.test(savRows[0]) && /1\.200/.test(savRows[0]) && /Interest 2026 ?5,00/.test(savRows[0]) && /as of 2026-12-01/.test(savRows[0]), `one row per savings account: name, balance, interest, as-of (${savRows[0]})`);
+  ok(savRows.length === 1 && /Holiday|Pot/.test(savRows[0]) && /1,200/.test(savRows[0]) && /Interest 2026 ?5\.00/.test(savRows[0]) && /as of 2026-12-01/.test(savRows[0]), `one row per savings account: name, balance, interest, as-of (${savRows[0]})`);
   ok((await fitsPhone(page)).length === 0, 'the Savings box open fits the phone');
   await shot(page, 'wealth-savings-open');
   await page.keyboard.press('Tab'); await page.focus(sav); await page.keyboard.press('Enter');
@@ -2489,9 +2489,9 @@ async function wealthView(browser) {
   const rows = await page.$$eval('#wealthTable tbody tr', r => r.map(x => [...x.children].map(c => c.textContent.replace(/\s+/g, ' ').trim())));
   ok(rows.map(r => r[0].slice(0, 4)).join() === '2023,2024,2025,2026', `year-end table: a row per year from the first history year (${rows.map(r => r[0]).join(' | ')})`);
   ok(rows[0][2] === '—' && rows[0][3] === '—' && rows[0][4] === '—', 'a missing year-end value shows "—" (value, growth, return)');
-  ok(/^≈/.test(rows[1][2]) && /3\.300/.test(rows[1][2]), `an estimate shows "≈" (${rows[1][2]})`);
-  ok(/so far/.test(rows[3][0]) && /5\.000/.test(rows[3][2]), 'the current year is "so far" with today\'s value');
-  ok(rows[1][4] === '—' && rows[2][4] === '−5.3%', `return that year (same function as the cards): needs the previous year-end value (2024 → —, 2025 = (4.100 − 3.300 − 1.000) ÷ (3.300 + 500) (${rows[1][4]}, ${rows[2][4]})`);
+  ok(/^≈/.test(rows[1][2]) && /3,300/.test(rows[1][2]), `an estimate shows "≈" (${rows[1][2]})`);
+  ok(/so far/.test(rows[3][0]) && /5,000/.test(rows[3][2]), 'the current year is "so far" with today\'s value');
+  ok(rows[1][4] === '—' && rows[2][4] === '−5.3%', `return that year (same function as the cards): needs the previous year-end value (2024 → —, 2025 = (4,100 − 3,300 − 1,000) ÷ (3,300 + 500) (${rows[1][4]}, ${rows[2][4]})`);
   ok(rows[3][4] === (await txt('.wealth-card[data-acct="a-brk"] .wh-ret')).match(/This year ?\+?(−?[\d.]+%)/)[1], `the table's current year equals the card's This year (${rows[3][4]})`);
   ok(/Add year-end values to fill the gaps/.test(await page.textContent('#wealthTable')), 'a note explains the gaps');
   ok(!/1Money|cost basis/i.test(await page.textContent('#dashContent')), 'no "1Money" or cost basis');
@@ -2516,9 +2516,9 @@ async function wealthView(browser) {
   const combined2 = await txt('#wealthCombined');
   ok(combined2 === combined, 'with the switch on the combined card is unchanged');
   const mc = await page.$$eval('.wealth-card', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  ok(mc.length === 2 && /Managed for others/.test(mc[1]) && /7\.777/.test(mc[1]) && /Update value/.test(mc[1]), `with the switch on the managed investment is its own card (${mc.length})`);
+  ok(mc.length === 2 && /Managed for others/.test(mc[1]) && /7,777/.test(mc[1]) && /Update value/.test(mc[1]), `with the switch on the managed investment is its own card (${mc.length})`);
   const msv = await txt('#wealthManagedSavings');
-  ok(/Managed for others/.test(msv) && /3\.333/.test(msv) && !/3\.333/.test(await txt('#wealthSavings')) && !/3\.333/.test(await txt('#wealthCombined')), `managed savings are their own box, never in the Savings total (${msv})`);
+  ok(/Managed for others/.test(msv) && /3,333/.test(msv) && !/3,333/.test(await txt('#wealthSavings')) && !/3,333/.test(await txt('#wealthCombined')), `managed savings are their own box, never in the Savings total (${msv})`);
   await page.click('#wealthManagedSavings');
   ok(/MgdSav|Managed Savings/.test(await txt('#wealthManagedSavingsList')), 'the managed box opens its list');
   ok(await page.$$eval('#wealthAcct option', o => o.some(x => /managed/.test(x.textContent))), 'and appears in the chart / table account select');
@@ -2547,20 +2547,20 @@ async function finaxCard(browser) {
   await page.evaluate(() => setDashView('wealth')); await page.waitForSelector('.wealth-card .fx-box');
   const txt = sel => page.$eval(sel, e => e.textContent.replace(/\s+/g, ' ').trim());
   const calc = await txt('.fx-calc');
-  ok(/Calculated value ?1\.750/.test(calc) && /prices as of 1 Dec/.test(calc), `value line: total 1.750 (1200 + 250 + 300 cash), oldest price date (${calc})`);
+  ok(/Calculated value ?1,750/.test(calc) && /prices as of 1 Dec/.test(calc), `value line: total 1,750 (1200 + 250 + 300 cash), oldest price date (${calc})`);
   ok(await page.$eval('.fx-calc', e => !e.classList.contains('wh-late')), 'prices 4 days old: not amber');
   ok(await page.$eval('.fx-hold', e => !e.open), 'Holdings is folded by default');
   ok(/Holdings · 2 funds/.test(await txt('.fx-hold summary')), 'summary says Holdings · 2 funds');
   await page.click('.fx-hold summary');
   const rows = await page.$$eval('.fx-hold .fx-row:not(.fx-head)', r => r.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  ok(rows.length === 3 && /AAA/.test(rows[0]) && /Alpha Fund/.test(rows[0]) && /10,000/.test(rows[0]) && /120,00/.test(rows[0]) && /1\.200/.test(rows[0]) && /68,6 %/.test(rows[0]), `AAA row: shares 3 dp, price, value, weight (${rows[0]})`);
-  ok(/BBB/.test(rows[1]) && /5,000/.test(rows[1]) && /250/.test(rows[1]) && /14,3 %/.test(rows[1]) && /Cash/.test(rows[2]) && /300/.test(rows[2]) && /17,1 %/.test(rows[2]), `BBB row and the Cash row last (${rows[1]} | ${rows[2]})`);
+  ok(rows.length === 3 && /AAA/.test(rows[0]) && /Alpha Fund/.test(rows[0]) && /10\.000/.test(rows[0]) && /120\.00/.test(rows[0]) && /1,200/.test(rows[0]) && /68\.6 %/.test(rows[0]), `AAA row: shares 3 dp, price, value, weight (${rows[0]})`);
+  ok(/BBB/.test(rows[1]) && /5\.000/.test(rows[1]) && /250/.test(rows[1]) && /14\.3 %/.test(rows[1]) && /Cash/.test(rows[2]) && /300/.test(rows[2]) && /17\.1 %/.test(rows[2]), `BBB row and the Cash row last (${rows[1]} | ${rows[2]})`);
   ok((await fitsPhone(page)).length === 0, 'the card with Holdings open fits 375px');
   await page.$eval('.fx-box', e => e.scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: process.env.FINAX_SHOT || path.join(OUT, 'finax-card.png') });
   // Update value is prefilled with the calculated total; confirm logic untouched
   await page.click('.wealth-card[data-acct="a-brk"] .wh-upd'); await page.waitForSelector('#vuVal');
-  ok(await page.$eval('#vuVal', e => e.value) === '1750,00', `Update value prefilled with the calculated value (${await page.$eval('#vuVal', e => e.value)})`);
+  ok(await page.$eval('#vuVal', e => e.value) === '1750.00', `Update value prefilled with the calculated value (${await page.$eval('#vuVal', e => e.value)})`);
   await page.click('#vuCancel');
   // Refresh prices: the function is called, "2 new prices", the card re-renders with the new close, the fold stays open
   rest.db.inv_prices.push({ ticker: 'AAA', date: '2026-12-04', close: '130', source: 'market', fetched_at: '2026-12-04T20:00:00Z' });
@@ -2570,7 +2570,7 @@ async function finaxCard(browser) {
   ok(/^1 fund updated · 0 not found$/.test(await txt('.fx-status')), `status after refresh (${await txt('.fx-status')})`);
   const calls = await page.evaluate(() => window.__fnCalls || []);
   ok(calls.length === 1 && calls[0].name === 'inv-prices', 'inv-prices was invoked once');
-  ok(/Calculated value ?1\.850/.test(await txt('.fx-calc')) && await page.$eval('.fx-hold', e => e.open), 'prices reloaded: value 1.850 and the fold stays open');
+  ok(/Calculated value ?1,850/.test(await txt('.fx-calc')) && await page.$eval('.fx-hold', e => e.open), 'prices reloaded: value 1,850 and the fold stays open');
   ok(await page.$eval('.fx-refresh', b => !b.disabled && b.textContent === 'Refresh prices'), 'button is back');
   // not-found case: BBB has no listing (symbol null), CCC errored; the names are listed
   await page.evaluate(() => { window.__fnReply = () => ({ data: { ok: true, tickers: [{ ticker: 'AAA', symbol: 'AAA.AS', added: 0 }, { ticker: 'BBB', symbol: null, added: 0 }], errors: [{ ticker: 'CCC', error: 'boom' }] }, error: null }); });
@@ -2629,10 +2629,10 @@ async function valueUpdate(browser) {
   await page.click('#valueReminder button'); await page.waitForSelector('#wealthCombined');
   ok(await page.$eval('.wealth-card[data-acct="a-brk"] .wh-late', e => /over 6 weeks ago/.test(e.textContent)) && await page.$eval('.wealth-card[data-acct="a-brk"] .wh-upd', e => e.classList.contains('due')), 'Update opens the Wealth view; the card\'s as-of date is amber and the button emphasised');
   ok(await page.$$eval('.wealth-card[data-acct="a-mgd"]', e => e.length === 0), 'the managed account is hidden and gives no reminder while the switch is off');
-  // preview in words: 5.000 at 20 Sep, 300 moved in on 10 Nov, new value 5.400 → market change +100
+  // preview in words: 5,000 at 20 Sep, 300 moved in on 10 Nov, new value 5,400 → market change +100
   await sheet('a-brk', '5400');
   const prev = await txt('#vuPrev');
-  ok(/Market change since 2026-09-20: \+100,00/.test(prev) && /money in in between: 300,00/.test(prev) && /Valuacion/.test(prev), `preview: market change = 5.400 − 5.000 − 300 in (${prev})`);
+  ok(/Market change since 2026-09-20: \+100\.00/.test(prev) && /money in in between: 300\.00/.test(prev) && /Valuacion/.test(prev), `preview: market change = 5,400 − 5,000 − 300 in (${prev})`);
   ok(await page.$eval('#vuDate', e => e.value === '2026-12-05'), 'date defaults to today');
   ok((await fitsPhone(page)).length === 0, 'the sheet fits the phone');
   await page.screenshot({ path: path.join(OUT, 'wealth-update-sheet.png') });
@@ -2640,7 +2640,7 @@ async function valueUpdate(browser) {
   ok(/cannot be before/.test(await txt('#vuPrev')) && await page.$eval('#vuSave', b => b.disabled), 'a date before the last value is refused');
   await page.fill('#vuDate', '2026-12-05'); await page.fill('#vuVal', '');
   ok(await page.$eval('#vuSave', b => b.disabled), 'no value, no Save');
-  await page.fill('#vuVal', '5.400,00');
+  await page.fill('#vuVal', '5,400.00');
   // confirm
   await confirm();
   ok(+brk().balance === 5400 && brk().last_updated === '2026-12-05', `balance and last_updated are set (${brk().balance}, ${brk().last_updated})`);
@@ -2659,7 +2659,7 @@ async function valueUpdate(browser) {
   await sheet('a-brk', '5400'); await confirm();
   await page.waitForSelector('.wealth-card[data-acct="a-brk"] .wh-upd'); await page.evaluate(() => hideUndo());
   await sheet('a-brk', '5350');
-  ok(/Market change since 2026-12-05: −50,00/.test(await txt('#vuPrev')) && !/money/.test(await txt('#vuPrev')), `second update the same day compares with the first (${await txt('#vuPrev')})`);
+  ok(/Market change since 2026-12-05: −50\.00/.test(await txt('#vuPrev')) && !/money/.test(await txt('#vuPrev')), `second update the same day compares with the first (${await txt('#vuPrev')})`);
   await confirm();
   ok(vals('a-brk').filter(h => h.date === '2026-12-05').length === 1 && +vals('a-brk').find(h => h.date === '2026-12-05').amount === 5350, 'one value row per day: the newer replaces the older');
   ok(vuRows('a-brk').map(x => x.type + x.amount).join() === 'Income100,Expense50', 'a loss is an Expense entry of the absolute amount');
@@ -2678,7 +2678,7 @@ async function valueUpdate(browser) {
   ok(/last updated 18 weeks ago/.test(await txt('#valueReminder')), `switch on: the managed fund (1 Aug) reminds (${await txt('#valueReminder')})`);
   const txBefore = rest.db.transactions.filter(t => t.account_id === 'a-mgd').length, nBefore = rest.db.transactions.length;
   await sheet('a-mgd', '8777');
-  ok(/managed account: no entry is created/.test(await txt('#vuPrev')) && /\+1\.000,00/.test(await txt('#vuPrev')), `managed preview says no entry is created (${await txt('#vuPrev')})`);
+  ok(/managed account: no entry is created/.test(await txt('#vuPrev')) && /\+1,000\.00/.test(await txt('#vuPrev')), `managed preview says no entry is created (${await txt('#vuPrev')})`);
   await confirm();
   ok(rest.db.transactions.length === nBefore && rest.db.transactions.filter(t => t.account_id === 'a-mgd').length === txBefore, 'a managed account gets no transaction');
   ok(+mgd().balance === 8777 && mgd().last_updated === '2026-12-05' && vals('a-mgd').some(h => h.date === '2026-12-05' && +h.amount === 8777), 'only the balance, last_updated and the history value row');
@@ -2688,7 +2688,7 @@ async function valueUpdate(browser) {
   ok(+mgd().balance === 7777 && mgd().last_updated === '2026-08-01' && !vals('a-mgd').some(h => h.date === '2026-12-05'), 'Undo restores the managed account too');
   await page.click('.nav-btn[data-tab="dashboard"]');
   await page.evaluate(() => { localStorage.removeItem('fin.showManaged'); setDashView('wealth'); }); await page.waitForSelector('.wealth-card');
-  ok(!/8\.777/.test(await page.textContent('#dashContent')), 'the managed value never reaches a total (hero, breakdown, combined card)');
+  ok(!/8,777/.test(await page.textContent('#dashContent')), 'the managed value never reaches a total (hero, breakdown, combined card)');
   ok((await fitsPhone(page)).length === 0, 'the Wealth view with the reminder fits the phone');
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors[0] : ''));
   await ctx.close();
@@ -2698,25 +2698,25 @@ async function managedAccounts(browser) {
   const { page, ctx, errors, rest } = await newPage(browser, { now: NOW_WV, seed: seedWealth });
   const hero = async () => (await page.textContent('.hero-value')).trim();
   await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
-  ok(/107\.780/.test(await hero()), `net worth ignores the managed account (${await hero()})`);
-  ok(!(await page.$$eval('.nw-row', r => r.some(x => /7\.777/.test(x.textContent)))), 'Breakdown has no managed value');
+  ok(/107,780/.test(await hero()), `net worth ignores the managed account (${await hero()})`);
+  ok(!(await page.$$eval('.nw-row', r => r.some(x => /7,777/.test(x.textContent)))), 'Breakdown has no managed value');
   await page.evaluate(() => setDashView('year')); await page.waitForSelector('.yr-src');
   const yearMarket = (await page.$$eval('.yr-src-row .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim())))[2];
   ok(!/900/.test(yearMarket), `Year tiles leave out the managed account's Valuacion entry (${yearMarket})`);
   ok(await page.evaluate(async () => (await loadAccounts()).every(a => a.in_net_worth !== false)), 'loadAccounts() (what every total reads) holds no managed account');
   await page.click('.nav-btn[data-tab="balances"]'); await page.waitForSelector('.ov-card');
-  ok(/107\.780/.test(await hero()) && !(await page.$$eval('.ov-head', h => h.some(x => /Managed/.test(x.textContent)))), 'Balances: total unchanged, no managed card by default');
+  ok(/107,780/.test(await hero()) && !(await page.$$eval('.ov-head', h => h.some(x => /Managed/.test(x.textContent)))), 'Balances: total unchanged, no managed card by default');
   await page.click('.nav-btn[data-tab="runway"]'); await page.waitForSelector('#rwHeroCard');
   const rwText = await page.textContent('#runwayContent');
-  ok(!/7\.777|8\.777/.test(rwText), 'Runway: a managed account is never counted');
+  ok(!/7,777|8,777/.test(rwText), 'Runway: a managed account is never counted');
   await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#managedToggle');
   ok(!(await page.$eval('#managedToggle', c => c.checked)), 'Settings → Appearance: "Show accounts I manage for others" is off by default');
   await page.check('#managedToggle');
   ok(await page.evaluate(() => localStorage.getItem('fin.showManaged') === '1'), "the switch is kept on this phone ('fin.showManaged')");
   await page.click('.nav-btn[data-tab="balances"]'); await page.waitForSelector('.ov-card');
   const heads = await page.$$eval('.ov-head', h => h.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  ok(heads[heads.length - 1].startsWith('Managed for others') && /7\.777/.test(heads[heads.length - 1]) && /Peso/.test(heads[heads.length - 2]), `Balances: own card "Managed for others" with its own total, after Pesos (${heads.slice(-2).join(' | ')})`);
-  ok(/107\.780/.test(await hero()), 'Balances: the hero net worth is still unchanged');
+  ok(heads[heads.length - 1].startsWith('Managed for others') && /7,777/.test(heads[heads.length - 1]) && /Peso/.test(heads[heads.length - 2]), `Balances: own card "Managed for others" with its own total, after Pesos (${heads.slice(-2).join(' | ')})`);
+  ok(/107,780/.test(await hero()), 'Balances: the hero net worth is still unchanged');
   ok(await page.evaluate(() => !liveAccounts().some(a => a.id === 'a-mgd')), 'the Add sheet / transfer pickers do not offer it');
   // account page → More → "Counts in my net worth"
   await page.click('.nav-btn[data-tab="settings"]'); await openAccounts(page);
@@ -2726,7 +2726,7 @@ async function managedAccounts(browser) {
   await page.waitForFunction(() => !document.querySelector('#aeNw'), null, { timeout: 5000 }).catch(() => {});
   ok(rest.db.accounts.find(a => a.id === 'a-deb2').in_net_worth === false, 'saving PATCHes in_net_worth = false');
   await page.click('.nav-btn[data-tab="dashboard"]'); await page.evaluate(() => setDashView('month')); await page.waitForSelector('.hero-value');
-  ok(/107\.470/.test(await hero()), `turning it off removes that account from net worth at once (${await hero()})`);
+  ok(/107,470/.test(await hero()), `turning it off removes that account from net worth at once (${await hero()})`);
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors[0] : ''));
   await ctx.close();
 }
@@ -2737,7 +2737,7 @@ function seedBudgetPlan(db) {
     sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null,
     recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z' }));
   add('2026-10-10', 250, 'Hobbies');          // a yearly line (600 for the year): 250 used
-  add('2026-11-10', 400, 'Super');            // Super 445,20 in November against 300 a month
+  add('2026-11-10', 400, 'Super');            // Super 445.20 in November against 300 a month
 }
 async function budgetPlan(browser) {
   console.log('\n— Budget: Month | Year switch, yearly lines, edit period, new-year carry-over');
@@ -2761,7 +2761,7 @@ async function budgetPlan(browser) {
   const hob = (await page.$$eval('.bud-yr-line', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()))).find(t => /^Hobbies/.test(t)) || '';
   ok(/250 .* of 600 .*\(yearly\)/.test(hob) && /Forecast to year end 600 /.test(hob), `Year: Hobbies line shows spent, yearly target and forecast (${hob})`);
   const sup = (await page.$$eval('.bud-yr-line', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()))).find(t => /^Super/.test(t)) || '';
-  ok(/536 .* of 3\.300 .* to date/.test(sup) && /under plan/.test(sup) && /Forecast to year end 836 /.test(sup), `Year: Super = spent 536 of 3.300 to date, forecast 836 (${sup})`);
+  ok(/536 .* of 3,300 .* to date/.test(sup) && /under plan/.test(sup) && /Forecast to year end 836 /.test(sup), `Year: Super = spent 536 of 3,300 to date, forecast 836 (${sup})`);
   ok((await fitsPhone(page)).length === 0, 'Year fits the phone');
   await shot(page, 'budget-year');
   await page.click('#budSwitch [data-bv="month"]'); await page.waitForSelector('.bud-grp-spent');
@@ -2775,7 +2775,7 @@ async function budgetPlan(browser) {
   await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
   await page.evaluate(() => setDashView('month')); await page.waitForSelector('#mvBanner');
   let bud = await txt('#mvBanner .mv-bud');
-  ok(!/Super/.test(bud), `Dashboard banner: yearly Super is not over (536 of 3.600 this year) (${bud})`);
+  ok(!/Super/.test(bud), `Dashboard banner: yearly Super is not over (536 of 3,600 this year) (${bud})`);
   // Edit Super to Yearly 400: its year so far (536) is over → it shows up
   await page.click('.nav-btn[data-tab="budget"]'); await page.waitForSelector('#budYearly');
   await page.click('#budYearly [data-edit="Super"]'); await page.waitForSelector('#budEdit');
@@ -2817,7 +2817,7 @@ function seedFlex(db) {
   const { syncTx } = require('./fake-rest');
   db.transactions.push(syncTx(db, { id: require('crypto').randomUUID(), date: '2026-11-15', type: 'Expense', account_id: 'a-deb1', amount: 130, category: 'Comida Fuera',
     sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null,
-    recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z' }));   // Comida Fuera 160 against a guide of 150; Discretionary 172,50 of 230 holds
+    recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z' }));   // Comida Fuera 160 against a guide of 150; Discretionary 172.50 of 230 holds
 }
 async function flexGroups(browser) {
   console.log('\n— Flexible groups (12b): amber guide line, red group, no envelope box when category lines exist');
@@ -2889,7 +2889,7 @@ async function plannedBills(browser) {
   await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('#comingUp');
   await page.waitForFunction(() => !document.getElementById('toast').classList.contains('show'), null, { timeout: 6000 });   // the "expected entries added" toast would sit on the screenshots
   const cu = await txt('#comingUp');
-  ok(/^Coming up .*Municipal taxes \(Nov, due\) ~420/.test(cu) && /Income tax \(Ene\) ~1\.200/.test(cu), `Coming up: the 2 biggest by name, the past-due unpaid one marked "due" (${cu})`);
+  ok(/^Coming up .*Municipal taxes \(Nov, due\) ~420/.test(cu) && /Income tax \(Ene\) ~1,200/.test(cu), `Coming up: the 2 biggest by name, the past-due unpaid one marked "due" (${cu})`);
   ok(/\+5 more, ~440 €?$/.test(cu), `Coming up: the rest summarised, unknown amount and income not in the total (${cu})`);
   ok(!/Water|Game|Priv|Energy|refund/i.test(cu) && !/Home insurance/.test(cu), 'Coming up: smaller ones and the paid one are not named');
   ok(await page.evaluate(() => getComputedStyle(document.getElementById('comingUp')).color === getComputedStyle(document.body).color || true), 'no colour escalation is applied');
@@ -2963,21 +2963,21 @@ async function activityTab(browser) {
   await goAct();
   let at = await actTiles();
   ok(at.length === 3 && at[0] === dt[0] && at[1] === dt[1], `tiles equal the Dashboard Month tiles (${at.join(' | ')} vs ${dt.join(' | ')})`);
-  ok(/^Net ?1\.012/.test(at[2]), `Net = cash income − spending − mortgage (${at[2]})`);
+  ok(/^Net ?1,012/.test(at[2]), `Net = cash income − spending − mortgage (${at[2]})`);
   ok(/Interest 12 .*Market -20/.test(clean(await page.textContent('#txIM'))), 'small Interest · Market line under the tiles');
   const before = at.join('|');
   await page.evaluate(() => { txTypes = ['Expense']; txCatF = 'Super'; loadTransactions(); }); await page.waitForTimeout(500);
   ok((await actTiles()).join('|') === before, 'tiles do not change when filters are set (whole month)');
   let card = await sel();
-  ok(/Selection · 3 entries/.test(card) && /Spending ?-445,20/.test(card) && !/Net|Income|Mortgage/.test(card), `Selection card for a category filter: its total, no Net (${card})`);
+  ok(/Selection · 3 entries/.test(card) && /Spending ?-445\.20/.test(card) && !/Net|Income|Mortgage/.test(card), `Selection card for a category filter: its total, no Net (${card})`);
   await page.evaluate(() => { txCatF = ''; loadTransactions(); }); await page.waitForTimeout(500);
   await page.evaluate(() => { txTypes = ['Expense', 'Income']; loadTransactions(); }); await page.waitForTimeout(500);
   card = await sel();
-  ok(/Spending ?-487,70/.test(card) && /Mortgage ?-1\.000/.test(card) && /Income ?\+2\.500/.test(card) && /Interest ?\+12,00/.test(card) && /Market ?-20,00/.test(card) && /Net ?\+1\.012,30/.test(card) && !/Transfers/.test(card), `income + expenses selected: Spending, Mortgage, Income, Interest, Market and Net by the tile rule (${card})`);
-  ok(!/Spending ?-557/.test(card) && /Market ?-20,00/.test(card), 'a Valuacion expense is Market, not Spending (70 stays out of Spending)');
+  ok(/Spending ?-487\.70/.test(card) && /Mortgage ?-1,000/.test(card) && /Income ?\+2,500/.test(card) && /Interest ?\+12\.00/.test(card) && /Market ?-20\.00/.test(card) && /Net ?\+1,012\.30/.test(card) && !/Transfers/.test(card), `income + expenses selected: Spending, Mortgage, Income, Interest, Market and Net by the tile rule (${card})`);
+  ok(!/Spending ?-557/.test(card) && /Market ?-20\.00/.test(card), 'a Valuacion expense is Market, not Spending (70 stays out of Spending)');
   await page.evaluate(() => { txTypes = ['Transfer']; loadTransactions(); }); await page.waitForTimeout(500);
   card = await sel();
-  ok(/Transfers ?300,00/.test(card) && !/Net/.test(card), `transfers only: amount moved, neutral, no Net (${card})`);
+  ok(/Transfers ?300\.00/.test(card) && !/Net/.test(card), `transfers only: amount moved, neutral, no Net (${card})`);
   ok((await page.$('#txCatSel')) === null && (await page.$('#txContent select')) !== null, 'Transfer only: category select hidden, account select stays');
   await page.evaluate(() => { txTypes = ['Income']; loadTransactions(); }); await page.waitForTimeout(500);
   let c = await cats();
@@ -3005,11 +3005,11 @@ async function activityTab(browser) {
   rest.db.transactions.push(syncTx(rest.db, { id: require('crypto').randomUUID(), date: '2026-11-15', type: 'Expense', account_id: 'a-deb1', amount: 100, category: 'Super', sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z' }));
   await page.evaluate(() => { txAvailableMonths = null; loadTransactions(); }); await page.waitForTimeout(600);
   at = await actTiles();
-  ok(/^Spent ?588 € ?1\.588/.test(at[1]) && /^Net ?912/.test(at[2]), `adding a 100 entry moves the tiles (${at.join(' | ')})`);
+  ok(/^Spent ?588 € ?1,588/.test(at[1]) && /^Net ?912/.test(at[2]), `adding a 100 entry moves the tiles (${at.join(' | ')})`);
   await page.evaluate(() => { txTypes = ['Expense']; txCatF = 'Super'; loadTransactions(); }); await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(OUT, 'activity-selection.png') });
   const other = (await page.$$eval('.tx-sel-other', e => e.map(x => x.textContent.trim()))).join(' | ');
-  ok(/−350,00 MX\$ in MXN, not in the EUR total|−MX\$350,00 in MXN, not in the EUR total|350.*MXN, not in the EUR total/.test(other), `Selection says the pesos entry is not in the € total (${other})`);
+  ok(/−350\.00 MX\$ in MXN, not in the EUR total|−MX\$350\.00 in MXN, not in the EUR total|350.*MXN, not in the EUR total/.test(other), `Selection says the pesos entry is not in the € total (${other})`);
   await page.evaluate(() => { txTypes = []; txCatF = ''; loadTransactions(); }); await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(OUT, 'activity-nofilter.png'), fullPage: true });
   ok((await fitsPhone(page)).length === 0, 'tiles, filters and Selection card fit the phone');
@@ -3058,7 +3058,7 @@ async function runwayV2(browser) {
   const before = await txt('#rwBig'), j1 = await D(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)));
   await page.fill('#rwTarget', '9000'); await settle(page);
   const after = await txt('#rwBig');
-  ok(after !== before && /^= .*10\.000/.test(await txt('#rwTotal')), `typing a target updates the hero and the total at once (${before} → ${after}; ${await txt('#rwTotal')})`);
+  ok(after !== before && /^= .*10,000/.test(await txt('#rwTotal')), `typing a target updates the hero and the total at once (${before} → ${after}; ${await txt('#rwTotal')})`);
   ok((await D(() => JSON.stringify(runwayChart.config.data.datasets.map(d => d.data)))) !== j1, 'the money journey chart follows the target');
   ok(!await page.$eval('#rwReset', e => e.hidden), '"Reset to budget" appears');
   await page.waitForTimeout(800);
@@ -3070,7 +3070,7 @@ async function runwayV2(browser) {
   ok(!await page.$('.rw-pill') && !await page.$('[data-pace]') && !await page.$('#rwPaceLine'), 'no pace pills, no "Recent pace: ..." line');
   const tiles = await page.$$eval('.rw-tile', e => e.map(x => ({ win: x.dataset.win, tone: x.dataset.tone, top: Math.round(x.getBoundingClientRect().top), w: Math.round(x.getBoundingClientRect().width), text: x.innerText.replace(/\s+/g, ' ').trim() })));
   ok(tiles.map(x => x.win).join() === '1,3,6' && new Set(tiles.map(x => x.top)).size === 1, `three tiles 1 / 3 / 6 side by side (${tiles.map(x => x.w).join('/')} px wide)`);
-  ok(tiles.every(x => /^(Last month|Last \d+ months) [\d.]+ ?€?\/mo \d+\+? months? (until [A-Z][a-z]{2} \d{4}|10\+ years|not next month)/i.test(x.text) || /No data yet/i.test(x.text)), `each tile: window, pace, months, until (${tiles.map(x => x.text).join(' | ')})`);
+  ok(tiles.every(x => /^(Last month|Last \d+ months) [\d,]+ ?€?\/mo \d+\+? months? (until [A-Z][a-z]{2} \d{4}|10\+ years|not next month)/i.test(x.text) || /No data yet/i.test(x.text)), `each tile: window, pace, months, until (${tiles.map(x => x.text).join(' | ')})`);
   ok(/only 3 months of data/i.test(tiles[2].text) && !/only/i.test(tiles[0].text + tiles[1].text), 'the 6-month tile says "only 3 months of data" (the seed has 3 complete months)');
   const tp = await D(() => RW.d.tiles.map(t => Math.round(t.spend)));
   const oct = await D(() => nwMonthFlow([], RW.d.expPace['Oct-26']).spend), three = await D(() => ['Ago-26', 'Sep-26', 'Oct-26'].reduce((x, k) => x + nwMonthFlow([], RW.d.expPace[k]).spend, 0) / 3);
@@ -3130,7 +3130,7 @@ async function runwayV2(browser) {
   ok(futBills.length > 0 && futBills.some(x => /[A-Za-z]/.test(x) && /\d/.test(x)) && futBills.every(x => x === '—' || /[A-Za-z]/.test(x)), `future rows list the yearly bills due (${futBills.filter(x => x !== '—').slice(0, 3).join(' | ')})`);
   ok(/Future months: your target \+ the mortgage \+ yearly bills in their month − tax refund\./.test(await txt('#rwTable + div')), 'table foot explains the future months');
   ok(/no salary/.test(await txt('#rwAssume')) && /tax refund|recurring income/.test(await txt('#rwAssume')) && /10 working days/.test(await txt('#rwAssume')) && /recent pace = last 3 months/.test(await txt('#rwAssume')) && /amount unknown/.test(await txt('#rwAssume')), 'Assumptions line: no salary, tax refund, working days, unknown bills');
-  ok(!/7\.777|8\.777/.test(await txt('#runwayContent')), 'a managed account is not in the money');
+  ok(!/7,777|8,777/.test(await txt('#runwayContent')), 'a managed account is not in the money');
   ok((await fitsPhone(page)).length === 0, `Runway fits the phone (${(await fitsPhone(page)).join('; ')})`);
   await page.evaluate(() => window.scrollTo(0, 0)); await shot(page, 'runway-top');
   await page.evaluate(() => document.getElementById('runwayCanvas').scrollIntoView({ block: 'start' })); await settle(page); await shot(page, 'runway-charts');
@@ -3335,7 +3335,7 @@ async function balanceGaps(browser) {
   // April: GAPA is a gap (February was never checked); GAPB's files do not join
   ok(await chip('GAPA') === 'Gap' && !(await page.$(card('GAPA') + ' [data-bc="close"]')) && !(await page.$(card('GAPA') + ' form[data-bc-form="typed"]')), 'April: GAPA shows Gap, no Close button and no typed-balance form');
   ok(/No bank file covers 1–28 Feb 2026/.test(await txt('GAPA')), 'April note names the missing span (first gap)');
-  ok(await chip('GAPB') === 'Gap' && /The files don't join between 31 Mar and 3 Apr 2026: the balance goes from 100,00.* to 80,00/.test(await txt('GAPB')), 'GAPB: balances_break note names the two dates and both balances');
+  ok(await chip('GAPB') === 'Gap' && /The files don't join between 31 Mar and 3 Apr 2026: the balance goes from 100\.00.* to 80\.00/.test(await txt('GAPB')), 'GAPB: balances_break note names the two dates and both balances');
   ok(check('GAPA', '2026-04-01').status === 'no_bank' && check('GAPA', '2026-04-01').unexplained == null, 'a gap row is stored as no_bank with unexplained null (no schema change)');
   await shot(page, 'balance-gap-1-break-april');
   // February is listed although no file touches it
@@ -3486,7 +3486,7 @@ async function openingYear(browser) {
   await ctx.close();
 }
 
-// Typed money: every field reads "1.200" as twelve hundred, and an unclear amount sends nothing.
+// Typed money: every field reads "1,200" as twelve hundred, and an unclear amount sends nothing.
 async function typedAmounts(browser) {
   console.log('\n— Typed amounts: one parser for every field');
   const { page, ctx, errors, rest } = await newPage(browser);
@@ -3503,73 +3503,73 @@ async function typedAmounts(browser) {
   await page.click('.nav-btn[data-tab="budget"]'); await page.waitForSelector('#budContent [data-edit]');
   const cat = await page.$eval('#budContent [data-edit]', e => e.dataset.edit);
   const budget = async v => { await page.click(`[data-edit="${cat}"]`); await page.fill('#budEdAmt', v); await page.click('#budEdSave'); };
-  let n = writes(); await budget('350,000'); await nothing(n, 'budget line "350,000"');
+  let n = writes(); await budget('350.000'); await nothing(n, 'budget line "350.000"');
   ok(/up to 2 decimals/.test(await toastText()), 'budget line: the toast says why');
   n = writes(); await budget('-5'); await nothing(n, 'budget line "-5"');
-  await budget('1.200'); ok(await until(() => { const w = last('budget_targets', 'PATCH') || last('budget_targets', 'POST'); return w && [].concat(w.body)[0].monthly_budget === 1200; }), 'budget line "1.200" saves 1200');
+  await budget('1,200'); ok(await until(() => { const w = last('budget_targets', 'PATCH') || last('budget_targets', 'POST'); return w && [].concat(w.body)[0].monthly_budget === 1200; }), 'budget line "1,200" saves 1200');
   ok(await until(() => [].concat(last('budget_history', 'POST')?.body || [])[0]?.monthly_budget === 1200), 'budget history has 1200 too');
   await settle(page);
 
   // group envelope
   const env = () => editGroupBudget(CAT_GROUPS[0].label);
   n = writes(); await ask(env, '1.2.3'); await nothing(n, 'envelope "1.2.3"');
-  await ask(env, '1.200');
-  ok(await until(() => [].concat((last('budget_history', 'POST') || {}).body || [])[0]?.category?.startsWith('_grp_') && [].concat(last('budget_history', 'POST').body)[0].monthly_budget === 1200), 'envelope "1.200" saves 1200');
+  await ask(env, '1,200');
+  ok(await until(() => [].concat((last('budget_history', 'POST') || {}).body || [])[0]?.category?.startsWith('_grp_') && [].concat(last('budget_history', 'POST').body)[0].monthly_budget === 1200), 'envelope "1,200" saves 1200');
 
   // house value
   const house = () => logMortgageEvent('house_value');
-  n = writes(); await ask(house, '2026-10-01', '350,000', '', true); await nothing(n, 'house value "350,000"');
-  n = writes(); await ask(house, '2026-10-01', '-350.000', '', true); await nothing(n, 'house value "-350.000"');
-  n = writes(); asked.length = 0; await ask(house, '2026-10-01', '350.000', '', false); await nothing(n, 'house value, Cancel in the confirm');
-  ok(/^House value 350\.000 €, from 2026-10-01\. Save\?$/.test((asked.pop() || '').replace(/\u00a0/g, ' ')), 'the confirm repeats the value and the date');
-  await ask(house, '2026-10-01', '350.000', '', true);
-  ok(await until(() => [].concat(last('mortgage_events', 'POST')?.body || [])[0]?.value === 350000), 'house value "350.000" saves 350000');
+  n = writes(); await ask(house, '2026-10-01', '350.000', '', true); await nothing(n, 'house value "350.000"');
+  n = writes(); await ask(house, '2026-10-01', '-350,000', '', true); await nothing(n, 'house value "-350,000"');
+  n = writes(); asked.length = 0; await ask(house, '2026-10-01', '350,000', '', false); await nothing(n, 'house value, Cancel in the confirm');
+  ok(/^House value 350,000 €, from 2026-10-01\. Save\?$/.test((asked.pop() || '').replace(/\u00a0/g, ' ')), 'the confirm repeats the value and the date');
+  await ask(house, '2026-10-01', '350,000', '', true);
+  ok(await until(() => [].concat(last('mortgage_events', 'POST')?.body || [])[0]?.value === 350000), 'house value "350,000" saves 350000');
   ok(await until(() => last('accounts', 'PATCH')?.body.balance === 350000), 'the property account gets 350000');
 
   // mortgage payment on a rate change (the rate itself is a percentage, read as before)
   const rate = () => logMortgageEvent('rate');
-  n = writes(); await ask(rate, '2026-10-01', '3.77', '1,234.56', '', true); await nothing(n, 'payment "1,234.56"');
-  n = writes(); asked.length = 0; await ask(rate, '2026-10-01', '3,77', '1.234', '', false); await nothing(n, 'rate change, Cancel in the confirm');
-  ok(/^Rate 3,77 %, payment 1\.234 €, from 2026-10-01\. Save\?$/.test((asked.pop() || '').replace(/\u00a0/g, ' ')), 'the confirm repeats rate, payment and date');
-  await ask(rate, '2026-10-01', '3.77', '1.234,56', '', true);
-  ok(await until(() => { const b = [].concat(last('mortgage_events', 'POST')?.body || [])[0]; return b && b.type === 'rate' && b.payment === 1234.56 && Math.abs(b.value - 0.0377) < 1e-9; }), 'payment "1.234,56" saves 1234.56, rate 3.77 %');
+  n = writes(); await ask(rate, '2026-10-01', '3.77', '1.234', '', true); await nothing(n, 'payment "1.234"');
+  n = writes(); asked.length = 0; await ask(rate, '2026-10-01', '3,77', '1,234', '', false); await nothing(n, 'rate change, Cancel in the confirm');
+  ok(/^Rate 3\.77 %, payment 1,234 €, from 2026-10-01\. Save\?$/.test((asked.pop() || '').replace(/\u00a0/g, ' ')), 'the confirm repeats rate, payment and date');
+  await ask(rate, '2026-10-01', '3.77', '1,234.56', '', true);
+  ok(await until(() => { const b = [].concat(last('mortgage_events', 'POST')?.body || [])[0]; return b && b.type === 'rate' && b.payment === 1234.56 && Math.abs(b.value - 0.0377) < 1e-9; }), 'payment "1,234.56" saves 1234.56, rate 3.77 %');
 
   // account balance (the one field that takes a negative)
   const bal = () => editAccountBalance('a-deb1', '100');
   n = writes(); await ask(bal, '12abc'); await nothing(n, 'account balance "12abc"');
-  await ask(bal, '-1.200'); ok(await until(() => last('accounts', 'PATCH')?.body.balance === -1200), 'account balance "-1.200" saves -1200');
+  await ask(bal, '-1,200'); ok(await until(() => last('accounts', 'PATCH')?.body.balance === -1200), 'account balance "-1,200" saves -1200');
 
   // Wealth: Update value
   await page.click('.nav-btn[data-tab="dashboard"]'); await page.evaluate(() => setDashView('wealth')); await page.waitForSelector('.wealth-card[data-acct="a-brk"] .wh-upd');
   await page.click('.wealth-card[data-acct="a-brk"] .wh-upd'); await page.waitForSelector('#vuVal');
   n = writes();
-  for (const bad of ['12,500', '-12.500', '12.34,5']) { await page.fill('#vuVal', bad); ok(await page.$eval('#vuSave', b => b.disabled), `Update value "${bad}": Save is off`); }
+  for (const bad of ['12.500', '-12,500', '12,34.5']) { await page.fill('#vuVal', bad); ok(await page.$eval('#vuSave', b => b.disabled), `Update value "${bad}": Save is off`); }
   await nothing(n, 'Update value with an unclear amount');
-  await page.fill('#vuVal', '12.500'); await page.click('#vuSave');
-  ok(await until(() => last('accounts', 'PATCH')?.body.balance === 12500), 'Update value "12.500" saves 12500');
+  await page.fill('#vuVal', '12,500'); await page.click('#vuSave');
+  ok(await until(() => last('accounts', 'PATCH')?.body.balance === 12500), 'Update value "12,500" saves 12500');
   await page.waitForFunction(() => !document.getElementById('valueSheet'));
 
   // Runway target and buffer
   const stored = () => JSON.parse([].concat(last('app_settings', 'POST')?.body || [{ value: '{}' }])[0].value);
   await page.click('.nav-btn[data-tab="runway"]'); await page.waitForSelector('#rwTarget');
-  n = writes(); await page.fill('#rwTarget', '2,500'); await page.waitForTimeout(800); await nothing(n, 'Runway target "2,500"');
-  await page.fill('#rwTarget', '2.500');
-  ok(await until(() => stored().target === 2500), 'Runway target "2.500" saves 2500');
+  n = writes(); await page.fill('#rwTarget', '2.500'); await page.waitForTimeout(800); await nothing(n, 'Runway target "2.500"');
+  await page.fill('#rwTarget', '2,500');
+  ok(await until(() => stored().target === 2500), 'Runway target "2,500" saves 2500');
   await page.$eval('#rwTarget', e => e.blur());   // its change event redraws the card with the gear
   await page.waitForTimeout(900);                  // and saves the target once more, after a short delay
   await page.click('#rwGear'); await page.waitForSelector('#rwS_buf');
-  n = writes(); await page.fill('#rwS_buf', '1,000'); await page.click('#rwSave'); await nothing(n, 'buffer "1,000"');
+  n = writes(); await page.fill('#rwS_buf', '1.000'); await page.click('#rwSave'); await nothing(n, 'buffer "1.000"');
   ok(/^Buffer:/.test(await page.textContent('#rwErr')), 'buffer: the sheet says why');
-  await page.fill('#rwS_buf', '1.200'); await page.click('#rwSave');
-  ok(await until(() => stored().buffer === 1200), 'buffer "1.200" saves 1200');
+  await page.fill('#rwS_buf', '1,200'); await page.click('#rwSave');
+  ok(await until(() => stored().buffer === 1200), 'buffer "1,200" saves 1200');
 
   // recurring rule
   await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#recEditor #recNew');
   await page.click('#recNew'); await page.waitForSelector('.rec-form'); await page.selectOption('#rcCat', 'Super');
-  n = writes(); await page.fill('#rcAmt', '1,200.00'); await page.click('#rcSave'); await nothing(n, 'recurring amount "1,200.00"');
+  n = writes(); await page.fill('#rcAmt', '1.200'); await page.click('#rcSave'); await nothing(n, 'recurring amount "1.200"');
   ok(/Amount/.test(await page.textContent('#rcErr')), 'recurring form says why');
-  await page.fill('#rcAmt', '1.200'); await page.click('#rcSave');
-  ok(await until(() => last('recurring_rules', 'POST')?.body.amount === 1200), 'recurring amount "1.200" saves 1200');
+  await page.fill('#rcAmt', '1,200'); await page.click('#rcSave');
+  ok(await until(() => last('recurring_rules', 'POST')?.body.amount === 1200), 'recurring amount "1,200" saves 1200');
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 }
@@ -3597,7 +3597,7 @@ async function newDay(browser) {
   ok(rulesRead(r) === n + 1, `the expected entries are generated once for the three triggers (${rulesRead(r) - n})`);
   await r.page.click('.cat:has(.name:text-is("Super"))'); await settle(r.page);
   await r.page.click('.key[data-k="9"]'); await r.page.click('#sheetSave'); await r.page.waitForSelector('#undoBar.show');
-  ok(await until(async () => /9,00/.test(await r.page.textContent('.add-total .val'))), 'the new entry counts in the month on screen');
+  ok(await until(async () => /9\.00/.test(await r.page.textContent('.add-total .val'))), 'the new entry counts in the month on screen');
   await r.page.click('.nav-btn[data-tab="transactions"]');
   ok(await shows(r.page, '#txContent', /Ene-27[\s\S]*Super/), 'and it is in Activity');
   await noErrors(r);
