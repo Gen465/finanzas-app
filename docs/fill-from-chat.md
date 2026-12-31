@@ -40,10 +40,9 @@ that typed entries are complete, and never ask the owner to be consistent.
 5. Write **after the owner's OK**, in one transaction that can be run twice without doubling anything: `inbox_files`, `bank_statements`, `bank_lines`, `transactions`
    and the links between them. Also update account balances from the statements (`accounts.balance`, `last_updated`), after showing them.
 6. Check afterwards: the Balance check of each account and month (`reconBalance`) must be ok or explained. Report the result.
-7. Remember what was learned: new or changed shops go to `recon_rules`.
+7. Remember what was learned: new or changed shops go to `recon_rules`, and so do the owner's own corrections since the last load (`owner_edited_at`, round 3).
+8. Set `app_settings.bank_loaded_until` to the last day that the files of all everyday accounts (debit and cards) cover (round 3).
 
 ## Still to design
 
-- Idea, not decided: the app shows up to which day the bank files are filled in, so a half-typed current month is not read as a complete one.
-- How a correction made in the app is marked, so Claude can tell the owner's choice from its own guess (round 3, `docs/round-3-edit-entry.md`).
 - Repeatable tooling in `tools/` for steps 2, 5 and 6: build it while loading the first real month (December 2026), with synthetic tests.
