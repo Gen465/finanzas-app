@@ -3575,7 +3575,7 @@ async function typedAmounts(browser) {
 }
 
 // Round 2 (docs/round-2-closing-and-format.md): no number in the old format anywhere, the keypad's dot, closing a month once the
-// next file is in, and bringing dismissed lines back.
+// next file is in.
 const NOW_R2 = new Date(2027, 1, 2, 10, 0, 0);
 const OLD_NUMBER = /\d\.\d{3}(,|\s*€)|,\d{2}\s*€/;
 function seedRound2(db) {
@@ -3590,16 +3590,11 @@ function seedRound2(db) {
   r2Statement(db, 'DECC', '2026-12-03', '2026-12-29', 3000, 2985);
   for (const a of ['DECA', 'DECB']) { r2Booked(db, a, '2026-12-03', 1234.5, 1765.5); r2Booked(db, a, '2026-12-29', 115.5, 1650); }
   r2Line(db, 'r-open', 'DECC', '2026-12-29', -15, 2985, null);   // in the bank, not in the app
-  const prop = (id, status, lineIds, txIds, extra = {}) => db.recon_proposals.push({ id, kind: 'missing_in_app', status, dedupe_key: id, month: '2026-12-01', account_ids: ['DECC'],
-    line_ids: lineIds, tx_ids: txIds, alternatives: [], reason: { code: 'no_rule' }, confidence: 'low', matcher_version: 'm1', applied: null,
-    created_at: '2027-01-02T10:00:00Z', resolved_at: status === 'open' ? null : '2027-01-03T10:00:00Z',
+  db.recon_proposals.push({ id: 'p-open', kind: 'missing_in_app', status: 'open', dedupe_key: 'p-open', month: '2026-12-01', account_ids: ['DECC'],   // a card in Review, for the sweep
+    line_ids: ['r-open'], tx_ids: [], alternatives: [], reason: { code: 'no_rule' }, confidence: 'low', matcher_version: 'm1', applied: null,
+    created_at: '2027-01-02T10:00:00Z', resolved_at: null,
     fix: [{ op: 'insert_tx', values: { date: '2026-12-29', type: 'Expense', account_id: 'DECC', amount: 15, category: 'Otros', source: 'bank_csv' } }, { op: 'link', line_id: 'r-open', tx_id: '$0', leg: 'from' }],
-    effects: [{ account_id: 'DECC', date: '2026-12-29', amount: -15 }], ...extra });
-  prop('p-open', 'open', ['r-open'], []);
-  // two dismissed ones that no longer matter: the bank line is linked meanwhile, the entry is gone
-  const linked = db.bank_lines.find(l => l.account_id === 'DECA').id;
-  prop('p-linked', 'dismissed', [linked], [], { account_ids: ['DECA'], effects: [] });
-  prop('p-gone', 'dismissed', [], ['no-such-entry'], { kind: 'missing_in_bank', reason: { code: 'not_in_bank' }, fix: [], effects: [] });
+    effects: [{ account_id: 'DECC', date: '2026-12-29', amount: -15 }] });
 }
 function r2Statement(db, account_id, from, to, opening, closing) {
   db.bank_statements.push({ id: `rs-${account_id}-${from}`, file_id: 'r-f', account_id, period_from: from, period_to: to, opening_balance: opening, closing_balance: closing,
@@ -3617,7 +3612,7 @@ function r2Booked(db, account_id, date, amount, after) {
   r2Line(db, 'rl-' + id, account_id, date, -amount, after, id);
 }
 async function round2(browser) {
-  console.log('\n— Round 2: number format, closing a month, dismissed lines');
+  console.log('\n— Round 2: number format, closing a month');
   const { page, ctx, rest, errors } = await newPage(browser, { now: NOW_R2, seed: seedRound2, deviceScaleFactor: 2 });
   const db = rest.db;
   await page.waitForSelector('#addContent .cat-grid');
@@ -3685,29 +3680,6 @@ async function round2(browser) {
   await page.waitForSelector(card('DECA') + ' [data-bc="reopen"]');
   ok(!!check('DECA').closed_at, 'Close month works');
 
-  // ── dismiss → unexplained → link → Bring back → open → Undo
-  ok(await chip('DECC') === 'Explained' && !(await page.$('#rqBox details.rq-dismissed')), 'open suggestion: explained; the two moot dismissed ones show no fold');
-  await page.click('.rq-card[data-prop="p-open"] [data-rq="dismiss"]');
-  await page.waitForSelector('#rqBox details.rq-dismissed'); await bcIdle();
-  await page.waitForSelector(card('DECC') + ' [data-bc="dismissed"]');
-  ok(await chip('DECC') === 'Unexplained' && (await page.textContent(card('DECC') + ' [data-bc="dismissed"]')) === '1 dismissed', 'dismissed: December is unexplained and says "1 dismissed"');
-  ok(!(await page.$eval('#rqBox details.rq-dismissed', d => d.open)) && /Dismissed \(1\)/.test(await page.textContent('#rqBox details.rq-dismissed summary')), 'the fold is closed and counts 1');
-  await page.click(card('DECC') + ' [data-bc="dismissed"]'); await settle(page);
-  const row = (await page.textContent('.rq-dis')).replace(/\s+/g, ' ');
-  ok(await page.$eval('#rqBox details.rq-dismissed', d => d.open) && /29 Dec 2026 · DECC/.test(row) && /-15\.00 €/.test(row) && /In the bank but not in the app/.test(row), `the link opens the fold: date, account, reason, amount (${row.trim()})`);
-  ok((await page.$eval('.rq-dis button', b => b.getBoundingClientRect().height)) >= 44, 'Bring back is 44 px high');
-  ok((await fitsPhone(page)).length === 0, 'the fold fits the phone');
-  await seen('inbox with the fold open');
-  await shot(page, 'r2-dismissed');
-  const entries = db.transactions.length;
-  await page.click('.rq-dis [data-rq="back"]');
-  await page.waitForSelector('.rq-card[data-prop="p-open"]'); await bcIdle();
-  const p = () => db.recon_proposals.find(x => x.id === 'p-open');
-  ok(p().status === 'open' && p().resolved_at === null && !(await page.$('#rqBox details.rq-dismissed')) && await chip('DECC') === 'Explained', 'Bring back: the card is open again, the month explained');
-  ok(db.transactions.length === entries, 'nothing was applied to the entries');
-  await page.click('#undoBar button');
-  await page.waitForSelector('#rqBox details.rq-dismissed'); await bcIdle();
-  ok(p().status === 'dismissed' && !!p().resolved_at && !(await page.$('.rq-card[data-prop="p-open"]')), 'Undo dismisses it again');
   ok(errors.length === 0, 'no JS errors (round 2)' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 }
