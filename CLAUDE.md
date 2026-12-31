@@ -27,6 +27,7 @@ the phases and the current status. Update its **Status** table before you finish
 ## Conventions
 
 - UI language: Spanish category names, English UI labels are fine (current app mixes both; keep consistent per screen).
+- Numbers shown and typed (owner, 2026-12-31): comma for thousands, dot for cents (`1,234.56 €`). Bank files keep their own format.
 - Month keys are `Ene-26` style (`MONTHS_ES`); dates ISO.
 - Money: EUR accounts plus one pesos account kept in its own currency — never convert silently.
 - Reconciliation and any automated change produce *proposals*; the owner reviews
