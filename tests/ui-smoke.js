@@ -3783,10 +3783,231 @@ async function yearButton(browser) {
   await ctx.close();
 }
 
+// Round 3: edit or delete a saved entry from Activity.
+const EDIT_NOW = new Date(2026, 2, 15, 10, 0);
+function seedEdit(db) {
+  const T = (id, date, type, account_id, amount, category, extra = {}) => db.transactions.push(syncTx(db, { id, date, type, account_id, amount, category, sub_category: null,
+    notes: null, tags: null, to_account_id: null, amount2: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null,
+    owner_edited_at: null, created_at: '2026-03-01T08:00:00Z', ...extra }));
+  T('e-typed', '2026-03-10', 'Expense', 'a-card', 20, 'Super', { sub_category: 'Mercado', notes: 'synthetic milk', tags: 'synthetic' });
+  T('e-linked', '2026-03-11', 'Expense', 'a-deb1', 33, 'Otros', { source: 'bank_csv', bank_ref: 'R-L' });
+  T('e-leg-p', '2026-03-12', 'Expense', 'a-deb1', 610, 'Mortgage Principal', { bank_ref: 'R-M' });
+  T('e-leg-i', '2026-03-12', 'Expense', 'a-deb1', 390, 'Mortgage Interest', { bank_ref: 'R-M#interest' });
+  T('e-xfer', '2026-03-13', 'Transfer', 'a-deb1', 75, null, { to_account_id: 'a-pot' });
+  T('e-lxfer', '2026-03-14', 'Transfer', 'a-deb1', 55, null, { to_account_id: 'a-pot' });
+  T('e-closed', '2026-02-05', 'Expense', 'a-deb2', 18, 'Super');
+  T('e-open', '2026-03-09', 'Expense', 'a-deb2', 17, 'Super');
+  const L = (id, date, amount, tx_id, bank_ref) => db.bank_lines.push({ id, account_id: 'a-deb1', date, amount, bank_ref, tx_id, tx_leg: 'from', link_kind: 'matched', line_no: db.bank_lines.length, file_id: 'f', ignored: false });
+  L('bl-1', '2026-03-11', -33, 'e-linked', 'R-L');
+  L('bl-2', '2026-03-12', -1000, 'e-leg-p', 'R-M');
+  L('bl-3', '2026-03-14', -55, 'e-lxfer', 'R-X');
+  db.balance_checks.push({ id: 'chk', account_id: 'a-deb2', month: '2026-02-01', status: 'ok', closed_at: '2026-03-02T09:00:00Z', unexplained: 0 });
+  const cfg = db.app_settings.find(x => x.key === 'account_config');
+  cfg.value = JSON.stringify({ ...JSON.parse(cfg.value), debt_trackers: ['Card One'] });
+}
+async function editEntry(browser) {
+  console.log('\n— Edit or delete a saved entry');
+  const { page, ctx, rest, errors, net } = await newPage(browser, { now: EDIT_NOW, seed: seedEdit, deviceScaleFactor: 2 });
+  await page.waitForSelector('#addContent .cat-grid');
+  const tx = id => rest.db.transactions.find(t => t.id === id), copy = id => JSON.parse(JSON.stringify(tx(id)));
+  const card = () => rest.db.accounts.find(a => a.id === 'a-card').balance;
+  const text = sel => page.$eval(sel, e => e.textContent.replace(/\s+/g, ' ').trim());
+  const writes = from => rest.log.slice(from).filter(l => l.table === 'transactions' && l.method !== 'GET');
+  const goAct = async () => { await page.click('.nav-btn[data-tab="transactions"]'); await page.waitForSelector('#txContent .tx-row'); };
+  const open = async id => { await page.click(`[data-tx="${id}"]`); await settle(page); };
+  const close = async () => { await page.click('.sheet-x'); await settle(page); };
+  const save = async () => { await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show'); await settle(page); };
+  const undo = async () => { await page.click('#undoBar button'); await page.waitForFunction(() => /Undone|Undo failed/.test(document.getElementById('toast').textContent)); await settle(page); };
+  const err = async () => { await page.waitForFunction(() => document.getElementById('sheetErr').textContent !== ''); return text('#sheetErr'); };
+  const has = sel => page.$(sel).then(x => !!x);
+  await goAct();
+
+  ok(await page.$$eval('#txContent .tx-row', e => e.every(b => b.tagName === 'BUTTON' && /^Edit /.test(b.getAttribute('aria-label')) && b.getBoundingClientRect().height >= 44)),
+     'every Activity row is a labelled button of at least 44 px');
+  // typed entry, opened with the keyboard
+  await page.focus('[data-tx="e-typed"]'); await page.keyboard.press('Enter'); await settle(page);
+  ok(await sheetOpen(page) && await text('#sheetTitle') === 'Edit entry', 'Enter on a row opens "Edit entry"');
+  ok(await text('#amtRow .num') === '20 €' && await page.inputValue('#selCat') === 'Super' && await text('#chipsSub .chip.on') === 'Mercado' && await text('#chipsFrom .chip.on') === 'Card'
+     && await page.inputValue('#sheetDate') === '2026-03-10' && await page.inputValue('#sheetNote') === 'synthetic milk', 'the sheet is filled in with the entry');
+  ok(await has('#sheetDel') && await has('#keypad') && !(await has('#lockWhy')), 'Delete and the keypad are there, nothing is locked');
+  ok(await page.$$eval('#sheetDel, #sheetSave, #selCat', e => e.every(x => x.getBoundingClientRect().height >= 44)) && (await fitsPhone(page)).length === 0, 'targets of at least 44 px, fits the phone');
+  await shot(page, 'r3-edit-typed');
+  await close();
+
+  // change amount, category and note; month, filters and scroll stay; Undo
+  await page.evaluate(() => { txTypes = ['Expense']; return loadTransactions(); });
+  await page.evaluate(() => window.scrollTo(0, 120));
+  await open('e-typed');
+  const y = await page.evaluate(() => window.scrollY), before = copy('e-typed');
+  for (const k of ['2', '5']) await page.click(`.key[data-k="${k}"]`);
+  await page.selectOption('#selCat', 'Comida Fuera');
+  ok(!(await has('#chipsSub')), 'another category: the old sub-category is gone');
+  await page.fill('#sheetNote', 'synthetic lunch');
+  await save();
+  ok(tx('e-typed').amount === 25 && tx('e-typed').category === 'Comida Fuera' && tx('e-typed').sub_category === null && tx('e-typed').notes === 'synthetic lunch', 'Save writes amount, category and note');
+  ok(card() === -255.75, `the tracked debt moves by the difference (${card()})`);
+  ok(Math.abs(Date.parse(tx('e-typed').owner_edited_at) - EDIT_NOW.getTime()) < 60000, 'owner_edited_at is set to now');
+  ok(y > 0 && await page.evaluate(() => window.scrollY) === y && await page.evaluate(() => txTypes.join() === 'Expense' && txMonth === 2) && !(await sheetOpen(page)), `month, filter and scroll stay (${y})`);
+  ok(await page.evaluate(() => document.activeElement.dataset.tx) === 'e-typed', 'focus is back on the edited row');
+  await undo();
+  ok(JSON.stringify(copy('e-typed')) === JSON.stringify(before) && card() === -250.75, 'Undo puts every column (owner_edited_at included) and the debt back');
+  await open('e-typed'); await page.click('.key[data-k="9"]'); await save();
+  ok(tx('e-typed').amount === 9 && tx('e-typed').owner_edited_at === null, 'the amount alone does not set owner_edited_at');
+  await undo();
+
+  // delete and Undo
+  await open('e-typed'); await page.click('#sheetDel');
+  await page.waitForSelector('#undoBar.show'); await settle(page);
+  ok(!tx('e-typed') && card() === -230.75 && /Deleted 20\.00/.test(await text('#undoBar span')), 'one tap deletes, the debt follows, Undo is offered');
+  ok(!(await has('[data-tx="e-typed"]')), 'the row is gone from Activity');
+  await undo();
+  const sorted = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]]));
+  ok(tx('e-typed') && sorted(tx('e-typed')) === sorted(before) && card() === -250.75, 'Undo puts back the same row, same id and all columns');
+  ok(rest.violations.length === 0, 'no derived column sent: ' + rest.violations.join(', '));
+
+  // Enter on the focused Delete button deletes, it does not save
+  await open('e-typed'); await page.focus('#sheetDel'); await page.keyboard.press('Enter');
+  await page.waitForSelector('#undoBar.show'); await settle(page);
+  ok(!tx('e-typed'), 'Enter on Delete deletes');
+  await undo();
+
+  // linked to a bank line
+  await open('e-linked');
+  ok(await text('#lockWhy') === "Matched to your bank: amount, date and account can't be changed.", 'linked: the one line of text');
+  ok(!(await has('#sheetDel')) && !(await has('#keypad')) && !(await has('#chipsFrom')) && !(await has('#chipsDate')) && await page.$eval('#amtRow .amt', b => b.disabled)
+     && await text('#roAcct') === 'Debit' && /11 Mar/.test(await text('#roDate')), 'amount, date and account shown but locked, no Delete');
+  await shot(page, 'r3-edit-linked');
+  await page.keyboard.press('5');
+  ok(await text('#amtRow .num') === '33 €', 'typing digits does not change a locked amount');
+  let mark = rest.log.length;
+  await page.selectOption('#selCat', 'Super'); await page.click('#chipsSub .chip:text-is("Tienda")'); await save();
+  const sent = writes(mark).map(l => Object.keys(l.body).filter(k => k !== 'owner_edited_at').sort().join());
+  ok(sent.join() === 'category,sub_category' && tx('e-linked').category === 'Super' && tx('e-linked').sub_category === 'Tienda' && tx('e-linked').amount === 33, `only category and sub-category are written (${sent})`);
+  ok(!!tx('e-linked').owner_edited_at, 'owner_edited_at set on a category change');
+  await undo();
+  ok(tx('e-linked').category === 'Otros' && tx('e-linked').sub_category === null && tx('e-linked').owner_edited_at === null, 'and Undo takes them back');
+  tx('e-linked').owner_edited_at = '2026-03-02T10:00:00+00:00';
+  await open('e-linked'); await page.fill('#sheetNote', 'synthetic second'); await save(); await undo();
+  ok(tx('e-linked').owner_edited_at === '2026-03-02T10:00:00+00:00' && tx('e-linked').notes === null, 'Undo restores the earlier owner_edited_at');
+
+  await page.evaluate(() => { txTypes = []; return loadTransactions(); });
+  await open('e-leg-i');
+  ok(await has('#lockWhy') && !(await has('#sheetDel')), 'the split leg (mortgage interest) counts as linked');
+  await close();
+  await open('e-lxfer');
+  ok(await has('#lockWhy') && !(await has('#selCat')) && !(await has('#sheetDel')) && !(await has('#selFrom')) && await has('#sheetNote') && /Debit → Holiday/.test(await text('#roAcct')), 'linked transfer: only the note');
+  await shot(page, 'r3-edit-linked-transfer');
+  await close();
+
+  // typed transfer: both accounts and both amounts
+  await open('e-xfer');
+  ok(await page.inputValue('#selFrom') === 'a-deb1' && await page.inputValue('#selTo') === 'a-pot' && !(await has('#selCat')), 'transfer: From and To, no category');
+  await shot(page, 'r3-edit-transfer');
+  const xfer = copy('e-xfer');
+  await page.selectOption('#selFrom', 'a-deb2'); await page.selectOption('#selTo', 'a-mxn');
+  await page.click('.amt[data-f="amt"]'); for (const k of ['8', '0']) await page.click(`.key[data-k="${k}"]`);
+  await page.click('.amt[data-f="amt2"]'); for (const k of ['1', '6', '0', '0']) await page.click(`.key[data-k="${k}"]`);
+  await save();
+  ok(tx('e-xfer').account_id === 'a-deb2' && tx('e-xfer').to_account_id === 'a-mxn' && tx('e-xfer').amount === 80 && tx('e-xfer').amount2 === 1600, 'both accounts and amounts saved');
+  await undo();
+  ok(tx('e-xfer').account_id === 'a-deb1' && tx('e-xfer').to_account_id === 'a-pot' && tx('e-xfer').amount === xfer.amount && tx('e-xfer').amount2 === null, 'Undo of the transfer');
+
+  // closed month
+  await page.evaluate(() => { txTypes = []; jumpTxMonth('Feb-26'); }); await page.waitForSelector('[data-tx="e-closed"]');
+  await open('e-closed');
+  const CLOSED = 'February 2026 is closed. Reopen it in the Balance check first.';
+  ok(await text('#lockWhy') === CLOSED && !(await has('#keypad')), 'closed month: amount, date and account are locked');
+  await page.click('#sheetDel');
+  ok(await err() === CLOSED && tx('e-closed') && await sheetOpen(page), 'Delete is refused');
+  await page.fill('#sheetNote', 'synthetic closed'); await save();
+  ok(tx('e-closed').notes === 'synthetic closed' && tx('e-closed').amount === 18, 'the note can change in a closed month');
+  await undo();
+  await page.evaluate(() => jumpTxMonth('Mar-26')); await page.waitForSelector('[data-tx="e-open"]');
+  await open('e-open');
+  mark = rest.log.length;
+  await page.fill('#sheetDate', '2026-02-10'); await page.click('#sheetSave');
+  ok(await err() === CLOSED && tx('e-open').date === '2026-03-09' && writes(mark).length === 0, 'moving an entry into a closed month is refused');
+  await close();
+
+  // changed, deleted or linked meanwhile; no connection
+  await open('e-open'); mark = rest.log.length;
+  tx('e-open').amount = 19;
+  await page.fill('#sheetNote', 'x'); await page.click('#sheetSave');
+  ok(/changed meanwhile\. Nothing was saved/.test(await err()) && writes(mark).length === 0 && tx('e-open').notes === null, 'changed meanwhile: said, nothing written');
+  await page.click('#sheetDel');
+  ok(/changed meanwhile/.test(await text('#sheetErr')) && tx('e-open'), 'and not deleted');
+  await close();
+  await page.evaluate(() => loadTransactions()); await page.waitForSelector('[data-tx="e-open"]');
+  await open('e-open');
+  const gone = rest.db.transactions.splice(rest.db.transactions.indexOf(tx('e-open')), 1)[0];
+  await page.fill('#sheetNote', 'x'); await page.click('#sheetSave');
+  ok(/deleted meanwhile\. Nothing was saved/.test(await err()) && !tx('e-open'), 'deleted meanwhile: said, not re-created');
+  await close();
+  rest.db.transactions.push(gone);
+  await page.evaluate(() => loadTransactions()); await page.waitForSelector('[data-tx="e-open"]');
+  await open('e-open');
+  rest.db.bank_lines.push({ id: 'bl-late', account_id: 'a-deb2', date: '2026-03-09', amount: -19, bank_ref: 'R-N', tx_id: 'e-open', tx_leg: 'from', link_kind: 'matched', ignored: false });
+  await page.click('.key[data-k="3"]'); await page.click('#sheetSave');
+  ok(/Matched to your bank/.test(await err()) && tx('e-open').amount === 19, 'matched to the bank meanwhile: the amount is refused');
+  await close();
+  rest.db.bank_lines.pop();
+  await open('e-open'); mark = rest.log.length;
+  await page.fill('#sheetNote', 'offline');
+  net.mode = 'abort';
+  await page.click('#sheetSave');
+  ok(/Database is asleep/.test(await err()) && !(await has('#sheetKeep')) && writes(mark).length === 0, 'no connection: the Add message, nothing queued');
+  net.mode = null;
+  await close();
+
+  // Undo after someone else changed the saved entry
+  await open('e-open'); await page.fill('#sheetNote', 'mine'); await save();
+  tx('e-open').notes = 'theirs';
+  await undo();
+  ok(tx('e-open').notes === 'theirs' && /changed meanwhile/.test(await text('#toast')), 'Undo never writes over a later change');
+
+  ok(rest.violations.length === 0, 'no derived column sent at any point: ' + rest.violations.join(', '));
+  const bad = errors.filter(e => !/Failed to load resource/.test(e));
+  ok(bad.length === 0, 'no JS errors' + (bad.length ? ': ' + bad.join(' | ') : ''));
+  await ctx.close();
+}
+
+// Round 3: "Bank files loaded until …" under the month name.
+async function bankLine(browser) {
+  console.log('\n— Dashboard: bank files loaded until');
+  const { page, ctx, errors, rest } = await newPage(browser, { now: new Date(2027, 0, 2, 10, 0), deviceScaleFactor: 2 });
+  await page.waitForSelector('#addContent .cat-grid');
+  const set = v => { rest.db.app_settings = rest.db.app_settings.filter(x => x.key !== 'bank_loaded_until'); if (v) rest.db.app_settings.push({ key: 'bank_loaded_until', value: v }); };
+  const view = async (y, m) => {
+    await page.evaluate(([y, m]) => { activeYear = y; dashMonth = m; dashView = 'month'; return loadDashboard(); }, [y, m]);
+    await page.waitForSelector('#dashContent .month-nav');
+    return page.evaluate(() => { const el = document.getElementById('bankLoaded'); return el ? el.textContent.trim() : null; });
+  };
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('.nw-row');
+  ok(await view(2027, 0) === null, 'no key, no line');
+  const tiles = () => page.$$eval('#dashContent .mv-tiles .kpi', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()).join('|'));
+  set('2026-12-20');
+  ok(await view(2026, 11) === 'Bank files loaded until 20 December', 'the viewed month runs past the date');
+  ok(await page.$eval('#bankLoaded', e => e.previousElementSibling.classList.contains('month-nav') && getComputedStyle(e).textAlign === 'center' && e.tagName === 'DIV' && !e.onclick && !e.querySelector('a,button')), 'directly under the month name, centred plain text');
+  const before = await tiles();
+  await page.locator('#bankLoaded').scrollIntoViewIfNeeded();
+  await shot(page, 'r3-bank-line');
+  ok((await fitsPhone(page)).length === 0, 'fits the phone');
+  ok(await view(2027, 0) === 'Bank files loaded until 20 December 2026', 'the year is added when it differs from the viewed one');
+  ok(await view(2026, 10) === null, 'a month that ends before the date: no line');
+  ok(await view(2027, 1) === null, 'a future month: no line');
+  set('2026-12-31');
+  ok(await view(2026, 11) === null, 'the month is complete: no line');
+  ok(await tiles() === before, 'no number changes');
+  set(null);
+  ok(await view(2026, 11) === null, 'key removed: the line goes away');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { openingYear, typedAmounts, newDay, yearButton, step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, round2, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { openingYear, typedAmounts, newDay, yearButton, step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, round2, editEntry, bankLine, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

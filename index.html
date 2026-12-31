@@ -447,6 +447,7 @@
     }
     .month-nav button:disabled { opacity:0.3; cursor:default; }
     .month-nav span { font-weight:700; font-size:var(--fs-md); }
+    .bank-loaded { text-align:center; font-size:var(--fs-2xs); color:var(--muted); margin:-8px 0 14px; }
 
     /* ── Net worth breakdown ── */
     .nw-row {
@@ -752,6 +753,15 @@
     .ex-else button { min-height:34px; padding:0 12px; border-radius:999px; border:1px dashed var(--muted); background:var(--card); color:var(--text);
       font:inherit; font-size:var(--fs-xs); font-weight:600; cursor:pointer; }
     .ro-line { font-size:var(--fs-base); font-weight:600; padding:2px 0 2px; }
+    .sheet-actions { display:flex; gap:8px; }
+    .sheet-actions .sheet-save { flex:1; }
+    .sheet-del { min-height:52px; margin-top:8px; padding:0 18px; border-radius:14px; border:1px solid var(--red); background:var(--card); color:var(--red); font-family:var(--font); font-size:var(--fs-base); font-weight:700; cursor:pointer; }
+    .sheet-del:disabled { border-color:var(--border); color:var(--muted); cursor:default; }
+    .sheet-del:focus-visible, .tx-row:focus-visible, select.cat-sel:focus-visible { outline:3px solid var(--accent-2); outline-offset:-2px; }
+    select.cat-sel { appearance:auto; }
+    .amt:disabled { cursor:default; color:inherit; }
+    .tx-row { width:100%; border:0; background:none; font:inherit; color:inherit; text-align:left; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    .tx-row:active { background:var(--bg); }
     .ro-hint { font-size:var(--fs-xs); color:var(--muted); margin-top:2px; }
     .amt .num.sel { background:var(--accent-light); border-radius:8px; }
     .rec-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
@@ -1874,6 +1884,27 @@ function dashStep(d) { if (monthEdge(dashMonth, d)) return; if (dashMonth === (d
 function prevMonth() { dashStep(-1); }
 function nextMonth() { dashStep(1); }
 
+// ── "Bank files loaded until …" (round 3) ──────────────────────────────────
+// The date is written by Claude at the end of each load (app_settings key bank_loaded_until); the app cannot work it out.
+// <bankline-pure>
+// Shown while the viewed month (m: 0-11) is not complete: its last day is after that date, and it is not in the future.
+function bankLoadedText(until, y, m, todayISO) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(until || '')) return '';
+  const ym = `${y}-${String(m + 1).padStart(2, '0')}`, last = `${ym}-${String(new Date(y, m + 1, 0).getDate()).padStart(2, '0')}`;
+  const uy = +until.slice(0, 4), um = +until.slice(5, 7), ud = +until.slice(8, 10);
+  if (um < 1 || um > 12 || ud < 1 || ud > new Date(uy, um, 0).getDate()) return '';
+  if (last <= until || ym > todayISO.slice(0, 7)) return '';
+  return `Bank files loaded until ${ud} ${MONTHS_FULL[um - 1]}${uy !== y ? ' ' + uy : ''}`;
+}
+// </bankline-pure>
+async function bankLoadedUntil() {   // a failed read only hides the line
+  try { return ((await dbGet('app_settings', '?key=eq.bank_loaded_until&select=value'))[0] || {}).value || ''; } catch (e) { return ''; }
+}
+function bankLoadedHtml(until, y, m, todayISO) {
+  const text = bankLoadedText(until, y, m, todayISO);
+  return text ? `<div class="bank-loaded" id="bankLoaded">${text}</div>` : '';
+}
+
 async function loadDashboard() {
   const el = document.getElementById('dashContent');
   el.innerHTML = '<div class="spinner"></div>';
@@ -1935,7 +1966,8 @@ async function loadDashboard() {
       </div>`;
 
     if (dashView === 'month') {
-      const [txIncRaw, txExpRaw, txYearExp] = await Promise.all([
+      const [bankUntil, txIncRaw, txExpRaw, txYearExp] = await Promise.all([
+        bankLoadedUntil(),
         txGet(`?type=eq.Income&month_year=eq.${mk}&select=amount,category,sub_category`),
         txGet(`?type=eq.Expense&month_year=eq.${mk}&select=id,amount,category,sub_category,date,notes,recurring_id&order=amount.desc`),
         Object.keys(budLn.yearly).length ? txGet(`?type=eq.Expense&month_year=like.*-${yr}&select=amount,category,month_year`) : Promise.resolve([])
@@ -2195,6 +2227,7 @@ async function loadDashboard() {
           <span>${MONTHS_FULL[dashMonth]} ${activeYear}</span>
           <button onclick="nextMonth()" ${monthEdge(dashMonth, 1) ? 'disabled' : ''}>→</button>
         </div>
+        ${bankLoadedHtml(bankUntil, activeYear, dashMonth, isoLocal(new Date()))}
         ${!hasData
           ? `<div class="card" style="text-align:center;color:var(--muted);padding:28px">
                <div style="font-size:var(--fs-xl);margin-bottom:8px">📭</div>
@@ -3234,10 +3267,11 @@ function toggleTxType(t) {
   loadTransactions();
 }
 
-async function loadTransactions() {
+async function loadTransactions(quiet) {   // quiet: redraw over what is there (after a write), so the scroll position stays
   const el = document.getElementById('txContent');
   if (!el) return;
-  el.innerHTML = '<div class="spinner"></div>';
+  const keepRow = quiet === true ? (document.activeElement?.dataset?.tx || SH.lastFocus?.dataset?.tx) : null;
+  if (quiet !== true || !el.firstElementChild) el.innerHTML = '<div class="spinner"></div>';
   try {
     const curMk      = monthKey(txMonth, txYear);
     const multiActive = txMultiMonths.size > 0;
@@ -3260,7 +3294,7 @@ async function loadTransactions() {
     expMonths.forEach(r => { expByMonth[r.month_year] = (expByMonth[r.month_year] || 0) + 1; });
 
     // filter options (by account id; transfers count for both ends)
-    const uniqueAccts = [...new Set(allTxs.flatMap(r => [r.account_id, r.to_account_id]))].filter(Boolean)
+    const uniqueAccts = [...new Set([...allTxs.flatMap(r => [r.account_id, r.to_account_id]), txAcctF])].filter(Boolean)
       .sort((a, b) => acctName(a).localeCompare(acctName(b)));
     const definedCats = CAT_GROUPS.flatMap(g => g.cats);
     const seenCats = t => [...new Set(allTxs.filter(r => r.type === t).map(r => r.category))].filter(Boolean);
@@ -3386,8 +3420,11 @@ async function loadTransactions() {
       const badgeLbl = isInc ? 'INC' : isTrans ? 'TRF' : 'EXP';
       const badgeBg  = isInc ? 'rgba(5,150,105,0.13)' : isTrans ? 'rgba(139,92,246,0.13)' : 'rgba(220,38,38,0.13)';
 
+      const label = `Edit ${catLabel}, ${sign}${fmt(+r.amount, 2, r.currency)}, ${dayNum} ${monAbbr}${acctShort ? ', ' + acctShort : ''}${subLabel ? ', ' + subLabel : ''}`;
+
       return `
-        <div style="display:grid;grid-template-columns:4px 40px 1fr 46px auto;align-items:center;padding:8px 12px 8px 0;border-bottom:1px solid var(--border)">
+        <button type="button" class="tx-row" data-tx="${escHtml(r.id)}" onclick="openEditSheet(this.dataset.tx)" aria-label="${escHtml(label)}"
+          style="display:grid;grid-template-columns:4px 40px 1fr 46px auto;align-items:center;min-height:48px;padding:8px 12px 8px 0;border-bottom:1px solid var(--border)">
           <div style="background:${barC};align-self:stretch;border-radius:0 2px 2px 0"></div>
           <div style="text-align:center;padding:0 6px;line-height:1.2">
             <div style="font-size:var(--fs-base);font-weight:700;color:var(--text)">${dayNum}</div>
@@ -3402,7 +3439,7 @@ async function loadTransactions() {
             ${badgeLbl === 'EXP' ? '' : `<span style="font-size:var(--fs-2xs);font-weight:700;letter-spacing:0.07em;padding:2px 5px;border-radius:4px;background:${badgeBg};color:${amtC}">${badgeLbl}</span>`}
             <span style="font-size:var(--fs-base);font-weight:700;color:${amtC};font-variant-numeric:tabular-nums;white-space:nowrap">${sign}${fmt(+r.amount, 0, r.currency)}</span>
           </div>
-        </div>`;
+        </button>`;
     }).join('');
 
     el.innerHTML = `
@@ -3470,6 +3507,7 @@ async function loadTransactions() {
              <div style="font-weight:600;color:var(--text)">${exp.length ? 'No confirmed transactions' : 'No transactions match filters'}</div>
              <div style="font-size:var(--fs-sm);margin-top:4px">${multiActive ? [...txMultiMonths].join(' · ') : curMk}</div>
            </div>`}`;
+    if (keepRow) el.querySelector(`[data-tx="${CSS.escape(keepRow)}"]`)?.focus({ preventScroll: true });
   } catch(e) {
     el.innerHTML = dbErrCard(e);
   }
@@ -5535,8 +5573,15 @@ const crossCcy  = () => sheetXfer() && sheet.acct && sheet.to && sheetCcy() !== 
 // the rest one tap away under "More…". Transfer: two dropdowns, every account, grouped by kind.
 const PAY_TYPES = ['debit', 'credit_card'];
 const ACCT_GROUPS = [['debit', 'Debit'], ['credit_card', 'Cards'], ['savings', 'Savings'], ['investment', 'Investments']];
+// Accounts offered by the sheet. Editing also offers the entry's own accounts, even archived or managed ones.
+function sheetAccounts() {
+  const live = liveAccounts();
+  if (sheet.mode !== 'edit') return live;
+  return [...live, ...[sheet.orig.account_id, sheet.orig.to_account_id].map(id => ACCT_BY_ID[id]).filter(a => a && !live.includes(a))];
+}
+const sheetOwnAcct = id => sheet.mode === 'edit' && (id === sheet.orig.account_id || id === sheet.orig.to_account_id);
 function acctOptions(selId, disableId, placeholder) {   // <option>s grouped by account kind (transfer dropdowns)
-  const live = liveAccounts(), known = ACCT_GROUPS.map(g => g[0]);
+  const live = sheetAccounts(), known = ACCT_GROUPS.map(g => g[0]);
   const opt = a => `<option value="${a.id}"${a.id === selId ? ' selected' : ''}${a.id === disableId ? ' disabled' : ''}>${escHtml(acctLabel(a))}${a.currency !== BASE_CCY ? ' (' + escHtml(a.currency) + ')' : ''}</option>`;
   return (placeholder ? `<option value=""${selId ? '' : ' selected'} disabled>${placeholder}</option>` : '') +
     [...ACCT_GROUPS, ['*', 'Other']].map(([t, label]) => {
@@ -5547,9 +5592,9 @@ function acctOptions(selId, disableId, placeholder) {   // <option>s grouped by 
 function acctChips(selId, attr, disableId) {
   const chip = a => `<button class="chip${a.id === selId ? ' on' : ''}" data-${attr}="${a.id}"
       aria-pressed="${a.id === selId}"${a.id === disableId ? ' disabled' : ''}>${escHtml(acctLabel(a))}${a.currency !== BASE_CCY ? ` <small>${escHtml(a.currency)}</small>` : ''}</button>`;
-  const live = liveAccounts();
+  const live = sheetAccounts();
   if (sheet.more) return live.map(chip).join('');
-  const pay = live.filter(a => PAY_TYPES.includes(a.type) || a.id === selId);
+  const pay = live.filter(a => PAY_TYPES.includes(a.type) || a.id === selId || sheetOwnAcct(a.id));
   return pay.map(chip).join('') + (pay.length < live.length ? '<button type="button" class="chip more" data-more="1">More…</button>' : '');
 }
 function dateChips() {
@@ -5562,11 +5607,35 @@ function dateChips() {
     <label class="chip${other ? ' on' : ''}" aria-label="Pick a date"><input type="date" id="sheetDate" value="${other ? sheet.date : ''}" max="2100-12-31"></label>`;
 }
 
+function subHtml() {
+  const s = sheet, subs = s.mode === 'transfer' || s.mode === 'confirm' || sheetXfer() ? [] : sheetSubs();
+  return subs.length ? `<div class="fld-lbl">Sub-category <span>optional</span></div>
+        <div class="chips" id="chipsSub">${subs.map((x, i) => `<button class="chip${x === s.sub ? ' on' : ''}" data-sub="${i}" aria-pressed="${x === s.sub}">${escHtml(x)}</button>`).join('')}</div>` : '';
+}
+// The sub-categories offered: those of the category, plus the entry's own one if the list no longer has it.
+function sheetSubs() {
+  const s = sheet, list = subCats(s.category), o = s.mode === 'edit' ? s.orig : null;
+  return o && o.category === s.category && o.sub_category && !list.includes(o.sub_category) ? [...list, o.sub_category] : list;
+}
+// Edit: the category is picked here (the Add screen picks it before the sheet opens), from the same list as its circles.
+function catSelectHtml() {
+  const s = sheet, seen = [...((CATS_SEEN || {})[s.type] || [])], own = s.orig.category;
+  const opt = c => `<option value="${escHtml(c)}"${c === s.category ? ' selected' : ''}>${escHtml(c)}</option>`;
+  const group = (label, list) => list.length ? `<optgroup label="${escHtml(label)}">${list.map(opt).join('')}</optgroup>` : '';
+  let body;
+  if (s.type === 'Income') body = [...new Set([...seen, own])].sort((a, b) => a.localeCompare(b, 'es')).map(opt).join('');
+  else {
+    const defined = CAT_GROUPS.flatMap(g => g.cats);
+    body = CAT_GROUPS.map(g => group(g.label, g.cats)).join('') +
+      group('Other', [...new Set([...seen, own])].filter(c => !defined.includes(c)).sort((a, b) => a.localeCompare(b, 'es')));
+  }
+  return `<div class="fld-lbl">Category</div><select class="note-in cat-sel" id="selCat" aria-label="Category">${body}</select>`;
+}
 function renderSheet() {
-  const s = sheet, isX = s.mode === 'transfer', isC = s.mode === 'confirm';
+  const s = sheet, isE = s.mode === 'edit', isX = s.mode === 'transfer' || (isE && sheetXfer()), isC = s.mode === 'confirm';
+  const locked = isE && !s.rules.money;
   const tone = isX || (isC && sheetXfer()) ? 'var(--accent)' : catTone(s.category, s.type);
-  const title = isC ? `Confirm · ${escHtml(s.label)}` : isX ? 'Transfer' : `${escHtml(s.category)}${s.type === 'Income' ? ' · income' : ''}`;
-  const subs = isX || isC ? [] : subCats(s.category);
+  const title = isE ? 'Edit entry' : isC ? `Confirm · ${escHtml(s.label)}` : isX ? 'Transfer' : `${escHtml(s.category)}${s.type === 'Income' ? ' · income' : ''}`;
   document.getElementById('sheet').innerHTML = `
     <div class="sheet-grab" id="sheetGrab">
       <div class="sheet-title">
@@ -5576,41 +5645,48 @@ function renderSheet() {
     </div>
     <div class="sheet-scroll">
       <div class="amt-row" id="amtRow"></div>
-      ${isC ? `<div class="fld-lbl">${sheetXfer() ? 'Transfer' : 'Account'}</div>
+      ${locked ? `<div class="ro-hint" id="lockWhy">${escHtml(s.rules.why)}</div>` : ''}
+      ${isE && !sheetXfer() ? catSelectHtml() : ''}
+      ${locked ? `<div class="fld-lbl">${sheetXfer() ? 'Accounts' : 'Account'}</div>
+        <div class="ro-line" id="roAcct">${escHtml(sheetXfer() ? xferLabel(s.orig) : acctLabel(ACCT_BY_ID[s.acct]))}</div>`
+      : isC ? `<div class="fld-lbl">${sheetXfer() ? 'Transfer' : 'Account'}</div>
         <div class="ro-line">${escHtml(sheetXfer() ? s.label : acctLabel(ACCT_BY_ID[s.acct]))}</div>
         <div class="ro-hint">Expected on ${escHtml(isoLabel(s.due))}. Change the amount or date to what really happened.</div>`
       : isX ? `
         <div class="xfer-pick"><label><span class="fld-lbl">From</span><select class="note-in" id="selFrom" aria-label="From account"></select></label>
           <label><span class="fld-lbl">To</span><select class="note-in" id="selTo" aria-label="To account"></select></label></div>`
       : `<div class="fld-lbl">Account</div><div class="chips" id="chipsFrom"></div>`}
-      ${subs.length ? `<div class="fld-lbl">Sub-category <span>optional</span></div>
-        <div class="chips" id="chipsSub">${subs.map((x, i) => `<button class="chip${x === s.sub ? ' on' : ''}" data-sub="${i}" aria-pressed="${x === s.sub}">${escHtml(x)}</button>`).join('')}</div>` : ''}
-      <div class="fld-lbl">Date</div><div class="chips" id="chipsDate">${dateChips()}</div>
+      <div id="subWrap">${subHtml()}</div>
+      <div class="fld-lbl">Date</div>${locked ? `<div class="ro-line" id="roDate">${escHtml(isoLabel(s.date))}</div>` : `<div class="chips" id="chipsDate">${dateChips()}</div>`}
       <div class="fld-lbl">Note</div>
       <input class="note-in" id="sheetNote" type="text" maxlength="200" autocomplete="off" enterkeyhint="done"
-        placeholder="${!isX && !isC && s.category === 'Otros' ? 'What was it?' : 'Optional'}" value="${escHtml(s.note)}">
+        aria-label="Note" placeholder="${!isX && !isC && s.category === 'Otros' ? 'What was it?' : 'Optional'}" value="${escHtml(s.note)}">
       <div class="sheet-err" id="sheetErr" role="alert"></div>
     </div>
     <div class="sheet-foot">
-      <div class="keypad" id="keypad">
+      ${locked ? '' : `<div class="keypad" id="keypad">
         ${['1','2','3','4','5','6','7','8','9','.','0','back'].map(k =>
-          `<button class="key" data-k="${k}" aria-label="${k === 'back' ? 'Delete' : k === '.' ? 'Decimal point' : k}">${k === 'back' ? '⌫' : k}</button>`).join('')}
+          `<button class="key" data-k="${k}" aria-label="${k === 'back' ? 'Delete digit' : k === '.' ? 'Decimal point' : k}">${k === 'back' ? '⌫' : k}</button>`).join('')}
+      </div>`}
+      <div class="sheet-actions">
+        ${isE && s.rules.del ? '<button type="button" class="sheet-del" id="sheetDel" onclick="deleteEntry()">Delete</button>' : ''}
+        <button class="sheet-save" id="sheetSave" onclick="saveSheet()">Save</button>
       </div>
-      <button class="sheet-save" id="sheetSave" onclick="saveSheet()">Save</button>
     </div>`;
-  wireSheet(subs);
+  wireSheet();
   updSheet();
 }
 
 function updSheet() {
   const s = sheet;
   const a1 = amtText(s.amt, sheetCcy());
-  let html = `<button class="amt${s.field === 'amt' ? ' on' : ''}" data-f="amt" aria-label="Amount">
-      ${crossCcy() ? `<span class="cap">Sent (${sheetCcy()})</span>` : ''}<span class="num${a1.zero ? ' zero' : ''}${s.fresh.amt && s.field === 'amt' ? ' sel' : ''}">${a1.txt}</span></button>`;
+  const locked = s.mode === 'edit' && !s.rules.money, off = locked ? ' disabled' : '';
+  let html = `<button class="amt${s.field === 'amt' && !locked ? ' on' : ''}" data-f="amt" aria-label="Amount"${off}>
+      ${crossCcy() ? `<span class="cap">Sent (${sheetCcy()})</span>` : ''}<span class="num${a1.zero ? ' zero' : ''}${s.fresh.amt && s.field === 'amt' && !locked ? ' sel' : ''}">${a1.txt}</span></button>`;
   if (crossCcy()) {
     const a2 = amtText(s.amt2, sheetCcy2());
-    html += `<button class="amt${s.field === 'amt2' ? ' on' : ''}" data-f="amt2" aria-label="Amount received">
-      <span class="cap">Received (${sheetCcy2()}) · optional</span><span class="num${a2.zero ? ' zero' : ''}${s.fresh.amt2 && s.field === 'amt2' ? ' sel' : ''}">${a2.txt}</span></button>`;
+    html += `<button class="amt${s.field === 'amt2' && !locked ? ' on' : ''}" data-f="amt2" aria-label="Amount received"${off}>
+      <span class="cap">Received (${sheetCcy2()}) · optional</span><span class="num${a2.zero ? ' zero' : ''}${s.fresh.amt2 && s.field === 'amt2' && !locked ? ' sel' : ''}">${a2.txt}</span></button>`;
   } else if (s.field === 'amt2') s.field = 'amt';
   const row = document.getElementById('amtRow');
   row.className = 'amt-row' + (crossCcy() ? ' two' : '');
@@ -5628,11 +5704,14 @@ function updSheet() {
   const save = document.getElementById('sheetSave');
   const why = sheetProblem();
   save.disabled = !!why || s.saving;
+  const del = document.getElementById('sheetDel');
+  if (del) del.disabled = s.saving;
   save.textContent = s.saving ? 'Saving…' : (why && parseAmt(s.amt) > 0 ? why
-    : `${s.mode === 'confirm' ? 'Confirm' : 'Save'}${parseAmt(s.amt) > 0 ? ' ' + fmt(parseAmt(s.amt), 2, sheetCcy()) : ''}`);
+    : `${s.mode === 'confirm' ? 'Confirm' : 'Save'}${parseAmt(s.amt) > 0 && !locked ? ' ' + fmt(parseAmt(s.amt), 2, sheetCcy()) : ''}`);
 }
 function sheetProblem() {
   const s = sheet;
+  if (s.mode === 'edit' && !s.rules.money) return '';   // only category and note can change
   if (!(parseAmt(s.amt) > 0)) return 'Enter an amount';
   if (!s.acct || !ACCT_BY_ID[s.acct]) return s.mode === 'transfer' ? 'Pick the From account' : 'Pick an account';
   if (sheetXfer()) {
@@ -5644,6 +5723,7 @@ function sheetProblem() {
 }
 
 function keyIn(k) {
+  if (sheet.mode === 'edit' && !sheet.rules.money) return;
   const f = sheet.field;
   let v = sheet[f];
   if (sheet.fresh[f] && k !== 'back') v = '';          // prefilled amount (confirm): the first key replaces it, backspace edits it
@@ -5660,9 +5740,9 @@ function keyIn(k) {
   updSheet();
 }
 
-function wireSheet(subs) {
+function wireSheet() {
   const el = document.getElementById('sheet');
-  el.querySelector('#keypad').addEventListener('click', e => { const b = e.target.closest('.key'); if (b) keyIn(b.dataset.k); });
+  el.querySelector('#keypad')?.addEventListener('click', e => { const b = e.target.closest('.key'); if (b) keyIn(b.dataset.k); });
   el.querySelector('#chipsFrom')?.addEventListener('click', e => {
     if (e.target.closest('[data-more]')) { sheet.more = true; updSheet(); return; }
     const b = e.target.closest('[data-from]'); if (!b) return;
@@ -5676,18 +5756,24 @@ function wireSheet(subs) {
     const b = e.target.closest('[data-to]'); if (!b || b.disabled) return;
     sheet.to = b.dataset.to; updSheet();
   });
-  el.querySelector('#chipsSub')?.addEventListener('click', e => {
+  el.querySelector('#subWrap').addEventListener('click', e => {
     const b = e.target.closest('[data-sub]'); if (!b) return;
-    const v = subs[+b.dataset.sub];
+    const subs = sheetSubs(), v = subs[+b.dataset.sub];
     sheet.sub = sheet.sub === v ? null : v;
     el.querySelectorAll('#chipsSub .chip').forEach(c => { const on = subs[+c.dataset.sub] === sheet.sub; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
   });
+  el.querySelector('#selCat')?.addEventListener('change', e => {
+    sheet.category = e.target.value;
+    sheet.sub = sheet.category === sheet.orig.category ? sheet.orig.sub_category : null;
+    el.querySelector('#subWrap').innerHTML = subHtml();
+    el.querySelector('.swatch').style.setProperty('--c', catTone(sheet.category, sheet.type));
+  });
   const dates = el.querySelector('#chipsDate');
-  dates.addEventListener('click', e => {
+  dates?.addEventListener('click', e => {
     const b = e.target.closest('[data-date]'); if (!b) return;
     sheet.date = b.dataset.date; dates.innerHTML = dateChips(); updSheet();
   });
-  dates.addEventListener('change', e => {
+  dates?.addEventListener('change', e => {
     if (e.target.id !== 'sheetDate' || !e.target.value) return;
     sheet.date = e.target.value; dates.innerHTML = dateChips(); updSheet();
   });
@@ -5793,6 +5879,7 @@ async function saveSheet() {
   const s = sheet, why = sheetProblem();
   if (why || s.saving) { document.getElementById('sheetErr').textContent = why; return; }
   if (s.mode === 'confirm') return confirmExpected();
+  if (s.mode === 'edit') return saveEdit();
   const body = { date: s.date, type: s.mode === 'transfer' ? 'Transfer' : s.type, account_id: s.acct,
                  amount: Math.round(parseAmt(s.amt) * 100) / 100, source: 'manual', status: 'confirmed' };
   if (s.mode === 'transfer') {
@@ -5823,7 +5910,7 @@ async function saveSheet() {
   } catch(e) {
     s.saving = false; updSheet();
     const errEl = document.getElementById('sheetErr');
-    errEl.textContent = dbIsAsleep(e) ? (navigator.onLine === false ? 'No internet connection. Nothing was saved.' : DB_ASLEEP_MSG) : 'Not saved: ' + e.message + '. Try again.';
+    errEl.textContent = notSavedText(e);
     if (dbIsAsleep(e)) {   // the owner may keep it on this phone and send it later (never automatic)
       const b = document.createElement('button'); b.className = 'ob-save'; b.id = 'sheetKeep'; b.type = 'button';
       b.textContent = 'Keep on this phone, send later'; b.onclick = queueSheet;
@@ -5843,13 +5930,175 @@ async function debtApply(tx, sign) {
   }
   return deltas.length > 0;
 }
+// ── Edit or delete a saved entry (round 3) ─────────────────────────────────
+// <edit-pure>
+const EDIT_LINKED = "Matched to your bank: amount, date and account can't be changed.";
+const editClosedText = month => `${month} is closed. Reopen it in the Balance check first.`;
+// What the sheet lets the owner change. money = amount, date and accounts. A transfer has no category of its own.
+// closed = name of the closed month the entry is in, else ''. del: the button is there; in a closed month it answers `why`.
+function editRules(tx, linked, closed) {
+  return { money: !linked && !closed, category: tx.type !== 'Transfer', note: true, del: !linked,
+           why: linked ? EDIT_LINKED : closed ? editClosedText(closed) : '' };
+}
+// Linked = a bank line points to the entry, or it is a split leg of a linked line (reconSplitLegs).
+// txs: the entry and those that may share a line with it; lines: the bank lines around them.
+function editIsLinked(tx, txs, lines, accounts) {
+  if (lines.some(l => l.tx_id === tx.id)) return true;
+  const taken = lines.filter(l => l.tx_id).map(l => l.tx_id + ':' + l.tx_leg);
+  const covered = reconSplitLegs(reconLegs(txs, accounts), lines, taken);
+  return covered.has(tx.id + ':from') || covered.has(tx.id + ':to');
+}
+// The columns the sheet changes, compared with the entry it opened. form: { amount, amount2, date, account_id, to_account_id, category,
+// sub_category, notes } as picked on screen. Only what differs is written; owner_edited_at when category or note differ.
+function editPatch(orig, form, rules, nowISO) {
+  const patch = {}, set = (k, v) => { if ((orig[k] ?? null) !== (v ?? null) && !(v != null && typeof v === 'number' && orig[k] != null && +orig[k] === v)) patch[k] = v ?? null; };
+  if (rules.money) {
+    set('amount', form.amount); set('date', form.date); set('account_id', form.account_id);
+    if (orig.type === 'Transfer') { set('to_account_id', form.to_account_id); set('amount2', form.amount2); }
+  }
+  if (rules.category) { set('category', form.category); set('sub_category', form.sub_category); }
+  if (form.notes !== (orig.notes ?? '')) set('notes', form.notes.trim() || null);
+  if ('category' in patch || 'sub_category' in patch || 'notes' in patch) patch.owner_edited_at = nowISO;   // Claude then leaves them alone
+  return patch;
+}
+const EDIT_MONEY = ['amount', 'amount2', 'date', 'account_id', 'to_account_id'];
+const editTouchesMoney = patch => EDIT_MONEY.some(k => k in patch);
+// </edit-pure>
+const notSavedText = e => dbIsAsleep(e) ? (navigator.onLine === false ? 'No internet connection. Nothing was saved.' : DB_ASLEEP_MSG) : 'Not saved: ' + e.message + '. Try again.';
+const editAccts = r => [r.account_id, r.to_account_id].filter(Boolean);
+const editQs = id => `?id=eq.${encodeURIComponent(id)}`;
+// The same entry, only if it still has the figures we last saw.
+const editGuardQs = r => `${editQs(r.id)}&amount=eq.${r.amount}&date=eq.${r.date}&account_id=eq.${encodeURIComponent(r.account_id)}`;
+async function editRead(id) { return (await dbGet('transactions', `${editQs(id)}&select=*`))[0] || null; }
+async function editLinked(tx) {
+  if ((await dbGet('bank_lines', `?tx_id=eq.${encodeURIComponent(tx.id)}&select=id`)).length) return true;
+  const accts = `in.(${editAccts(tx).join(',')})`, cols = 'select=id,account_id,date,amount,bank_ref,tx_id,tx_leg';
+  const ref = String(tx.bank_ref || ''), base = ref.includes('#') ? ref.replace(/#[^#]*$/, '') : '';
+  const lines = (await Promise.all([
+    dbGet('bank_lines', `?account_id=${accts}&date=eq.${tx.date}&tx_id=not.is.null&${cols}`),
+    base ? dbGet('bank_lines', `?account_id=${accts}&bank_ref=eq.${encodeURIComponent(base)}&tx_id=not.is.null&${cols}`) : []])).flat();
+  if (!lines.length) return false;
+  const txCols = 'select=id,date,type,status,account_id,to_account_id,amount,amount2,bank_ref,recurring_due';
+  const found = await Promise.all([
+    dbGet('transactions', `?id=in.(${lines.map(l => l.tx_id).join(',')})&${txCols}`),
+    dbGet('transactions', `?status=eq.confirmed&date=eq.${tx.date}&account_id=${accts}&${txCols}`),
+    dbGet('transactions', `?status=eq.confirmed&date=eq.${tx.date}&to_account_id=${accts}&${txCols}`)]);
+  const txs = [...new Map([...found.flat(), tx].map(t => [t.id, t])).values()];
+  // entries already linked to another line must not be taken for this one's split
+  const others = await dbGet('bank_lines', `?tx_id=in.(${txs.map(t => t.id).join(',')})&${cols}`);
+  return editIsLinked(tx, txs, [...new Map([...lines, ...others].map(l => [l.id, l])).values()], ACCT_BY_ID);
+}
+// The name of the closed month among the entry's accounts, else ''.
+async function editClosedMonth(row) {
+  const month = row.date.slice(0, 7) + '-01';
+  const hit = await dbGet('balance_checks', `?account_id=in.(${editAccts(row).join(',')})&month=eq.${month}&closed_at=not.is.null&select=id`);
+  return hit.length ? bcMonthLabel(month) : '';
+}
+// May `after` replace `before` (null = delete)? The reason it may not, else ''. Category and note are always allowed.
+async function editRefusal(before, after) {
+  if (after && !EDIT_MONEY.some(k => (before[k] ?? null) !== (after[k] ?? null))) return '';
+  if (await editLinked(before)) return EDIT_LINKED;
+  const closed = await editClosedMonth(before) || (after ? await editClosedMonth(after) : '');
+  return closed ? editClosedText(closed) : '';
+}
+
+let _editSeq = 0;
+async function openEditSheet(id) {
+  const seq = ++_editSeq;
+  try {
+    if (!ACCOUNTS.length) await loadAccounts();
+    await loadCategoryMeta();
+    const row = await editRead(id);
+    if (seq !== _editSeq || SH.open) return;
+    if (!row || row.status !== 'confirmed') { toast('That entry was changed meanwhile'); loadTransactions(true); return; }
+    const [linked, closed] = await Promise.all([editLinked(row), editClosedMonth(row)]);
+    if (seq !== _editSeq || SH.open) return;
+    Object.assign(sheet, { mode: 'edit', orig: row, rules: editRules(row, linked, closed), type: row.type, category: row.type === 'Transfer' ? null : row.category,
+      sub: row.sub_category ?? null, acct: row.account_id, to: row.to_account_id || null, amt: numToAmt(row.amount), amt2: row.amount2 != null ? numToAmt(row.amount2) : '',
+      field: 'amt', date: row.date, note: row.notes || '', saving: false, fresh: { amt: true, amt2: row.amount2 != null }, more: false, pending: null });
+    renderSheet();
+    presentSheet(null);
+  } catch(e) { toast(dbIsAsleep(e) && navigator.onLine === false ? 'No internet connection' : dbErrText(e)); }
+}
+const editWhat = r => r.type === 'Transfer' ? xferLabel(r) : r.category;
+function editError(text) {
+  const el = document.getElementById('sheetErr');
+  el.textContent = text;
+  el.scrollIntoView({ block: 'nearest' });
+}
+// The entry read again: null (and said) when it is not what the sheet showed.
+async function editStillSame(orig) {
+  const now = await editRead(orig.id);
+  if (now && rqSame(now, orig)) return true;
+  editError(now ? 'This entry was changed meanwhile. Nothing was saved.' : 'This entry was deleted meanwhile. Nothing was saved.');
+  loadTransactions(true);
+  return false;
+}
+async function editDebt(before, after) {   // a tracked debt: take the old entry back, apply the new one
+  try {
+    if (before) await debtApply(before, -1);
+    if (after) await debtApply(after, 1);
+  } catch(e) { toast('Saved, but the debt balance was not updated: ' + dbErrText(e)); }
+}
+async function saveEdit() {
+  const s = sheet, orig = s.orig;
+  const form = { amount: round2(parseAmt(s.amt)), date: s.date, account_id: s.acct, to_account_id: s.to,
+    amount2: crossCcy() && parseAmt(s.amt2) > 0 ? round2(parseAmt(s.amt2)) : null, category: s.category, sub_category: s.sub, notes: s.note };
+  const patch = editPatch(orig, form, s.rules, new Date().toISOString());
+  if (!Object.keys(patch).length) { closeSheet(); return; }
+  s.saving = true; updSheet();
+  const stop = () => { s.saving = false; updSheet(); };
+  try {
+    if (!await editStillSame(orig)) return stop();
+    const no = await editRefusal(orig, { ...orig, ...patch });
+    if (no) { stop(); return editError(no); }
+    const [row] = await dbPatch('transactions', editGuardQs(orig), patch);
+    if (!row) { stop(); return editError('This entry was changed meanwhile. Nothing was saved.'); }
+    closeSheet();
+    const money = editTouchesMoney(patch);
+    if (money) await editDebt(orig, row);
+    const back = Object.fromEntries(Object.keys(patch).map(k => [k, orig[k] ?? null]));
+    showUndo(`Saved · ${editWhat(row)}`, null, async () => {
+      const now = await editRead(row.id);
+      if (!now || !rqSame(now, row)) throw new Error('This entry was changed meanwhile. Nothing was undone.');
+      const no = await editRefusal(row, orig);
+      if (no) throw new Error(no);
+      if (!(await dbPatch('transactions', editGuardQs(row), back)).length) throw new Error('This entry was changed meanwhile. Nothing was undone.');
+      if (money) await editDebt(row, orig);
+    });
+    afterMoneyWrite();
+  } catch(e) { stop(); editError(notSavedText(e)); }
+}
+// Delete: one tap, then Undo, which puts the same row back with the same id.
+async function deleteEntry() {
+  const s = sheet, orig = s.orig;
+  if (s.saving) return;
+  if (!s.rules.money) return editError(s.rules.why);
+  s.saving = true; updSheet();
+  const stop = () => { s.saving = false; updSheet(); };
+  try {
+    if (!await editStillSame(orig)) return stop();
+    const no = await editRefusal(orig, null);
+    if (no) { stop(); return editError(no); }
+    await dbDelete('transactions', editGuardQs(orig));
+    closeSheet();
+    await editDebt(orig, null);
+    // names, currency and month are filled in by the database from the account ids and the date
+    const { from_account, currency, month_year, ...restore } = orig;
+    showUndo(`Deleted ${fmt(+orig.amount, 2, orig.currency)} · ${editWhat(orig)}`, null, async () => {
+      await dbPost('transactions', restore);
+      await editDebt(null, orig);
+    });
+    afterMoneyWrite();
+  } catch(e) { stop(); editError(notSavedText(e)); }
+}
 async function afterMoneyWrite() {
   txAvailableMonths = null;                 // Activity's month list may have changed
   CATS_SEEN = null;
   try { await loadAccounts(); } catch(e) {}
   if (activeTab === 'add')          loadAdd();
   if (activeTab === 'balances')     loadBalances();
-  if (activeTab === 'transactions') loadTransactions();
+  if (activeTab === 'transactions') loadTransactions(true);   // in place: month, filters and scroll stay
 }
 
 // ── Undo bar (~5 s) ─────────────────────────────────────────────────────────
@@ -5992,7 +6241,8 @@ function initSheetDrag(grab) {
 document.addEventListener('keydown', e => {
   if (!SH.open) return;
   if (e.key === 'Escape') { closeSheet(); return; }
-  if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+  if (document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
+  if (e.key === 'Enter' && sheet.mode === 'edit' && document.activeElement?.tagName === 'BUTTON') return;   // Enter presses the focused button (Delete, ✕…), not Save
   if (/^[0-9]$/.test(e.key)) { keyIn(e.key); e.preventDefault(); }
   else if (e.key === ',' || e.key === '.') { keyIn('.'); e.preventDefault(); }
   else if (e.key === 'Backspace') { keyIn('back'); e.preventDefault(); }
