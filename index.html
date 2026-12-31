@@ -1146,7 +1146,7 @@ async function authHeaders(extra = {}) {
   };
 }
 
-let activeYear = 2026;
+let activeYear = new Date().getFullYear();   // the app opens on the current year
 let activeTab  = 'add';
 let dashView   = 'month';
 let dashMonth  = new Date().getMonth();
@@ -1785,6 +1785,7 @@ document.querySelectorAll('.nav-btn').forEach(b =>
 
 // ── Year selector ───────────────────────────────────────────────────────────
 const YEAR_OPTS = [2025, 2026, 2027, 2028, 2029, 2030];
+document.getElementById('yearBtn').textContent = activeYear;
 
 function toggleYearMenu() {
   const menu = document.getElementById('yearMenu');
@@ -1852,8 +1853,17 @@ function mvOpenActivity(cat) {
   txTypes = ['Expense']; txCatF = cat || ''; txAcctF = '';
   switchTab('transactions');
 }
-function prevMonth() { if (dashMonth > 0)  { dashMonth--; loadDashboard(); } }
-function nextMonth() { if (dashMonth < 11) { dashMonth++; loadDashboard(); } }
+// Month arrows (Dashboard, Budget) cross the year border: before January comes December of the year before.
+// The year is shared by both tabs, so a crossing moves both to the same month.
+const monthEdge = (m, d) => m === (d < 0 ? 0 : 11) && !YEAR_OPTS.includes(activeYear + d);   // nothing further that way
+function crossYear(d) {
+  activeYear += d;
+  document.getElementById('yearBtn').textContent = activeYear;
+  dashMonth = budMonth = d < 0 ? 11 : 0;
+}
+function dashStep(d) { if (monthEdge(dashMonth, d)) return; if (dashMonth === (d < 0 ? 0 : 11)) crossYear(d); else dashMonth += d; loadDashboard(); }
+function prevMonth() { dashStep(-1); }
+function nextMonth() { dashStep(1); }
 
 async function loadDashboard() {
   const el = document.getElementById('dashContent');
@@ -2172,9 +2182,9 @@ async function loadDashboard() {
 
       el.innerHTML = heroCard + viewToggle + `
         <div class="month-nav">
-          <button onclick="prevMonth()" ${dashMonth === 0  ? 'disabled' : ''}>←</button>
+          <button onclick="prevMonth()" ${monthEdge(dashMonth, -1) ? 'disabled' : ''}>←</button>
           <span>${MONTHS_FULL[dashMonth]} ${activeYear}</span>
-          <button onclick="nextMonth()" ${dashMonth === 11 ? 'disabled' : ''}>→</button>
+          <button onclick="nextMonth()" ${monthEdge(dashMonth, 1) ? 'disabled' : ''}>→</button>
         </div>
         ${!hasData
           ? `<div class="card" style="text-align:center;color:var(--muted);padding:28px">
@@ -3822,8 +3832,9 @@ function rwView(past, res, sc, today, m, target) {
 // </runway-pure>
 let budMonth = new Date().getMonth();
 let budView = 'month';   // 'month' | 'year'
-function budPrev() { if (budMonth > 0)  { budMonth--; loadBudget(); } }
-function budNext() { if (budMonth < 11) { budMonth++; loadBudget(); } }
+function budStep(d) { if (monthEdge(budMonth, d)) return; if (budMonth === (d < 0 ? 0 : 11)) crossYear(d); else budMonth += d; loadBudget(); }
+function budPrev() { budStep(-1); }
+function budNext() { budStep(1); }
 function setBudView(v) { budView = v === 'year' ? 'year' : 'month'; loadBudget(); }
 const BUD_COLOR = { over: 'var(--red)', amber: 'var(--yellow)', warn: 'var(--yellow)', ok: 'var(--green)', none: 'var(--muted)' };
 const BUD_BTN = 'background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:var(--fs-xs);padding:4px 8px;min-height:36px;font-family:var(--font);white-space:nowrap';
@@ -3966,9 +3977,9 @@ function budMonthHTML(lines, spentBy, yearBy, planMonth) {
   const t = chk.total;
   return `
     <div class="month-nav" style="display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:12px">
-      <button onclick="budPrev()" ${budMonth === 0  ? 'disabled' : ''} aria-label="Previous month" style="min-width:44px;min-height:44px">←</button>
+      <button onclick="budPrev()" ${monthEdge(budMonth, -1) ? 'disabled' : ''} aria-label="Previous month" style="min-width:44px;min-height:44px">←</button>
       <span id="budMonthLabel" style="font-weight:700">${MONTHS_FULL[budMonth]} ${activeYear}</span>
-      <button onclick="budNext()" ${budMonth === 11 ? 'disabled' : ''} aria-label="Next month" style="min-width:44px;min-height:44px">→</button>
+      <button onclick="budNext()" ${monthEdge(budMonth, 1) ? 'disabled' : ''} aria-label="Next month" style="min-width:44px;min-height:44px">→</button>
     </div>
     <div class="kpi-row" style="margin-bottom:14px">
       <div class="kpi"><div class="kpi-label">Budget/mo</div><div class="kpi-value">${fmt(t.cap,0)}</div></div>

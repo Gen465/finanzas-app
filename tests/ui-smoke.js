@@ -3459,10 +3459,36 @@ async function offlineShell(browser) {
   await d.ctx.close();
 }
 
+// The app opens on the current year (it was hardcoded to 2026): header button, Dashboard and Budget on 1 January.
+async function openingYear(browser) {
+  console.log('\n— The app opens on the current year');
+  const { page, ctx, errors } = await newPage(browser, { now: new Date(2027, 0, 1, 10, 0, 0) });
+  await page.waitForSelector('#addContent .cat-grid');
+  ok(await page.textContent('#yearBtn') === '2027', 'header year button says 2027 on 1 January 2027');
+  await page.click('.nav-btn[data-tab="dashboard"]');
+  ok(await until(async () => /January 2027/.test(await page.textContent('#dashContent'))), 'Dashboard opens on January 2027');
+  await page.click('.nav-btn[data-tab="budget"]');
+  ok(await until(async () => /January 2027/.test(await page.textContent('#tab-budget'))), 'Budget opens on January 2027');
+  const lab = async (sel, re) => until(async () => re.test(await page.textContent(sel)));
+  await page.click('#budContent button[aria-label="Previous month"]');
+  ok(await lab('#budMonthLabel', /December 2026/) && await page.textContent('#yearBtn') === '2026', 'Budget: ← from January 2027 goes to December 2026, the year button follows');
+  await page.click('.nav-btn[data-tab="dashboard"]');
+  ok(await lab('#dashContent', /December 2026/), 'Dashboard follows to the same month');
+  await page.click('#dashContent button:text-is("→")');
+  ok(await lab('#dashContent', /January 2027/) && await page.textContent('#yearBtn') === '2027', 'Dashboard: → from December goes to January of the next year');
+  await page.evaluate(() => { dashMonth = 0; selectYear(2025); });
+  ok(await until(async () => page.evaluate(() => /January 2025/.test(document.getElementById('dashContent').textContent) && [...document.querySelectorAll('#dashContent button')].find(b => b.textContent === '←').disabled)), 'the arrow stops at January of the first year offered');
+  await page.evaluate(() => selectYear(2027)); await page.click('.nav-btn[data-tab="budget"]'); await lab('#budMonthLabel', /January 2027/);
+  await page.click('#yearBtn'); await page.click('.year-opt:text-is("2026")');
+  ok(await until(async () => /January 2026/.test(await page.textContent('#tab-budget'))), 'picking 2026 still goes back a year');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { openingYear, step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
