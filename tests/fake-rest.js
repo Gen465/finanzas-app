@@ -78,6 +78,10 @@ function fixtures(now = new Date()) {
 }
 
 function syncTx(db, r, old) {
+  // like the live trigger (private.tx_sync): the 1Money import sends account names, the ids are looked up from them
+  const idOf = name => (db.accounts.find(a => a.name === name) || {}).id;
+  if (r.account_id == null && r.from_account) r.account_id = idOf(r.from_account);
+  if (r.type === 'Transfer' && r.to_account_id == null && r.category) r.to_account_id = idOf(r.category);
   const src = db.accounts.find(a => a.id === r.account_id);
   if (!src) throw Object.assign(new Error('Unknown account'), { status: 409 });
   r.from_account = src.name; r.currency = src.currency; r.month_year = mkOf(r.date);

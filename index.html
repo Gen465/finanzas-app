@@ -4119,21 +4119,22 @@ async function editBudget(category) {
 }
 
 async function editGroupBudget(groupLabel) {
+  const year = activeYear;   // as in editBudget
   try {
     const grpKey   = `_grp_${groupLabel}`;
-    const existing = await dbGet('budget_targets', `?year=eq.${activeYear}&category=eq.${encodeURIComponent(grpKey)}&select=monthly_budget`);
+    const existing = await dbGet('budget_targets', `?year=eq.${year}&category=eq.${encodeURIComponent(grpKey)}&select=monthly_budget`);
     const current  = existing.length ? existing[0].monthly_budget : 0;
-    const input    = window.prompt(`Monthly envelope for "${groupLabel}" group (${activeYear}):`, current);
+    const input    = window.prompt(`Monthly envelope for "${groupLabel}" group (${year}):`, current);
     if (input === null) return;
     const { n: num, err } = bkParseNonNeg(input);
     if (err) { toast(err); return; }
     if (existing.length) {
-      await dbPatch('budget_targets', `?year=eq.${activeYear}&category=eq.${encodeURIComponent(grpKey)}`, { monthly_budget: num });
+      await dbPatch('budget_targets', `?year=eq.${year}&category=eq.${encodeURIComponent(grpKey)}`, { monthly_budget: num });
     } else {
-      await dbPost('budget_targets', [{ year: activeYear, category: grpKey, monthly_budget: num }]);
+      await dbPost('budget_targets', [{ year, category: grpKey, monthly_budget: num }]);
     }
     const today2 = isoLocal(new Date());
-    await dbPost('budget_history', [{ year: activeYear, category: grpKey, monthly_budget: num, effective_from: today2 }]).catch(() => {});
+    await dbPost('budget_history', [{ year, category: grpKey, monthly_budget: num, effective_from: today2 }]).catch(() => {});
     toast('Envelope updated ✓');
     loadBudget();
   } catch(e) { toast('Error: ' + dbErrText(e)); }

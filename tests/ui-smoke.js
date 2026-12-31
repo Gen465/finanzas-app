@@ -817,6 +817,7 @@ async function pagedReads(browser) {
   await page.waitForFunction(() => /3\s*new transactions/.test(document.getElementById('importPreview').textContent));
   await page.click('#confirmBtn');
   ok(await until(() => posts() === 3), `1Money import: exactly the 3 new rows are written (${posts()})`);
+  ok(await until(() => rest.db.transactions.filter(t => [777, 778, 779].includes(+t.amount) && t.account_id === 'a-deb1').length === 3), '1Money import: the 3 rows are stored, on the account named in the file');
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 }
