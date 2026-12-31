@@ -3574,6 +3574,144 @@ async function typedAmounts(browser) {
   await ctx.close();
 }
 
+// Round 2 (docs/round-2-closing-and-format.md): no number in the old format anywhere, the keypad's dot, closing a month once the
+// next file is in, and bringing dismissed lines back.
+const NOW_R2 = new Date(2027, 1, 2, 10, 0, 0);
+const OLD_NUMBER = /\d\.\d{3}(,|\s*€)|,\d{2}\s*€/;
+function seedRound2(db) {
+  const acct = (id, sort) => ({ id, name: 'Round ' + id, type: 'debit', currency: 'EUR', sort, balance: 1000, institution: 'Test Bank', short_name: id,
+    archived: false, last_updated: '2026-12-01', created_at: '2026-01-01T00:00:00Z', in_net_worth: true });
+  db.accounts.push(acct('DECA', 31), acct('DECB', 32), acct('DECC', 33));
+  db.inbox_files.push({ id: 'r-f', storage_path: '2026/r.csv', original_name: 'r.csv', mime: 'text/csv', size_bytes: 100, sha256: 'd'.repeat(64), kind: 'bank_csv_current',
+    status: 'parsed', parser: 'bank_csv_current', parser_version: 'c1', error: null, line_count: 0, uploaded_at: '2027-01-02T10:00:00Z', processed_at: null });
+  ['DECA', 'DECB', 'DECC'].forEach(a => db.balance_anchors.push({ id: 'ra-' + a, account_id: a, as_of: '2026-11-30', balance: 3000, kind: 'opening', note: null, created_at: '2026-01-01T00:00:00Z' }));
+  r2Statement(db, 'DECA', '2026-12-03', '2026-12-29', 3000, 1650);
+  r2Statement(db, 'DECB', '2026-12-03', '2026-12-29', 3000, 1650);
+  r2Statement(db, 'DECC', '2026-12-03', '2026-12-29', 3000, 2985);
+  for (const a of ['DECA', 'DECB']) { r2Booked(db, a, '2026-12-03', 1234.5, 1765.5); r2Booked(db, a, '2026-12-29', 115.5, 1650); }
+  r2Line(db, 'r-open', 'DECC', '2026-12-29', -15, 2985, null);   // in the bank, not in the app
+  const prop = (id, status, lineIds, txIds, extra = {}) => db.recon_proposals.push({ id, kind: 'missing_in_app', status, dedupe_key: id, month: '2026-12-01', account_ids: ['DECC'],
+    line_ids: lineIds, tx_ids: txIds, alternatives: [], reason: { code: 'no_rule' }, confidence: 'low', matcher_version: 'm1', applied: null,
+    created_at: '2027-01-02T10:00:00Z', resolved_at: status === 'open' ? null : '2027-01-03T10:00:00Z',
+    fix: [{ op: 'insert_tx', values: { date: '2026-12-29', type: 'Expense', account_id: 'DECC', amount: 15, category: 'Otros', source: 'bank_csv' } }, { op: 'link', line_id: 'r-open', tx_id: '$0', leg: 'from' }],
+    effects: [{ account_id: 'DECC', date: '2026-12-29', amount: -15 }], ...extra });
+  prop('p-open', 'open', ['r-open'], []);
+  // two dismissed ones that no longer matter: the bank line is linked meanwhile, the entry is gone
+  const linked = db.bank_lines.find(l => l.account_id === 'DECA').id;
+  prop('p-linked', 'dismissed', [linked], [], { account_ids: ['DECA'], effects: [] });
+  prop('p-gone', 'dismissed', [], ['no-such-entry'], { kind: 'missing_in_bank', reason: { code: 'not_in_bank' }, fix: [], effects: [] });
+}
+function r2Statement(db, account_id, from, to, opening, closing) {
+  db.bank_statements.push({ id: `rs-${account_id}-${from}`, file_id: 'r-f', account_id, period_from: from, period_to: to, opening_balance: opening, closing_balance: closing,
+    line_count: 0, chain_ok: true, chain_breaks: 0, created_at: '2027-01-02T10:00:00Z' });
+}
+function r2Line(db, id, account_id, date, amount, balance_after, tx) {
+  db.bank_lines.push({ id, file_id: 'r-f', statement_id: null, line_no: db.bank_lines.length + 1, account_id, date, value_date: null, amount, currency: 'EUR', balance_after,
+    counterparty_name: 'SHOP R', counterparty_ident: null, description: 'synthetic', code: null, tx_kind: null, notifications: null, tag: null, bank_ref: 'r2:' + id, tx_id: tx, tx_leg: tx ? 'from' : null,
+    link_kind: tx ? 'matched' : null, ignored: false, created_at: '2027-01-02T10:00:00Z' });
+}
+function r2Booked(db, account_id, date, amount, after) {
+  const id = `rt-${account_id}-${date}`;
+  db.transactions.push(syncTx(db, { id, date, type: 'Expense', account_id, amount, category: 'Super', sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null,
+    source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null, created_at: date + 'T10:00:00Z' }));
+  r2Line(db, 'rl-' + id, account_id, date, -amount, after, id);
+}
+async function round2(browser) {
+  console.log('\n— Round 2: number format, closing a month, dismissed lines');
+  const { page, ctx, rest, errors } = await newPage(browser, { now: NOW_R2, seed: seedRound2, deviceScaleFactor: 2 });
+  const db = rest.db;
+  await page.waitForSelector('#addContent .cat-grid');
+
+  // ── every screen: nothing in the old format (visible text, prefilled values and placeholders)
+  const seen = async where => {
+    await page.waitForTimeout(500);
+    const text = await page.evaluate(() => { document.querySelectorAll('details').forEach(d => { if (d.offsetParent && !d.matches('.ib-fold')) d.open = true; });
+      return document.body.innerText + '\n' + [...document.querySelectorAll('input')].filter(i => i.offsetParent).map(i => i.value + ' ' + i.placeholder).join('\n'); });
+    const bad = text.match(new RegExp('.{0,30}(?:' + OLD_NUMBER.source + ').{0,10}'));
+    ok(!bad && !/\b0,00\b/.test(text), `${where}: no number in the old format${bad ? ' (' + bad[0].replace(/\s+/g, ' ') + ')' : ''}`);
+  };
+  const tab = async t => { await page.click(`.nav-btn[data-tab="${t}"]`); await page.waitForFunction(x => { const e = document.getElementById('tab-' + x); return e && !e.querySelector('.spinner'); }, t); await page.waitForTimeout(400); };
+  for (const t of ['add', 'dashboard', 'transactions', 'budget', 'balances', 'runway', 'mortgage', 'settings']) { await tab(t); await seen(t); if (t === 'dashboard' || t === 'budget') await shot(page, 'r2-' + t); }
+  await openAccounts(page); await seen('settings, accounts open');
+  await tab('dashboard');
+  await page.evaluate(() => setDashView('year')); await page.waitForSelector('.yr-src'); await seen('dashboard Year');
+  await page.evaluate(() => setDashView('wealth')); await page.waitForSelector('.wealth-card'); await seen('dashboard Wealth');
+  await tab('budget'); await page.click('#budContent [data-bv="year"]'); await page.waitForSelector('#budYearLabel'); await seen('budget Year');
+
+  // ── the entry sheet: the decimal key is a dot; 12.50 saves 12.5; a hardware comma types a dot
+  await tab('add');
+  await page.click('.cat:has(.name:text-is("Super"))'); await settle(page);
+  ok(await page.$eval('#keypad .key[data-k="."]', k => k.textContent === '.' && k.getAttribute('aria-label') === 'Decimal point') && !(await page.$('#keypad .key[data-k=","]')), 'the keypad\'s decimal key is a dot');
+  for (const k of ['1', '2', '.', '5', '0']) await page.click(`.key[data-k="${k}"]`);
+  ok((await page.textContent('#amtRow .num')).trim() === '12.50 €' && (await page.textContent('#sheetSave')).replace(/\u00a0/g, ' ') === 'Save 12.50 €', 'keypad types 12.50');
+  await seen('entry sheet');
+  await shot(page, 'r2-add-sheet');
+  await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace');
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await page.keyboard.press(','); await page.keyboard.press('5'); await page.keyboard.press('0');
+  ok((await page.textContent('#amtRow .num')).trim() === '12.50 €', 'a hardware comma types the dot');
+  for (const k of ['1', '2', '3', '4', '5']) await page.keyboard.press(k);
+  ok((await page.textContent('#amtRow .num')).trim() === '12.50 €', 'still two decimals at most');
+  await page.click('#sheetSave'); await page.waitForSelector('#undoBar.show');
+  const post = rest.log.filter(l => l.method === 'POST' && l.table === 'transactions').pop();
+  ok(post && post.body.amount === 12.5, `12.50 saves 12.5 (${post && post.body.amount})`);
+  await settle(page);
+
+  // ── Inbox: December stops on the 29th and there is no later file
+  await openInbox(page);
+  await page.waitForSelector('#bcBox .bc-acct');
+  const bcIdle = () => page.evaluate(() => bcSettled());
+  await bcIdle();
+  const card = id => `#bcBox .bc-acct[data-acct="${id}"]`;
+  const txt = async id => (await page.textContent(card(id))).replace(/\s+/g, ' ');
+  const chip = id => page.textContent(card(id) + ' .bc-chip');
+  const month = async m => { await page.selectOption('#bcMonth', m); await page.waitForSelector(card('DECA')); };
+  const check = a => db.balance_checks.find(c => c.account_id === a && c.month === '2026-12-01');
+  await month('2026-12-01');
+  ok(await chip('DECA') === 'OK' && await page.$eval(card('DECA') + ' [data-bc="close"]', b => b.disabled), 'no January file: December is checked but cannot be closed');
+  ok(/The file stops on 29 Dec 2026\. You can close December when the next file is in\./.test(await txt('DECA')), 'the row says when it can be closed');
+  ok(!(await page.$(card('DECA') + ' .bc-note.warn, ' + card('DECA') + ' .rq-err')), 'as information, not a warning');
+  ok(!/clos/i.test(await page.textContent('#ibNext')), 'the Next line does not ask for anything about it');
+  await seen('inbox');
+
+  // January arrives: DECA joins, DECB does not
+  r2Statement(db, 'DECA', '2027-01-02', '2027-01-28', 1650, 1640); r2Booked(db, 'DECA', '2027-01-02', 10, 1640);
+  r2Statement(db, 'DECB', '2027-01-02', '2027-01-28', 1500, 1490); r2Booked(db, 'DECB', '2027-01-02', 10, 1490);
+  await page.evaluate(() => bcRefresh()); await bcIdle();
+  ok(await chip('DECA') === 'OK' && !/stops on|Checked as of/.test(await txt('DECA')), 'with January in, December runs to its last day');
+  ok(await chip('DECB') === 'Gap' && !(await page.$(card('DECB') + ' [data-bc="close"]')) && /The files don't join between 29 Dec 2026 and 2 Jan 2027/.test(await txt('DECB')), 'files that do not join: still a gap, no Close button');
+  await page.$eval('#bcBox', e => window.scrollTo(0, e.getBoundingClientRect().top + scrollY - 60)); await shot(page, 'r2-balance-check');
+  await page.click(card('DECA') + ' [data-bc="close"]'); await bcIdle();
+  await page.waitForSelector(card('DECA') + ' [data-bc="reopen"]');
+  ok(!!check('DECA').closed_at, 'Close month works');
+
+  // ── dismiss → unexplained → link → Bring back → open → Undo
+  ok(await chip('DECC') === 'Explained' && !(await page.$('#rqBox details.rq-dismissed')), 'open suggestion: explained; the two moot dismissed ones show no fold');
+  await page.click('.rq-card[data-prop="p-open"] [data-rq="dismiss"]');
+  await page.waitForSelector('#rqBox details.rq-dismissed'); await bcIdle();
+  await page.waitForSelector(card('DECC') + ' [data-bc="dismissed"]');
+  ok(await chip('DECC') === 'Unexplained' && (await page.textContent(card('DECC') + ' [data-bc="dismissed"]')) === '1 dismissed', 'dismissed: December is unexplained and says "1 dismissed"');
+  ok(!(await page.$eval('#rqBox details.rq-dismissed', d => d.open)) && /Dismissed \(1\)/.test(await page.textContent('#rqBox details.rq-dismissed summary')), 'the fold is closed and counts 1');
+  await page.click(card('DECC') + ' [data-bc="dismissed"]'); await settle(page);
+  const row = (await page.textContent('.rq-dis')).replace(/\s+/g, ' ');
+  ok(await page.$eval('#rqBox details.rq-dismissed', d => d.open) && /29 Dec 2026 · DECC/.test(row) && /-15\.00 €/.test(row) && /In the bank but not in the app/.test(row), `the link opens the fold: date, account, reason, amount (${row.trim()})`);
+  ok((await page.$eval('.rq-dis button', b => b.getBoundingClientRect().height)) >= 44, 'Bring back is 44 px high');
+  ok((await fitsPhone(page)).length === 0, 'the fold fits the phone');
+  await seen('inbox with the fold open');
+  await shot(page, 'r2-dismissed');
+  const entries = db.transactions.length;
+  await page.click('.rq-dis [data-rq="back"]');
+  await page.waitForSelector('.rq-card[data-prop="p-open"]'); await bcIdle();
+  const p = () => db.recon_proposals.find(x => x.id === 'p-open');
+  ok(p().status === 'open' && p().resolved_at === null && !(await page.$('#rqBox details.rq-dismissed')) && await chip('DECC') === 'Explained', 'Bring back: the card is open again, the month explained');
+  ok(db.transactions.length === entries, 'nothing was applied to the entries');
+  await page.click('#undoBar button');
+  await page.waitForSelector('#rqBox details.rq-dismissed'); await bcIdle();
+  ok(p().status === 'dismissed' && !!p().resolved_at && !(await page.$('.rq-card[data-prop="p-open"]')), 'Undo dismisses it again');
+  ok(errors.length === 0, 'no JS errors (round 2)' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 // The app stays open over a month end: the views on the old current month move, the others stay.
 async function newDay(browser) {
   console.log('\n— A new day while the app is open');
@@ -3676,7 +3814,7 @@ async function yearButton(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { openingYear, typedAmounts, newDay, yearButton, step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { openingYear, typedAmounts, newDay, yearButton, step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, round2, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

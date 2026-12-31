@@ -795,10 +795,10 @@
     .rq-run:disabled { opacity:0.5; cursor:default; }
     .rq-run:focus-visible { outline:3px solid var(--accent-2); outline-offset:2px; }
     .rq-warn { font-size:var(--fs-xs); color:var(--yellow); font-weight:600; margin-top:10px; line-height:1.4; }
-    .rq-month > summary, .rq-matched > summary { list-style:none; display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:52px; padding:0 16px; cursor:pointer; font-weight:700; font-size:var(--fs-base); }
-    .rq-month > summary::-webkit-details-marker, .rq-matched > summary::-webkit-details-marker { display:none; }
-    .rq-month > summary:focus-visible, .rq-matched > summary:focus-visible { outline:3px solid var(--accent-2); outline-offset:-3px; }
-    .rq-month[open] > summary .ae-chev, .rq-matched[open] > summary .ae-chev { transform:rotate(90deg); }
+    .rq-month > summary, .rq-matched > summary, .rq-dismissed > summary { list-style:none; display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:52px; padding:0 16px; cursor:pointer; font-weight:700; font-size:var(--fs-base); }
+    .rq-month > summary::-webkit-details-marker, .rq-matched > summary::-webkit-details-marker, .rq-dismissed > summary::-webkit-details-marker { display:none; }
+    .rq-month > summary:focus-visible, .rq-matched > summary:focus-visible, .rq-dismissed > summary:focus-visible { outline:3px solid var(--accent-2); outline-offset:-3px; }
+    .rq-month[open] > summary .ae-chev, .rq-matched[open] > summary .ae-chev, .rq-dismissed[open] > summary .ae-chev { transform:rotate(90deg); }
     .rq-acct { font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:var(--muted); padding:12px 16px 2px; border-top:1px solid var(--border); }
     .rq-card { padding:12px 16px 14px; border-top:1px solid var(--border); }
     .rq-acct + .rq-card { border-top:none; }
@@ -825,6 +825,9 @@
     .rq-form label .note-in { margin-top:4px; }
     .rq-form select.note-in { appearance:auto; }
     .rq-form .ro-line { margin-bottom:10px; }
+    .rq-dis { display:flex; align-items:center; gap:10px; padding:10px 16px; border-top:1px solid var(--border); }
+    .rq-dis .rq-item { flex:1; min-width:0; }
+    .rq-dis .ex-btn { min-height:44px; flex-shrink:0; }
     .rq-match { padding:10px 16px; border-top:1px solid var(--border); display:flex; align-items:center; gap:10px; }
     .rq-match .rq-sides { flex:1; margin:0; min-width:0; }
     @media (max-width:519px) { .rq-sides { grid-template-columns:1fr; } .rq-match { flex-direction:column; align-items:stretch; } }
@@ -6811,7 +6814,7 @@ const RQ_MISMATCH = { amount: 'Amount differs', date: 'Date differs', account: '
 const RQ_ALT = { keep: 'Keep entry', keep_both: 'Keep both', delete: 'Delete entry', single: 'Add as one entry' };
 const RQ_STALE = ['40001', '23505', '23514', '55000', 'P0002'];     // stale expect, conflict, link target moved, already resolved, row gone
 let RQ = { open: [], lines: {}, txs: {}, matched: { n: 0, rows: [], show: false, loading: false }, unk: 0, running: false, busy: false,
-  status: '', tone: '', editId: null, err: {}, amtText: {}, monthOpen: {}, loadError: '', wired: false, filter: null };
+  status: '', tone: '', editId: null, err: {}, amtText: {}, monthOpen: {}, loadError: '', wired: false, filter: null, dism: [], dismOpen: false };
 
 async function dbRpc(fn, args) {
   const r = await dbFetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify(args) });
@@ -6970,9 +6973,29 @@ async function rqLoad() {
       dbCount('bank_lines', '?link_kind=eq.matched&tx_id=not.is.null&select=id'), dbCount('bank_lines', '?account_id=is.null&select=id')]);
     RQ.open = props; RQ.lines = Object.fromEntries(lines.map(l => [l.id, l])); RQ.txs = Object.fromEntries(txs.map(t => [t.id, t]));
     RQ.matched.n = n; RQ.unk = unk; RQ.loadError = '';
+    await rqLoadDismissed();
     if (RQ.matched.show) await rqLoadMatched();
   } catch(e) { RQ.loadError = bkErrText(e); }
   bcRefresh();                                   // links, proposals and entries just changed: the balance check follows (not awaited)
+}
+// Dismissed proposals that could still be brought back (docs/round-2-closing-and-format.md §C). Left out: a bank line linked meanwhile
+// (or gone), an entry that is gone, and an entry-only one whose entry (for a transfer: the side it asks about) has been linked since.
+async function rqLoadDismissed() {
+  const props = await dbGetAll('recon_proposals', '?status=eq.dismissed&select=*&order=month.desc,id.asc');
+  const uniq = f => [...new Set(props.flatMap(f))];
+  const bare = uniq(p => ((p.line_ids || []).length ? [] : p.tx_ids || []));
+  const [lines, txs] = await Promise.all([rqByIds('bank_lines', RQ_LINE_COLS, uniq(p => p.line_ids || [])),
+    rqByIds('transactions', RQ_TX_COLS, uniq(p => [...(p.tx_ids || []), ...((p.reason || {}).twin ? [p.reason.twin] : [])]))]);
+  const links = [];
+  for (let i = 0; i < bare.length; i += 60) links.push(...await dbGet('bank_lines', `?tx_id=in.(${bare.slice(i, i + 60).join(',')})&select=tx_id,tx_leg`));
+  const L = new Map(lines.map(l => [l.id, l])), T = new Set(txs.map(t => t.id));
+  RQ.dism = props.filter(p => {
+    const r = p.reason || {}, ids = p.line_ids || [];
+    return ids.every(id => L.has(id) && !L.get(id).tx_id) && (p.tx_ids || []).every(id => T.has(id)) && (!r.twin || T.has(r.twin))
+      && (ids.length > 0 || !links.some(k => (p.tx_ids || []).includes(k.tx_id) && (!r.leg || k.tx_leg === r.leg)));
+  });
+  lines.forEach(l => { RQ.lines[l.id] = l; });
+  txs.forEach(t => { RQ.txs[t.id] = t; });
 }
 async function rqLoadMatched() {
   const lines = await dbGet('bank_lines', `?link_kind=eq.matched&tx_id=not.is.null&select=${RQ_LINE_COLS}&order=date.desc,id.asc&limit=100`);
@@ -7216,6 +7239,19 @@ function rqMatchedHtml() {
     ${M.rows.length && M.n > M.rows.length ? `<div class="ae-msg">Showing the latest ${M.rows.length}.</div>` : ''}
     ${M.rows.length ? '<div class="ae-msg">Matched lines changed nothing in your entries. Unlinking is undone by the next Reconcile unless you change the entry first.</div>' : ''}</details>`;
 }
+function rqDismissedRow(p) {
+  const a = rqPAcct(p), l = RQ.lines[(p.line_ids || [])[0]], t = RQ.txs[(p.tx_ids || [])[0]], anchor = (p.fix || []).find(o => o.op === 'add_anchor');
+  const n = l ? Number(l.amount) : t ? (t.type === 'Expense' ? -1 : 1) * Number(t.amount) : anchor ? Number(anchor.balance) : null;
+  const date = (p.reason || {}).bank_date || (l || t || {}).date || p.month;
+  return `<div class="rq-dis" data-dis="${p.id}"><div class="rq-item"><div class="rq-top"><span>${escHtml(rqDate(date))} · ${escHtml(rqAcct(a))}</span><b>${escHtml(n == null ? '' : fmt(n, 2, rqCcy(a)))}</b></div>
+      <div class="rq-sub">${escHtml(rqReason(p) || rqTitle(p))}</div>${RQ.err[p.id] ? `<p class="rq-err" role="alert">${escHtml(RQ.err[p.id])}</p>` : ''}</div>
+    <button type="button" class="ex-btn" data-rq="back" data-id="${p.id}"${RQ.busy ? ' disabled' : ''}>Bring back</button></div>`;
+}
+function rqDismissedHtml() {
+  if (!RQ.dism.length || RQ.loadError) return '';
+  return `<details class="card ae-card rq-dismissed"${RQ.dismOpen ? ' open' : ''}><summary><span>Dismissed <span class="ae-hint">(${RQ.dism.length})</span></span><span class="ae-chev" aria-hidden="true">›</span></summary>
+    ${RQ.dism.map(rqDismissedRow).join('')}</details>`;
+}
 function rqDraw() {
   const box = document.getElementById('rqBox');
   if (!box) return;
@@ -7223,7 +7259,7 @@ function rqDraw() {
       <button type="button" class="rq-run" data-rq="run"${RQ.running || RQ.busy ? ' disabled' : ''}>${RQ.running ? 'Reconciling…' : 'Reconcile'}</button></div>
       <details class="ib-more"><summary>What does Reconcile do?</summary><p class="bk-help" style="margin-top:6px">Compares your bank lines with your entries. Exact matches are linked and change nothing; every suggestion that would change your entries waits here for your OK.</p></details>
       ${RQ.unk ? `<p class="rq-warn">${RQ.unk} bank line${RQ.unk > 1 ? 's have' : ' has'} no account yet and ${RQ.unk > 1 ? 'are' : 'is'} left out. Add an identifier in Settings → Accounts, then Re-parse the file below.</p>` : ''}</div>
-    ${rqQueueHtml()}${rqMatchedHtml()}`;
+    ${rqQueueHtml()}${rqMatchedHtml()}${rqDismissedHtml()}`;
   box.innerHTML = ibFold('rq', 'Review', `${RQ.open.length} to review`, body, true);
   ibNextDraw();
 }
@@ -7272,8 +7308,27 @@ async function rqDismiss(id) {
   try {
     const done = await dbPatch('recon_proposals', `?id=eq.${encodeURIComponent(id)}&status=eq.open`, { status: 'dismissed', resolved_at: new Date().toISOString() });
     if (!done.length) RQ.err[id] = 'This changed since the last run — reconcile again.';
-    else showUndo('Dismissed. It will not come back.', null, async () => {
+    else showUndo('Dismissed. It will not come back on its own.', null, async () => {
       await dbPatch('recon_proposals', `?id=eq.${encodeURIComponent(id)}&status=eq.dismissed`, { status: 'open', resolved_at: null }); await rqLoad(); rqDraw(); });
+  } catch(e) { RQ.err[id] = 'Not saved: ' + bkErrText(e); }
+  RQ.busy = false;
+  try { await rqLoad(); } catch(e) {}
+  rqDraw();
+}
+// A dismissed proposal becomes an open one again. Nothing is applied to the entries.
+async function rqBringBack(id) {
+  const p = RQ.dism.find(x => x.id === id);
+  if (!p || RQ.busy) return;
+  RQ.busy = true; delete RQ.err[id]; rqDraw();
+  const at = st => `?id=eq.${encodeURIComponent(id)}&status=eq.${st}`;
+  try {
+    const done = await dbPatch('recon_proposals', at('dismissed'), { status: 'open', resolved_at: null });
+    if (!done.length) toast('This changed since the last run — reconcile again.');
+    else {
+      RQ.filter = null; RQ.monthOpen[p.month] = true;
+      if (RQ.open.some(x => x.month > p.month)) IBV.showOlder = true;       // older months are folded away: show the card
+      showUndo('Back in Review', null, async () => { await dbPatch('recon_proposals', at('open'), { status: 'dismissed', resolved_at: p.resolved_at }); await rqLoad(); rqDraw(); });
+    }
   } catch(e) { RQ.err[id] = 'Not saved: ' + bkErrText(e); }
   RQ.busy = false;
   try { await rqLoad(); } catch(e) {}
@@ -7366,6 +7421,7 @@ function rqWire(box) {
       case 'alt':     rqAlt(id, +t.dataset.i); break;
       case 'unlink':  rqUnlink(id); break;
       case 'unfilter': RQ.filter = null; rqDraw(); break;
+      case 'back':    rqBringBack(id); break;
       case 'older':   IBV.showOlder = true; rqDraw(); break;
     }
   });
@@ -7387,6 +7443,7 @@ function rqWire(box) {
   box.addEventListener('toggle', ev => {
     const d = ev.target;
     if (d.matches('details.rq-month')) RQ.monthOpen[d.dataset.month] = d.open;
+    else if (d.matches('details.rq-dismissed')) RQ.dismOpen = d.open;
     else if (d.matches('details.rq-matched') && d.open !== RQ.matched.show) {
       RQ.matched.show = d.open;
       if (d.open) { RQ.matched.loading = true; rqLoadMatched().catch(() => {}).then(() => { RQ.matched.loading = false; rqDraw(); }); }
@@ -7556,12 +7613,13 @@ function bcRowHtml(r) {
   const dis = BC.busy ? ' disabled' : '';
   const split = full ? (() => {
     const diff = Math.round((r.bank_balance - r.app_balance) * 100) / 100, n = r.flagIds.length;
+    const gone = r.status === 'unexplained' ? RQ.dism.filter(p => p.month === r.month && (p.account_ids || []).includes(r.account_id)).length : 0;
     return `<tr class="sub"><th scope="row">Difference (bank − app)</th><td>${bcSigned(diff, ccy)}</td></tr>
       <tr class="sub"><th scope="row">Open flags</th><td>${bcSigned(r.flags_sum, ccy)}${n ? `<button type="button" class="ex-btn bk-sm" data-bc="flags" data-acct="${r.account_id}" data-month="${r.month}">${n} to review</button>` : ''}</td></tr>
       <tr class="sub"><th scope="row">Timing (bank and app book it in different months)</th><td>${bcSigned(r.timing_sum, ccy)}</td></tr>
       <tr class="sub"><th scope="row">Pending (in the app, not on the bank yet)</th><td>${bcSigned(r.pending_sum, ccy)}</td></tr>
       <tr class="sub"><th scope="row">Ignored (marked as not tracked in the app)</th><td>${bcSigned(r.ignored_sum, ccy)}</td></tr>
-      <tr class="tot${r.unexplained !== 0 ? ' bad' : ''}"><th scope="row">Unexplained</th><td>${bcSigned(r.unexplained, ccy)}</td></tr>`;
+      <tr class="tot${r.unexplained !== 0 ? ' bad' : ''}"><th scope="row">Unexplained</th><td>${bcSigned(r.unexplained, ccy)}${gone ? `<button type="button" class="ex-btn bk-sm" data-bc="dismissed">${gone} dismissed</button>` : ''}</td></tr>`;
   })() : '';
   const typedForm = !closed && r.status !== 'gap' && (r.status === 'no_bank' || r.source === 'owner') ? `
     <form class="bc-form" data-bc-form="typed" data-acct="${r.account_id}" data-month="${r.month}" novalidate>
@@ -7697,6 +7755,11 @@ function bcShowFlags(acct, month) {
   const el = document.getElementById('rqFilter') || document.getElementById('rqBox');
   if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
+function bcShowDismissed() {
+  IBV.open.rq = true; RQ.dismOpen = true; rqDraw();
+  const el = document.querySelector('#rqBox details.rq-dismissed');
+  if (el) el.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
+}
 function bcWire(box) {
   box.addEventListener('click', ev => {
     const t = ev.target.closest('[data-bc]');
@@ -7706,6 +7769,7 @@ function bcWire(box) {
     else if (d.bc === 'reopen') bcReopen(d.id);
     else if (d.bc === 'clear') bcClear(d.acct, d.month);
     else if (d.bc === 'flags') bcShowFlags(d.acct, d.month);
+    else if (d.bc === 'dismissed') bcShowDismissed();
     else if (d.bc === 'quiet') bcQuiet(d.acct, d.from, d.to);
     else if (d.bc === 'unquiet') bcUnquiet(d.acct, d.from, d.to);
   });
