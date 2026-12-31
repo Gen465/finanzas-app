@@ -3485,10 +3485,197 @@ async function openingYear(browser) {
   await ctx.close();
 }
 
+// Typed money: every field reads "1.200" as twelve hundred, and an unclear amount sends nothing.
+async function typedAmounts(browser) {
+  console.log('\n— Typed amounts: one parser for every field');
+  const { page, ctx, errors, rest } = await newPage(browser);
+  await page.waitForSelector('#addContent .cat-grid');
+  const writes = () => rest.log.filter(l => l.method !== 'GET').length;
+  const last = (table, method) => rest.log.filter(l => l.table === table && l.method === method).pop();
+  const answers = [], asked = [];       // prompts take the next answer; a confirm takes it as true (OK) / false (Cancel)
+  page.on('dialog', d => { asked.push(d.message()); const a = answers.shift(); if (a === false || a === undefined || a === null) return d.dismiss(); return d.accept(a === true ? undefined : a); });
+  const ask = async (fn, ...list) => { answers.length = 0; answers.push(...list); await page.evaluate(fn); await page.waitForTimeout(150); };
+  const nothing = async (before, what) => { await page.waitForTimeout(200); ok(writes() === before, `${what}: nothing is sent`); };
+  const toastText = () => page.textContent('#toast');
+
+  // budget line
+  await page.click('.nav-btn[data-tab="budget"]'); await page.waitForSelector('#budContent [data-edit]');
+  const cat = await page.$eval('#budContent [data-edit]', e => e.dataset.edit);
+  const budget = async v => { await page.click(`[data-edit="${cat}"]`); await page.fill('#budEdAmt', v); await page.click('#budEdSave'); };
+  let n = writes(); await budget('350,000'); await nothing(n, 'budget line "350,000"');
+  ok(/up to 2 decimals/.test(await toastText()), 'budget line: the toast says why');
+  n = writes(); await budget('-5'); await nothing(n, 'budget line "-5"');
+  await budget('1.200'); ok(await until(() => { const w = last('budget_targets', 'PATCH') || last('budget_targets', 'POST'); return w && [].concat(w.body)[0].monthly_budget === 1200; }), 'budget line "1.200" saves 1200');
+  ok(await until(() => [].concat(last('budget_history', 'POST')?.body || [])[0]?.monthly_budget === 1200), 'budget history has 1200 too');
+  await settle(page);
+
+  // group envelope
+  const env = () => editGroupBudget(CAT_GROUPS[0].label);
+  n = writes(); await ask(env, '1.2.3'); await nothing(n, 'envelope "1.2.3"');
+  await ask(env, '1.200');
+  ok(await until(() => [].concat((last('budget_history', 'POST') || {}).body || [])[0]?.category?.startsWith('_grp_') && [].concat(last('budget_history', 'POST').body)[0].monthly_budget === 1200), 'envelope "1.200" saves 1200');
+
+  // house value
+  const house = () => logMortgageEvent('house_value');
+  n = writes(); await ask(house, '2026-10-01', '350,000', '', true); await nothing(n, 'house value "350,000"');
+  n = writes(); await ask(house, '2026-10-01', '-350.000', '', true); await nothing(n, 'house value "-350.000"');
+  n = writes(); asked.length = 0; await ask(house, '2026-10-01', '350.000', '', false); await nothing(n, 'house value, Cancel in the confirm');
+  ok(/^House value 350\.000 €, from 2026-10-01\. Save\?$/.test((asked.pop() || '').replace(/\u00a0/g, ' ')), 'the confirm repeats the value and the date');
+  await ask(house, '2026-10-01', '350.000', '', true);
+  ok(await until(() => [].concat(last('mortgage_events', 'POST')?.body || [])[0]?.value === 350000), 'house value "350.000" saves 350000');
+  ok(await until(() => last('accounts', 'PATCH')?.body.balance === 350000), 'the property account gets 350000');
+
+  // mortgage payment on a rate change (the rate itself is a percentage, read as before)
+  const rate = () => logMortgageEvent('rate');
+  n = writes(); await ask(rate, '2026-10-01', '3.77', '1,234.56', '', true); await nothing(n, 'payment "1,234.56"');
+  n = writes(); asked.length = 0; await ask(rate, '2026-10-01', '3,77', '1.234', '', false); await nothing(n, 'rate change, Cancel in the confirm');
+  ok(/^Rate 3,77 %, payment 1\.234 €, from 2026-10-01\. Save\?$/.test((asked.pop() || '').replace(/\u00a0/g, ' ')), 'the confirm repeats rate, payment and date');
+  await ask(rate, '2026-10-01', '3.77', '1.234,56', '', true);
+  ok(await until(() => { const b = [].concat(last('mortgage_events', 'POST')?.body || [])[0]; return b && b.type === 'rate' && b.payment === 1234.56 && Math.abs(b.value - 0.0377) < 1e-9; }), 'payment "1.234,56" saves 1234.56, rate 3.77 %');
+
+  // account balance (the one field that takes a negative)
+  const bal = () => editAccountBalance('a-deb1', '100');
+  n = writes(); await ask(bal, '12abc'); await nothing(n, 'account balance "12abc"');
+  await ask(bal, '-1.200'); ok(await until(() => last('accounts', 'PATCH')?.body.balance === -1200), 'account balance "-1.200" saves -1200');
+
+  // Wealth: Update value
+  await page.click('.nav-btn[data-tab="dashboard"]'); await page.evaluate(() => setDashView('wealth')); await page.waitForSelector('.wealth-card[data-acct="a-brk"] .wh-upd');
+  await page.click('.wealth-card[data-acct="a-brk"] .wh-upd'); await page.waitForSelector('#vuVal');
+  n = writes();
+  for (const bad of ['12,500', '-12.500', '12.34,5']) { await page.fill('#vuVal', bad); ok(await page.$eval('#vuSave', b => b.disabled), `Update value "${bad}": Save is off`); }
+  await nothing(n, 'Update value with an unclear amount');
+  await page.fill('#vuVal', '12.500'); await page.click('#vuSave');
+  ok(await until(() => last('accounts', 'PATCH')?.body.balance === 12500), 'Update value "12.500" saves 12500');
+  await page.waitForFunction(() => !document.getElementById('valueSheet'));
+
+  // Runway target and buffer
+  const stored = () => JSON.parse([].concat(last('app_settings', 'POST')?.body || [{ value: '{}' }])[0].value);
+  await page.click('.nav-btn[data-tab="runway"]'); await page.waitForSelector('#rwTarget');
+  n = writes(); await page.fill('#rwTarget', '2,500'); await page.waitForTimeout(800); await nothing(n, 'Runway target "2,500"');
+  await page.fill('#rwTarget', '2.500');
+  ok(await until(() => stored().target === 2500), 'Runway target "2.500" saves 2500');
+  await page.$eval('#rwTarget', e => e.blur());   // its change event redraws the card with the gear
+  await page.waitForTimeout(900);                  // and saves the target once more, after a short delay
+  await page.click('#rwGear'); await page.waitForSelector('#rwS_buf');
+  n = writes(); await page.fill('#rwS_buf', '1,000'); await page.click('#rwSave'); await nothing(n, 'buffer "1,000"');
+  ok(/^Buffer:/.test(await page.textContent('#rwErr')), 'buffer: the sheet says why');
+  await page.fill('#rwS_buf', '1.200'); await page.click('#rwSave');
+  ok(await until(() => stored().buffer === 1200), 'buffer "1.200" saves 1200');
+
+  // recurring rule
+  await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#recEditor #recNew');
+  await page.click('#recNew'); await page.waitForSelector('.rec-form'); await page.selectOption('#rcCat', 'Super');
+  n = writes(); await page.fill('#rcAmt', '1,200.00'); await page.click('#rcSave'); await nothing(n, 'recurring amount "1,200.00"');
+  ok(/Amount/.test(await page.textContent('#rcErr')), 'recurring form says why');
+  await page.fill('#rcAmt', '1.200'); await page.click('#rcSave');
+  ok(await until(() => last('recurring_rules', 'POST')?.body.amount === 1200), 'recurring amount "1.200" saves 1200');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+// The app stays open over a month end: the views on the old current month move, the others stay.
+async function newDay(browser) {
+  console.log('\n— A new day while the app is open');
+  const DEC = new Date(2026, 11, 31, 12, 0, 0), JAN = new Date(2027, 0, 1, 9, 0, 0);
+  const open = async () => { const r = await newPage(browser, { now: DEC }); await r.page.waitForSelector('#addContent .cat-grid'); await r.page.waitForTimeout(400); return r; };
+  const wake = async r => { await r.ctx.clock.setFixedTime(JAN); await r.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); };
+  const shows = (page, sel, re) => until(async () => re.test(await page.textContent(sel)));
+  const state = page => page.evaluate(() => [addState.y, addState.m, txYear, txMonth, activeYear, dashMonth, budMonth, document.getElementById('yearBtn').textContent].join());
+  const rulesRead = r => r.rest.log.filter(l => l.method === 'GET' && l.table === 'recurring_rules').length;
+  const noErrors = async r => { ok(r.errors.length === 0, 'no JS errors' + (r.errors.length ? ': ' + r.errors.join(' | ') : '')); await r.ctx.close(); };
+
+  // Add is open
+  let r = await open();
+  ok(await shows(r.page, '#addContent', /December 2026/), 'Add opens on December 2026');
+  let n = rulesRead(r);
+  await r.ctx.clock.setFixedTime(JAN);
+  await r.page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')); });
+  ok(await shows(r.page, '#addContent', /January 2027/), 'Add moves to January 2027 when the app becomes visible');
+  ok(await state(r.page) === '2027,0,2027,0,2027,0,0,2027', `every view and the year button moved (${await state(r.page)})`);
+  await settle(r.page);
+  ok(rulesRead(r) === n + 1, `the expected entries are generated once for the three triggers (${rulesRead(r) - n})`);
+  await r.page.click('.cat:has(.name:text-is("Super"))'); await settle(r.page);
+  await r.page.click('.key[data-k="9"]'); await r.page.click('#sheetSave'); await r.page.waitForSelector('#undoBar.show');
+  ok(await until(async () => /9,00/.test(await r.page.textContent('.add-total .val'))), 'the new entry counts in the month on screen');
+  await r.page.click('.nav-btn[data-tab="transactions"]');
+  ok(await shows(r.page, '#txContent', /Ene-27[\s\S]*Super/), 'and it is in Activity');
+  await noErrors(r);
+
+  // each other redrawn tab, open while the day changes
+  for (const [tab, sel, re] of [['dashboard', '#dashContent', /January 2027/], ['budget', '#budMonthLabel', /January 2027/], ['transactions', '#txContent', /Ene-27/]]) {
+    r = await open();
+    await r.page.click(`.nav-btn[data-tab="${tab}"]`); await r.page.waitForSelector(tab === 'budget' ? '#budMonthLabel' : `${sel} button`); await settle(r.page);
+    await wake(r);
+    ok(await shows(r.page, sel, re), `${tab} redraws on January 2027`);
+    await noErrors(r);
+  }
+
+  // views on October stay on October
+  r = await open();
+  await r.page.evaluate(() => { addState.m = 9; txMonth = 9; dashMonth = 9; budMonth = 9; loadAdd(); });
+  await shows(r.page, '#addContent', /October 2026/);
+  await wake(r); await settle(r.page);
+  ok(await state(r.page) === '2026,9,2026,9,2026,9,9,2026' && /October 2026/.test(await r.page.textContent('#addContent')), `October stays October (${await state(r.page)})`);
+  await noErrors(r);
+
+  // focus alone, and the start of a tab change
+  r = await open();
+  await r.ctx.clock.setFixedTime(JAN); await r.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  ok(await shows(r.page, '#addContent', /January 2027/), 'window focus is enough');
+  await noErrors(r);
+  r = await open();
+  await r.ctx.clock.setFixedTime(JAN); await r.page.click('.nav-btn[data-tab="budget"]');
+  ok(await shows(r.page, '#budMonthLabel', /January 2027/), 'a tab change is enough');
+  await noErrors(r);
+
+  // an open entry sheet with a typed amount survives
+  r = await open();
+  await r.page.click('.cat:has(.name:text-is("Super"))'); await settle(r.page);
+  await r.page.click('.key[data-k="7"]');
+  await wake(r); await shows(r.page, '#addContent', /January 2027/);
+  ok(await sheetOpen(r.page) && /7\s*€/.test(await r.page.textContent('#amtRow .num')), 'the open sheet keeps the typed amount');
+  await r.page.click('#sheetSave'); await r.page.waitForSelector('#undoBar.show');
+  ok(r.rest.log.filter(l => l.method === 'POST' && l.table === 'transactions').pop().body.date === '2026-12-31', 'and its date stays what was on screen');
+  await noErrors(r);
+
+  // a budget dialog open over the year end saves to the year it shows
+  r = await open();
+  await r.page.click('.nav-btn[data-tab="budget"]'); await r.page.waitForSelector('#budContent [data-edit]');
+  await r.page.click('#budContent [data-edit]'); await r.page.waitForSelector('#budEdAmt');
+  await wake(r); await settle(r.page);
+  ok(await r.page.isVisible('#budEdAmt'), 'the open budget dialog stays');
+  await r.page.fill('#budEdAmt', '111'); await r.page.click('#budEdSave');
+  ok(await until(() => [].concat(r.rest.log.filter(l => l.table === 'budget_history' && l.method === 'POST').pop()?.body || [])[0]?.year === 2026), 'it saves to 2026, the year in its title');
+  await noErrors(r);
+}
+
+// The header year button only shows where the year matters.
+async function yearButton(browser) {
+  console.log('\n— The year button only on Dashboard, Budget and Mortgage');
+  const { page, ctx, errors } = await newPage(browser);
+  await page.waitForSelector('#addContent .cat-grid');
+  const height = () => page.$eval('header', e => e.getBoundingClientRect().height);
+  ok(!(await page.isVisible('#yearBtn')), 'hidden at start-up (Add)');
+  const h = await height();
+  for (const tab of ['add', 'dashboard', 'transactions', 'inbox', 'budget', 'balances', 'mortgage', 'runway', 'settings']) {
+    await page.evaluate(t => switchTab(t), tab);
+    const want = ['dashboard', 'budget', 'mortgage'].includes(tab);
+    ok(await page.isVisible('#yearBtn') === want && await height() === h, `${tab}: year button ${want ? 'visible' : 'hidden'}, header height unchanged`);
+  }
+  await page.evaluate(() => switchTab('budget'));
+  await page.click('#yearBtn'); ok(await page.isVisible('#yearMenu'), 'the menu opens');
+  await page.evaluate(() => switchTab('add'));
+  ok(await page.$eval('#yearMenu', e => e.style.display === 'none'), 'a tab change closes the menu');
+  await page.evaluate(() => switchTab('budget'));
+  ok(!(await page.isVisible('#yearMenu')), 'and it stays closed');
+  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { openingYear, step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { openingYear, typedAmounts, newDay, yearButton, step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }

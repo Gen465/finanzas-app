@@ -949,7 +949,7 @@
     <div class="header-row">
       <h1>Finanzas<span id="tabLabel">Add</span></h1>
       <div class="header-actions">
-        <div style="position:relative" id="yearWrap">
+        <div style="position:relative;visibility:hidden" id="yearWrap">
           <button class="year-pill" id="yearBtn" onclick="toggleYearMenu()">2026</button>
           <div class="year-menu" id="yearMenu" style="display:none"></div>
         </div>
@@ -1768,6 +1768,8 @@ function switchTab(tab) {
   if (navBtn && navBtn.scrollIntoView) { navBtn.scrollIntoView({ inline: 'center', block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' }); setTimeout(navFade, 350); }
   document.getElementById('tabLabel').textContent = TAB_LABELS[tab];
   activeTab = tab;
+  document.getElementById('yearWrap').style.visibility = YEAR_TABS.includes(tab) ? 'visible' : 'hidden';   // hidden, not removed: the header keeps its height
+  closeYearMenu();
   if (tab === 'add')          loadAdd();
   if (tab === 'dashboard')    loadDashboard();
   if (tab === 'transactions') loadTransactions();
@@ -1785,6 +1787,7 @@ document.querySelectorAll('.nav-btn').forEach(b =>
 
 // ── Year selector ───────────────────────────────────────────────────────────
 const YEAR_OPTS = [2025, 2026, 2027, 2028, 2029, 2030];
+const YEAR_TABS = ['dashboard', 'budget', 'mortgage'];   // the screens the year button changes
 document.getElementById('yearBtn').textContent = activeYear;
 
 function toggleYearMenu() {
@@ -1809,7 +1812,6 @@ function selectYear(y) {
   closeYearMenu();
   if (activeTab === 'dashboard') loadDashboard();
   if (activeTab === 'budget')    loadBudget();
-  if (activeTab === 'runway')    loadRunway();
   if (activeTab === 'mortgage')  loadMortgage();
 }
 
