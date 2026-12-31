@@ -3,8 +3,8 @@
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
 const get = tag => { const m = html.match(new RegExp(`// <${tag}>([\\s\\S]*?)// </${tag}>`)); if (!m) { console.error(tag + ' block not found in index.html'); process.exit(1); } return m[1]; };
-const { budLines, budMonthCheck, budOverList, budYearPlan, budCarryOver, budCatStatus } =
-  new Function(get('bud-pure') + get('budget-pure') + '; return { budLines, budMonthCheck, budOverList, budYearPlan, budCarryOver, budCatStatus };')();
+const { budLines, budMonthCheck, budOverList, budYearPlan, budCarryOver, budCatStatus, budInForce, budMonthOk } =
+  new Function(get('bud-pure') + get('budget-pure') + '; return { budLines, budMonthCheck, budOverList, budYearPlan, budCarryOver, budCatStatus, budInForce, budMonthOk };')();
 let failed = 0, passed = 0;
 function t(name, fn) { try { fn(); passed++; console.log('PASS  ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); } }
 const eq = assert.strictEqual, deq = assert.deepStrictEqual;
@@ -111,5 +111,28 @@ t('carry-over: copies every line with its period only when the year is empty and
   deq(budCarryOver([{ category: 'A', monthly_budget: 1 }], rows, 2027), []);   // 2027 already has lines
   deq(budCarryOver([], [], 2027), []);                                         // nothing to copy from
   deq(budCarryOver(undefined, undefined, 2027), []);
+});
+t('forecast: the running month counts the larger of spent and planned, per line; yearly lines unchanged', () => {
+  const G1 = [{ label: 'Disc', cats: ['A', 'F', 'Hob'] }];
+  const l = budLines([{ category: 'A', monthly_budget: 100 }, { category: 'F', monthly_budget: 50 }, { category: 'Hob', monthly_budget: 600, period: 'year' }]);
+  const y = budYearPlan(l, { A: m12(40), F: m12(80), Hob: m12(30) }, 1, G1, {}, true);
+  eq(y.lines.find(x => x.cat === 'A').forecast, 1200);        // 40 spent, 100 planned: January counts 100
+  eq(y.lines.find(x => x.cat === 'F').forecast, 630);         // 80 spent, 50 planned: January counts 80
+  eq(y.lines.find(x => x.cat === 'Hob').forecast, 600);
+  eq(y.total.forecast, 1200 + 630 + 600);
+  eq(budYearPlan(l, { A: m12(40), F: m12(80) }, 1, G1, {}).lines.find(x => x.cat === 'A').forecast, 1140);   // a finished month counts what was spent
+  const env = budLines([{ category: '_grp_Disc', monthly_budget: 400 }]);
+  eq(budYearPlan(env, { A: m12(90) }, 1, G1, {}, true).total.forecast, 4800);   // envelope only: it is the line
+});
+t('dots: a month is judged as Budget → Month does, with the amounts in force at its end', () => {
+  const l = budLines([{ category: 'A', monthly_budget: 100 }, { category: 'F', monthly_budget: 50 }, { category: 'Tax', monthly_budget: 1200, period: 'year' }]);
+  const hist = [{ category: 'A', monthly_budget: 300, effective_from: '2026-01-01' }, { category: 'A', monthly_budget: 100, effective_from: '2026-07-01' }];
+  deq(budInForce(l, hist, '2026-06-30').monthly, { A: 300, F: 50 });   // F has no history: today's amount (L5: it used to count as 0)
+  deq(budInForce(l, hist, '2026-07-31').monthly, { A: 100, F: 50 });
+  deq(budInForce(l, [{ category: 'A', monthly_budget: 7, effective_from: '2026-09-01' }], '2026-06-30').monthly, { A: 100, F: 50 });
+  const spent = { A: 200, F: 40, Tax: 5000 };   // the yearly line's spending is not the month's business
+  eq(budMonthOk(l, hist, '2026-06-30', spent, G), true); eq(budMonthOk(l, hist, '2026-07-31', spent, G), false);
+  [['2026-06-30', 351], ['2026-07-31', 151]].forEach(([d, a]) => { const tot = budMonthCheck(budInForce(l, hist, d), { A: a }, G).total; eq(budMonthOk(l, hist, d, { A: a }, G), tot.spent <= tot.cap); });
+  eq(budMonthOk(budLines([]), [], '2026-06-30', { A: 9 }, G), true);   // no budget: green, as before
 });
 console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);

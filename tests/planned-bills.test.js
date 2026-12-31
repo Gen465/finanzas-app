@@ -118,5 +118,10 @@ t('debt tracker deltas: expense lowers, income and a transfer in raise, a transf
   deq(dbtDeltas({ type: 'Expense', account_id: 'v', amount: 25 }, new Set()), []);
 });
 
+t('a future year starts at its 1 January: the bills of the year before are left out (L2)', () => {
+  const items = [{ date: '2027-03-01', amount: 600, type: 'Expense', cat: 'Fixed' }, { date: '2028-03-01', amount: 600, type: 'Expense', cat: 'Fixed' }, { date: '2027-05-01', amount: 40, type: 'Income' }];
+  assert.strictEqual(plToCome(items, '2028-01-01').byCat.Fixed, 600); assert.strictEqual(plToCome(items, '2028-01-01').income, 0);
+  assert.strictEqual(plToCome(items).byCat.Fixed, 1200);
+});
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

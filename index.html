@@ -2050,7 +2050,7 @@ async function loadDashboard() {
       const hasBudgets = totalBudget > 0 || Object.keys(budLn.yearly).length > 0;
       const overLink = o => `<button type="button" class="mv-over-link${o.level === 'amber' ? ' amber' : ''}" data-mvcat="${o.cat ? escHtml(o.cat) : ''}">${o.kind === 'guide' ? 'Above guide: ' : ''}${escHtml(o.name)} <b>+${fmt(o.over, 0)}</b>${o.kind === 'guide' ? ' (covered)' : ''}</button>`;
       const hasRed = overList.some(o => o.level === 'over');
-      const overHtml = !hasBudgets ? '<div class="mv-none muted">No budgets set</div>'
+      const overHtml = !hasBudgets ? '<div class="mv-none muted">No budgets set · <button type="button" class="rw-link" id="mvSetBud" onclick="switchTab(\'budget\')">Set them in Budget</button></div>'
         : `${hasRed ? '' : '<div class="mv-none ok">✓ All groups within budget</div>'}${overList.length ? `<div class="mv-over">${overList.slice(0, 3).map(overLink).join('')}${overList.length > 3 ? `<span class="mv-more">+${overList.length - 3} more</span>` : ''}</div>` : ''}`;
       const statsBar = `
         <div class="mv-tiles">
@@ -2246,8 +2246,8 @@ async function loadDashboard() {
       const nowD = new Date();
       const [txInc, txExp, budgetHistory, laterTx, hvEvents] = await Promise.all([
         txGet(`?type=eq.Income&month_year=like.*-${yr}&select=amount,month_year,category,sub_category`),
-        txGet(`?type=eq.Expense&month_year=like.*-${yr}&select=amount,month_year,category`),
-        dbGet('budget_history', `?year=eq.${activeYear}&order=effective_from.asc`).catch(() => []),
+        txGet(`?type=eq.Expense&month_year=like.*-${yr}&select=id,type,date,amount,month_year,category,sub_category,recurring_id`),
+        dbGet('budget_history', `?year=eq.${activeYear}&order=effective_from.asc,id.asc`).catch(() => []),
         // a past year: the months after it are needed to walk net worth back from today
         activeYear < nowD.getFullYear()
           ? txGet(`?type=in.(Income,Expense)&date=gte.${activeYear + 1}-01-01&select=type,amount,category,sub_category,month_year`)
@@ -2450,26 +2450,13 @@ async function loadDashboard() {
           };
           const nowMk    = monthKey(new Date().getMonth(), new Date().getFullYear());
           const nowNum   = mkNum(nowMk);
-          const currentTotalBudget = CAT_GROUPS.reduce((s, g) => {
-            const catSum = g.cats.reduce((cs, c) => cs + (budgetMap[c] || 0), 0);
-            return s + (catSum > 0 ? catSum : (budgetMap['_grp_' + g.label] || 0));
-          }, 0);
-
-          const effectiveBudget = endDate => {
-            const rel = budgetHistory.filter(r => r.effective_from <= endDate && !(r.category in budLn.yearly));   // history has no period: yearly lines (by today's setting) are not a monthly cap
-            if (!rel.length) return currentTotalBudget;
-            const catLatest = {};
-            rel.forEach(r => {
-              if (!catLatest[r.category] || r.effective_from > catLatest[r.category].effective_from)
-                catLatest[r.category] = r;
-            });
-            const hMap = {};
-            Object.values(catLatest).forEach(r => { hMap[r.category] = +r.monthly_budget; });
-            return CAT_GROUPS.reduce((s, g) => {
-              const catSum = g.cats.reduce((cs, c) => cs + (hMap[c] || 0), 0);
-              return s + (catSum > 0 ? catSum : (hMap['_grp_' + g.label] || 0));
-            }, 0);
-          };
+          // spent per category per month, planned yearly bills left out (as Budget → Month)
+          const dotSpent = {};
+          txExp.forEach(r => {
+            if (plPlannedBy(PL.rules, r)) return;
+            const by = dotSpent[r.month_year] || (dotSpent[r.month_year] = {}), c = (r.category || '').trim();
+            by[c] = (by[c] || 0) + +r.amount;
+          });
 
           const dots = MONTHS_ES.map(mo => {
             const mk2  = mo + '-' + yr;
@@ -2478,7 +2465,6 @@ async function loadDashboard() {
             const fy   = activeYear;
             const lastD = new Date(fy, mi + 1, 0).getDate();
             const endD  = fy + '-' + String(mi+1).padStart(2,'0') + '-' + String(lastD).padStart(2,'0');
-            const spent = nmTotal[mk2] || 0;
             const isFut = mn > nowNum;
             const isCur = mn === nowNum;
             const noData = !activeMonths.includes(mk2);
@@ -2488,8 +2474,7 @@ async function loadDashboard() {
             } else if (isCur) {
               bg = 'rgba(249,115,22,0.18)'; border = '#f97316';
             } else {
-              const eff = effectiveBudget(endD);
-              const ok  = eff === 0 || spent <= eff;
+              const ok = budMonthOk(budLn, budgetHistory, endD, dotSpent[mk2] || {}, CAT_GROUPS);
               bg = ok ? 'var(--green)' : 'var(--red)';
               border = bg;
             }
@@ -3575,6 +3560,19 @@ function budMonthCheck(lines, allSpentBy, groups) {
   const cap = groupStats.reduce((s, g) => s + g.cap, 0), spent = groupStats.reduce((s, g) => s + g.spent, 0);
   return { lines: lineStats, groups: groupStats, total: { cap, spent, left: cap > 0 ? cap - spent : null, ratio: cap > 0 ? spent / cap : null } };
 }
+// Budget Adherence dots (Dashboard, Year): a past month is judged by the same rule as Budget → Month, with the amounts in force at that month's end.
+// history = budget_history rows by effective_from; a category with none by then keeps today's amount. Yearly lines (by today's setting) are no monthly cap.
+function budInForce(lines, history, endDate) {
+  const last = {};
+  (history || []).forEach(r => { if (r.effective_from <= endDate && (!last[r.category] || r.effective_from >= last[r.category].effective_from)) last[r.category] = r; });
+  const monthly = { ...lines.monthly };
+  Object.keys(last).forEach(c => { if (!(c in lines.yearly)) monthly[c] = +last[c].monthly_budget; });
+  return { monthly, yearly: lines.yearly };
+}
+function budMonthOk(lines, history, endDate, spentBy, groups) {
+  const t = budMonthCheck(budInForce(lines, history, endDate), spentBy, groups).total;
+  return !(t.cap > 0 && t.spent > t.cap);
+}
 // The Dashboard banner list, red first: groups over their limit and yearly lines over their year so far (kind 'group' / 'year',
 // level 'over'), then categories above their guide while the group holds (kind 'guide', level 'amber'). A group over its limit
 // is one red row; its categories are not listed again. yearSpentBy = spent per category so far this year.
@@ -3590,14 +3588,17 @@ function budOverList(lines, groups, monthSpentBy, yearSpentBy) {
 }
 // Year plan. spentByCatMonth = { category: [12 monthly amounts] }; elapsed = months elapsed (0..12, as monthsElapsed()).
 // Plan to date: monthly × elapsed, yearly = the full amount. Forecast to year end: spent + monthly × remaining months
-// + for each yearly line max(target, spent). diff = year plan − forecast (positive = under plan, negative = over).
-function budYearPlan(lines, spentByCatMonth, elapsed, groups, toCome) {
+// + for each yearly line max(target, spent). `current` = the last elapsed month is still running: it counts the larger of spent and planned, per line. diff = year plan − forecast (positive = under plan, negative = over).
+function budYearPlan(lines, spentByCatMonth, elapsed, groups, toCome, current) {
   const el = Math.max(0, Math.min(BUD_MONTHS, elapsed)), rem = BUD_MONTHS - el, tc = toCome || {};   // tc = { category: planned yearly bills still to come this year } (item 15)
   const toDate = c => (spentByCatMonth[c] || []).slice(0, el).reduce((s, v) => s + (+v || 0), 0);
+  const running = current && el > 0;
+  const thisMonth = c => running ? +(spentByCatMonth[c] || [])[el - 1] || 0 : 0;
+  const unspent = (cat, target) => running ? Math.max(0, target - thisMonth(cat)) : 0;
   const mk = (cat, period, target) => {
     const spent = toDate(cat), plan = period === 'year' ? target : target * el, yearPlan = period === 'year' ? target : target * BUD_MONTHS;
     const bills = tc[cat] || 0;
-    const forecast = period === 'year' ? Math.max(target, spent + bills) : spent + target * rem + bills;
+    const forecast = period === 'year' ? Math.max(target, spent + bills) : spent + unspent(cat, target) + target * rem + bills;
     return { cat, period, target, plan, yearPlan, spent, bills, left: plan - spent, forecast, diff: yearPlan - forecast };
   };
   const lineStats = [
@@ -3612,7 +3613,9 @@ function budYearPlan(lines, spentByCatMonth, elapsed, groups, toCome) {
     const spent = g.cats.reduce((s, c) => s + toDate(c), 0);
     const plan = monthlyCap * el + yearlyCap, yearPlan = monthlyCap * BUD_MONTHS + yearlyCap;
     const bills = g.cats.reduce((s, c) => s + (tc[c] || 0), 0);
-    const forecast = spent + monthlyCap * rem + yLines.reduce((s, l) => s + Math.max(0, l.target - l.spent - l.bills), 0) + bills;
+    const left = mLines.some(l => l.target) ? mLines.reduce((s, l) => s + unspent(l.cat, l.target), 0)   // per line; the envelope is the line when there are no category lines
+      : running ? Math.max(0, monthlyCap - g.cats.filter(c => !(c in lines.yearly)).reduce((s, c) => s + thisMonth(c), 0)) : 0;
+    const forecast = spent + left + monthlyCap * rem + yLines.reduce((s, l) => s + Math.max(0, l.target - l.spent - l.bills), 0) + bills;
     return { label: g.label, cats: g.cats, monthlyCap, yearlyCap, plan, yearPlan, spent, bills, left: plan - spent, forecast, diff: yearPlan - forecast };
   });
   const sum = k => groupStats.reduce((s, g) => s + g[k], 0);
@@ -3682,9 +3685,9 @@ function plComing(items) {
   return { top, more: rest.length, moreTotal: rest.filter(i => i.type === 'Expense' && i.amount != null).reduce((s, i) => s + i.amount, 0) };
 }
 // Bills still to come in a year, by category (Expense, known amounts), and the expected income.
-function plToCome(items) {
+function plToCome(items, fromISO) {   // fromISO: a future year starts at its 1 January
   const byCat = {}; let income = 0;
-  items.forEach(i => { if (i.amount == null) return; if (i.type === 'Income') income += i.amount; else byCat[i.cat] = (byCat[i.cat] || 0) + i.amount; });
+  items.forEach(i => { if (i.amount == null || (fromISO && i.date < fromISO)) return; if (i.type === 'Income') income += i.amount; else byCat[i.cat] = (byCat[i.cat] || 0) + i.amount; });
   return { byCat, income };
 }
 // Budget tab Month view: bills paid in the month (entries) and bills of the month not paid yet. y = year, m0 = month 0..11.
@@ -3967,7 +3970,7 @@ async function loadBudget() {
     });
     // Planned bills of the viewed month (paid, or still to pay) and, for the Year view, the ones still to come this year.
     const planMonth = plMonth(PL.rules, PL.txs, PL.expected, today, activeYear, budMonth);
-    const toCome = activeYear >= new Date().getFullYear() ? plToCome(plUpcoming(PL.rules, PL.txs, PL.expected, today, `${activeYear}-12-31`)) : { byCat: {}, income: 0 };
+    const toCome = activeYear >= new Date().getFullYear() ? plToCome(plUpcoming(PL.rules, PL.txs, PL.expected, today, `${activeYear}-12-31`), activeYear > new Date().getFullYear() ? `${activeYear}-01-01` : null) : { byCat: {}, income: 0 };
     const carry = budCarryOver(budgets, prevRows, activeYear);
     const carryCard = carry.length ? `
       <div class="card" id="budCarry" style="margin-bottom:12px;padding:14px 16px">
@@ -4095,7 +4098,7 @@ function budMonthHTML(lines, spentBy, yearBy, planMonth) {
 
 function budYearHTML(lines, byCatMonth, toCome) {
   const el = monthsElapsed(activeYear, new Date());
-  const yp = budYearPlan(lines, byCatMonth, el, CAT_GROUPS, toCome.byCat);
+  const yp = budYearPlan(lines, byCatMonth, el, CAT_GROUPS, toCome.byCat, activeYear === new Date().getFullYear());
   const billsTotal = Object.values(toCome.byCat).reduce((a, b) => a + b, 0);
   const T = yp.total;
   const tCol = T.diff >= 0 ? 'var(--green)' : 'var(--red)';
@@ -4142,7 +4145,7 @@ function budYearHTML(lines, byCatMonth, toCome) {
     <div id="budYearVerdict" style="text-align:center;font-weight:700;color:${tCol};margin-bottom:10px">${none ? '' : budDiffText(T.diff)}</div>
     ${billsTotal || toCome.income ? `<div id="budYearBills" style="text-align:center;font-size:var(--fs-xs);color:var(--muted);margin-bottom:10px">${billsTotal ? `Forecast includes planned yearly bills still to come: ${fmt(billsTotal, 0)}` : ''}${billsTotal && toCome.income ? ' · ' : ''}${toCome.income ? `Expected income still to come: ${fmt(toCome.income, 0)}` : ''}</div>` : ''}
     <div style="font-size:var(--fs-2xs);color:var(--muted);margin-bottom:10px;padding:0 2px">
-      Plan to date = monthly lines × months so far, yearly lines in full. Forecast = spent so far + monthly lines for the months left + each yearly line at its target (or what is spent, if more) + planned yearly bills still to come (amount unknown ones are not counted). Mortgage excluded.
+      Plan to date = monthly lines × months so far, yearly lines in full. Forecast = spent so far + what is left of this month’s monthly lines + monthly lines for the months left + each yearly line at its target (or what is spent, if more) + planned yearly bills still to come (amount unknown ones are not counted). Mortgage excluded.
     </div>
     ${none ? '<div class="card" style="padding:16px;color:var(--muted);font-size:var(--fs-sm)">No budget lines for ' + activeYear + ' yet.</div>' : groupHTML}`;
 }
