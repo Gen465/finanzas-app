@@ -3846,10 +3846,14 @@ async function editEntry(browser) {
   await save();
   ok(tx('e-typed').amount === 25 && tx('e-typed').category === 'Comida Fuera' && tx('e-typed').sub_category === null && tx('e-typed').notes === 'synthetic lunch', 'Save writes amount, category and note');
   ok(card() === -255.75, `the tracked debt moves by the difference (${card()})`);
+  ok(Math.abs(Date.parse(tx('e-typed').owner_edited_at) - EDIT_NOW.getTime()) < 60000, 'owner_edited_at is set to now');
   ok(y > 0 && await page.evaluate(() => window.scrollY) === y && await page.evaluate(() => txTypes.join() === 'Expense' && txMonth === 2) && !(await sheetOpen(page)), `month, filter and scroll stay (${y})`);
   ok(await page.evaluate(() => document.activeElement.dataset.tx) === 'e-typed', 'focus is back on the edited row');
   await undo();
-  ok(JSON.stringify(copy('e-typed')) === JSON.stringify(before) && card() === -250.75, 'Undo puts every column and the debt back');
+  ok(JSON.stringify(copy('e-typed')) === JSON.stringify(before) && card() === -250.75, 'Undo puts every column (owner_edited_at included) and the debt back');
+  await open('e-typed'); await page.click('.key[data-k="9"]'); await save();
+  ok(tx('e-typed').amount === 9 && tx('e-typed').owner_edited_at === null, 'the amount alone does not set owner_edited_at');
+  await undo();
 
   // delete and Undo
   await open('e-typed'); await page.click('#sheetDel');
@@ -3879,8 +3883,12 @@ async function editEntry(browser) {
   await page.selectOption('#selCat', 'Super'); await page.click('#chipsSub .chip:text-is("Tienda")'); await save();
   const sent = writes(mark).map(l => Object.keys(l.body).filter(k => k !== 'owner_edited_at').sort().join());
   ok(sent.join() === 'category,sub_category' && tx('e-linked').category === 'Super' && tx('e-linked').sub_category === 'Tienda' && tx('e-linked').amount === 33, `only category and sub-category are written (${sent})`);
+  ok(!!tx('e-linked').owner_edited_at, 'owner_edited_at set on a category change');
   await undo();
-  ok(tx('e-linked').category === 'Otros' && tx('e-linked').sub_category === null, 'and Undo takes them back');
+  ok(tx('e-linked').category === 'Otros' && tx('e-linked').sub_category === null && tx('e-linked').owner_edited_at === null, 'and Undo takes them back');
+  tx('e-linked').owner_edited_at = '2026-03-02T10:00:00+00:00';
+  await open('e-linked'); await page.fill('#sheetNote', 'synthetic second'); await save(); await undo();
+  ok(tx('e-linked').owner_edited_at === '2026-03-02T10:00:00+00:00' && tx('e-linked').notes === null, 'Undo restores the earlier owner_edited_at');
 
   await page.evaluate(() => { txTypes = []; return loadTransactions(); });
   await open('e-leg-i');

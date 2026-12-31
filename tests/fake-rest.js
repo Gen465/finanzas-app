@@ -31,7 +31,7 @@ function fixtures(now = new Date()) {
   const T = (mOff, d, type, account_id, amount, category, extra = {}) =>
     tx.push({ id: crypto.randomUUID(), date: day(mOff, d), type, account_id, amount, category, sub_category: null,
       notes: null, tags: null, to_account_id: null, amount2: null, source: '1money', status: 'confirmed', bank_ref: null,
-      recurring_id: null, recurring_due: null, created_at: '2026-01-01T00:00:00Z', ...extra });
+      recurring_id: null, recurring_due: null, owner_edited_at: null, created_at: '2026-01-01T00:00:00Z', ...extra });
   for (const m of [0, -1, -2]) {
     T(m, 3, 'Expense', 'a-deb1', 45.2, 'Super', { sub_category: 'Mercado' });
     T(m, 5, 'Expense', 'a-card', 30, 'Comida Fuera');
@@ -397,7 +397,7 @@ function createFakeRest(db) {
           if (table === 'transactions') {
             ['from_account', 'month_year', 'currency'].forEach(f => { if (f in it) violations.push(`POST transactions sent ${f}`); });
             const row = syncTx(db, { id: crypto.randomUUID(), notes: null, sub_category: null, tags: null, amount2: null,
-              to_account_id: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null,
+              to_account_id: null, source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null, owner_edited_at: null,
               created_at: new Date().toISOString(), ...it });
             checkRecurringPair(db, row, staged);
             if ([...db.transactions, ...staged].some(x => x.id === row.id)) throw dupErr('transactions_pkey');

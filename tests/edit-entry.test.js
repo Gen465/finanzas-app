@@ -62,6 +62,13 @@ t('only what differs is written', () => {
   assert.deepStrictEqual(p, { amount: 41, date: '2026-03-11' });
   assert(editTouchesMoney(p));
 });
+t('owner_edited_at: set for category, sub-category or note; not for money alone', () => {
+  const o = tx('a');
+  assert.strictEqual(editPatch(o, form(o, { category: 'Otros' }), FREE, 'NOW').owner_edited_at, 'NOW');
+  assert.strictEqual(editPatch(o, form(o, { sub_category: 'Mercado' }), FREE, 'NOW').owner_edited_at, 'NOW');
+  assert.strictEqual(editPatch(o, form(o, { notes: 'hi' }), LOCKED, 'NOW').owner_edited_at, 'NOW');
+  assert(!('owner_edited_at' in editPatch(o, form(o, { amount: 2, date: '2026-03-01', account_id: 'pot' }), FREE, 'NOW')));
+});
 t('a locked entry never gets money columns, whatever the form says', () => {
   const o = tx('a'), p = editPatch(o, form(o, { amount: 1, date: '2026-01-01', account_id: 'pot', notes: 'hi' }), LOCKED, 'NOW');
   assert.strictEqual(p.notes, 'hi');

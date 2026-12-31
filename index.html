@@ -5925,7 +5925,7 @@ function editIsLinked(tx, txs, lines, accounts) {
   return covered.has(tx.id + ':from') || covered.has(tx.id + ':to');
 }
 // The columns the sheet changes, compared with the entry it opened. form: { amount, amount2, date, account_id, to_account_id, category,
-// sub_category, notes } as picked on screen. Only what differs is written.
+// sub_category, notes } as picked on screen. Only what differs is written; owner_edited_at when category or note differ.
 function editPatch(orig, form, rules, nowISO) {
   const patch = {}, set = (k, v) => { if ((orig[k] ?? null) !== (v ?? null) && !(v != null && typeof v === 'number' && orig[k] != null && +orig[k] === v)) patch[k] = v ?? null; };
   if (rules.money) {
@@ -5934,6 +5934,7 @@ function editPatch(orig, form, rules, nowISO) {
   }
   if (rules.category) { set('category', form.category); set('sub_category', form.sub_category); }
   if (form.notes !== (orig.notes ?? '')) set('notes', form.notes.trim() || null);
+  if ('category' in patch || 'sub_category' in patch || 'notes' in patch) patch.owner_edited_at = nowISO;   // Claude then leaves them alone
   return patch;
 }
 const EDIT_MONEY = ['amount', 'amount2', 'date', 'account_id', 'to_account_id'];
