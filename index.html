@@ -7442,8 +7442,7 @@ function bcCompute(d) {
     const [aid, month] = k.split('|'), acct = ACCT_BY_ID[aid];
     if (!acct || acct.archived) continue;
     const M = bcMonthEnd(month), sts = (byAcct[aid] || []).filter(s => s.period_from <= M && s.period_to >= month);
-    const covTo = sts.reduce((m, s) => (s.period_to > m ? s.period_to : m), '');
-    const end = sts.length && covTo < M ? covTo : M;                                   // a statement that stops mid-month: check as of its last day
+    const end = reconCheckEnd(byAcct[aid], aid, month, M);                             // before M only while no later file exists
     const anchor = d.anchors.filter(a => a.account_id === aid && a.as_of <= end).sort((x, y) => (x.as_of < y.as_of ? -1 : 1)).pop() || null;
     const stored = checkOf.get(k) || null;
     const base = { account_id: aid, monthEnd: end, anchor, accounts: ACCOUNTS, txs: d.txs, lines: d.lines, proposals: d.proposals, statements: byAcct[aid] || [], quiet: quiet.filter(q => q.account_id === aid) };   // a file without balances that stops mid-month builds its balance as of its last day (monthEnd = end)
@@ -7576,7 +7575,7 @@ function bcRowHtml(r) {
     ? `<button type="button" class="ex-btn" data-bc="reopen" data-id="${r.stored.id}"${dis}>Reopen month</button>`
     : full ? `<button type="button" class="ex-btn primary" data-bc="close" data-id="${(r.stored || {}).id || ''}"${can ? '' : ' disabled'}${BC.busy ? ' disabled' : ''}>Close month</button>` : '';
   const why = closed ? '' : r.status === 'unexplained' ? 'A month can be closed only when nothing is unexplained.'
-    : r.partial && full ? `The statements stop on ${bcDay(r.end)}, before the month ends, so it cannot be closed yet.` : '';
+    : r.partial && full ? `The file stops on ${bcDay(r.end)}. You can close ${MONTHS_FULL[+r.month.slice(5, 7) - 1]} when the next file is in.` : '';
   const note = r.status === 'no_anchor' ? `<p class="bc-note warn">No opening balance yet. Type one in Settings → Accounts, or accept the suggestion in Review.
         <button type="button" class="ex-btn bk-sm" data-act="settings">Open Settings</button></p>`
     : r.status === 'gap' ? (() => { const n = bcGapNote(r, ccy);
@@ -8284,6 +8283,15 @@ function reconGaps(statements, accountId, fromExcl, toIncl, opts) {
     prevEnd = v.to > prevEnd ? v.to : prevEnd; prevBal = has(v.closing) ? v.closing : null;
   }
   return out;
+}
+
+// The last day the check of one account's month can use (docs/round-2-closing-and-format.md §B). The statements touching the month
+// stop before its last day: with a later statement (it starts after the month) the month is over, so the check runs to monthEnd and
+// reconGaps says whether the files join; without one, only to the last day the files reach.
+function reconCheckEnd(statements, accountId, monthStart, monthEnd) {
+  const sts = (statements || []).filter(s => s.account_id === accountId);
+  const covTo = sts.reduce((m, s) => (s.period_from <= monthEnd && s.period_to >= monthStart && s.period_to > m ? s.period_to : m), '');
+  return !covTo || covTo >= monthEnd || sts.some(s => s.period_from > monthEnd) ? monthEnd : covTo;
 }
 
 // Month-end check for one account (docs/p2-matcher.md §9). All in the account's currency.

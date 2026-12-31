@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
 const m = html.match(/\/\/ <recon-pure>([\s\S]*?)\/\/ <\/recon-pure>/);
 if (!m) { console.error('recon-pure block not found in index.html'); process.exit(1); }
-const { reconGaps, reconBalance } = new Function(m[1] + '; return { reconGaps, reconBalance };')();
+const { reconGaps, reconBalance, reconCheckEnd } = new Function(m[1] + '; return { reconGaps, reconBalance, reconCheckEnd };')();
 let failed = 0, passed = 0;
 function t(name, fn) { try { fn(); passed++; console.log('PASS  ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message.split('\n').join('\n      ')); } }
 const eq = (a, b) => assert.deepStrictEqual(a, b);
@@ -69,5 +69,42 @@ t('a hole longer than the month checked: to is cut at the month end, hole_to kee
   const g = G([S('2026-01-01', '2026-01-31'), S('2026-04-01', '2026-04-30')], {}, '2025-12-31', '2026-02-28');
   eq([g[0].from, g[0].to, g[0].hole_to, g[0].reason], ['2026-02-01', '2026-02-28', '2026-03-31', 'no_file']);
   eq(G([S('2026-01-01', '2026-01-31'), S('2026-04-01', '2026-04-30')], { quiet: [{ account_id: 'A', from: '2026-02-01', to: '2026-03-31' }] }, '2025-12-31', '2026-04-30'), []);
+});
+// ── closing a month once the next file is in (docs/round-2-closing-and-format.md §B)
+const END = (sts, mo = '2026-12') => reconCheckEnd(sts, 'A', mo + '-01', mo + '-31');
+const dec = (o) => S('2026-12-03', '2026-12-29', o), jan = (o, from = '2027-01-02') => S(from, '2027-01-28', o);
+const decCheck = (sts, lines) => reconBalance({ account_id: 'A', monthEnd: END(sts), anchor: { as_of: '2026-11-30', balance: 100 }, accounts: ACC, proposals: [], statements: sts, lines, txs: [] });
+const bal = (id, date, amount, after) => ({ ...ln(id, date, amount), balance_after: after });
+const two = [bal('d1', '2026-12-03', -20, 80), bal('d2', '2026-12-29', -30, 50), bal('j1', '2027-01-02', -10, 40)];
+t('no later file: the check stops at the last booking', () => {
+  eq(END([dec()]), '2026-12-29');
+  eq(END([S('2026-11-01', '2026-11-30'), dec()]), '2026-12-29');                  // an earlier file is not a later one
+  eq(END([dec(), { ...jan(), account_id: 'B' }]), '2026-12-29');                  // nor is another account's
+});
+t('nothing touches the month, or a file reaches its end: month end', () => {
+  eq(END([]), '2026-12-31'); eq(END([jan()]), '2026-12-31'); eq(END([S('2026-12-01', '2027-01-15')]), '2026-12-31');
+});
+t('December to January: a later file that joins closes the gap to the month end', () => {
+  const sts = [dec({ opening_balance: 100, closing_balance: 50 }), jan({ opening_balance: 50, closing_balance: 40 })];
+  eq(END(sts), '2026-12-31');
+  const r = decCheck(sts, two); eq([r.status, r.bank_balance, r.app_balance === 100], ['unexplained', 50, true]);   // checked, not a gap
+});
+t('balances that do not join: a gap, however short the hole', () => {
+  const r = decCheck([dec({ opening_balance: 100, closing_balance: 50 }), jan({ opening_balance: 70, closing_balance: 60 })], two);
+  eq([r.status, r.unexplained, r.gaps[0].reason, r.gaps[0].from, r.gaps[0].to], ['gap', null, 'balances_break', '2026-12-30', '2026-12-31']);
+});
+t('files without balances: a short hole joins, a long one is a gap', () => {
+  const short = decCheck([dec(), jan()], []); assert(short.status !== 'gap' && short.bank_balance === 100 && short.status === 'ok', JSON.stringify(short));
+  const long = decCheck([dec(), jan({}, '2027-01-12')], []); eq([long.status, long.gaps[0].reason], ['gap', 'no_file']);
+});
+t('an account with few movements: one booking early in the month, closable once a later file joins', () => {
+  const few = [S('2026-12-02', '2026-12-02', { opening_balance: 100, closing_balance: 101 }), jan({ opening_balance: 101, closing_balance: 102 }, '2027-01-02')];
+  eq(END(few), '2026-12-31'); eq(END(few.slice(0, 1)), '2026-12-02');
+  eq(decCheck(few, [bal('s1', '2026-12-02', 1, 101)]).status, 'unexplained');       // checked (the interest has no entry), not a gap
+});
+t('an entry after the last booking is part of the check once the month is over', () => {
+  const r = reconBalance({ account_id: 'A', monthEnd: '2026-12-31', anchor: { as_of: '2026-11-30', balance: 100 }, accounts: ACC, proposals: [], lines: [],
+    statements: [dec(), jan()], txs: [{ id: 't1', date: '2026-12-30', type: 'Expense', status: 'confirmed', account_id: 'A', amount: 5 }] });
+  eq([r.app_balance, r.pending_sum, r.status], [95, 5, 'explained']);
 });
 console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);
