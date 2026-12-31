@@ -1759,6 +1759,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 document.addEventListener('DOMContentLoaded', () => { const n = document.querySelector('nav'); if (n) { n.addEventListener('scroll', navFade, { passive: true }); window.addEventListener('resize', navFade); navFade(); } });
 function switchTab(tab) {
+  checkNewDay(false);   // no redraw here: the tab being opened loads just below
   chartTheme();
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -1850,7 +1851,9 @@ let runwayChart  = null;
 function setDashView(v) { dashView = v; loadDashboard(); }
 // Month view banner: open Activity on this month, filtered on one category (empty = whole month)
 function mvOpenActivity(cat) {
-  txMonth = dashMonth; txYear = activeYear;
+  const m = dashMonth, y = activeYear;   // the month the owner tapped on, also if a new day starts right now
+  checkNewDay(false);
+  txMonth = m; txYear = y;
   txMultiMonths.clear(); txStripeCount = 4;
   txTypes = ['Expense']; txCatF = cat || ''; txAcctF = '';
   switchTab('transactions');
@@ -9152,6 +9155,46 @@ async function skipExpected(id) {
   txAvailableMonths = null;
   loadTransactions();
 }
+
+// ── A new day while the app is open ─────────────────────────────────────────
+// A phone keeps the app in memory for days: month views still on the old current month move to the new one.
+// <newday-pure>
+// was / now: local dates 'YYYY-MM-DD'. v: { add: {y,m}, tx: {y,m} or null (several months selected), year, dash, bud }, months 0-11.
+// Dashboard and Budget share the year: when it changes and either was on the old month, both go to the new one.
+function newDayViews(was, now, v) {
+  const ym = s => ({ y: +s.slice(0, 4), m: +s.slice(5, 7) - 1 }), a = ym(was), b = ym(now);
+  const out = { add: v.add, tx: v.tx, year: v.year, dash: v.dash, bud: v.bud, moved: { add: false, tx: false, dash: false, bud: false } };
+  if (a.y === b.y && a.m === b.m) return out;
+  const on = (y, m) => y === a.y && m === a.m;
+  ['add', 'tx'].forEach(k => { if (v[k] && on(v[k].y, v[k].m)) { out[k] = { y: b.y, m: b.m }; out.moved[k] = true; } });
+  const d = on(v.year, v.dash), u = on(v.year, v.bud), crossed = a.y !== b.y && (d || u);
+  if (crossed) out.year = b.y;
+  if (d || crossed) { out.dash = b.m; out.moved.dash = true; }
+  if (u || crossed) { out.bud = b.m; out.moved.bud = true; }
+  return out;
+}
+// </newday-pure>
+let screenDay = isoLocal(new Date());   // the local date the screens were set for
+function checkNewDay(redraw = true) {
+  const today = isoLocal(new Date());
+  if (today === screenDay) return;      // cheap, and once per new day however many triggers fire
+  const v = newDayViews(screenDay, today, { add: { y: addState.y, m: addState.m }, tx: txMultiMonths.size ? null : { y: txYear, m: txMonth },
+                                            year: activeYear, dash: dashMonth, bud: budMonth });
+  screenDay = today;
+  if (v.moved.add) { addState.y = v.add.y; addState.m = v.add.m; }
+  if (v.moved.tx) { txYear = v.tx.y; txMonth = v.tx.m; }
+  activeYear = v.year; dashMonth = v.dash; budMonth = v.bud;
+  document.getElementById('yearBtn').textContent = activeYear;
+  if (!appStarted) return;
+  if (document.getElementById('connDot').classList.contains('ok')) generateExpected();
+  if (!redraw) return;   // only these four tabs are ever redrawn: nothing with typed input
+  if (activeTab === 'add' && v.moved.add)         loadAdd();
+  if (activeTab === 'transactions' && v.moved.tx) loadTransactions();
+  if (activeTab === 'dashboard' && v.moved.dash)  loadDashboard();
+  if (activeTab === 'budget' && v.moved.bud)      loadBudget();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkNewDay(); });
+window.addEventListener('focus', () => checkNewDay());
 
 // ── App start ───────────────────────────────────────────────────────────────
 let appStarted = false, startFailed = false;
