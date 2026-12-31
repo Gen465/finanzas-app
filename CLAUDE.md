@@ -31,7 +31,7 @@ the phases and the current status. Update its **Status** table before you finish
 - Month keys are `Ene-26` style (`MONTHS_ES`); dates ISO.
 - Money: EUR accounts plus one pesos account kept in its own currency — never convert silently.
 - **Data gets in through a chat** (owner, 2026-12-31): the owner drops files, Claude fills the app after the owner's OK. Follow `docs/fill-from-chat.md`.
-  Claude decides categories; the app holds no category logic. Entries the owner typed or corrected are never overwritten.
+  Claude decides categories; the app holds no category logic. The bank is always right on amount, date and account; the owner's category and note are never overwritten.
 - Reconciliation and any automated change produce *proposals*; the owner reviews
   every one. Never auto-apply fixes.
 - Phone-first input (one thumb), desktop-first for reconciliation and review.
