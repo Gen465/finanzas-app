@@ -38,7 +38,7 @@ that typed entries are complete, and never ask the owner to be consistent.
 4. **Show the owner before writing:** per account the period, number of new / matched / already known lines, whether the balance joins, and a short list of only the
    doubtful ones (new shop, unclear category, odd amount). No full dump.
 5. Write **after the owner's OK**, in one transaction that can be run twice without doubling anything: `inbox_files`, `bank_statements`, `bank_lines`, `transactions`
-   and the links between them. Also update account balances from the statements (`accounts.balance`, `last_updated`), after showing them.
+   and the links between them. Also update account balances from the statements (`accounts.balance`, `last_updated`), after showing them. `last_updated` = the day the balance is of, not the day of the load (Runway relies on it).
 6. Check afterwards: the Balance check of each account and month (`reconBalance`) must be ok or explained. Report the result.
 7. Remember what was learned: new or changed shops go to `recon_rules`, and so do the owner's own corrections since the last load (`owner_edited_at`, round 3).
 8. Set `app_settings.bank_loaded_until` to the last day that the files of all everyday accounts (debit and cards) cover (round 3).
