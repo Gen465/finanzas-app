@@ -11,8 +11,21 @@ No real names, amounts, IBANs or file contents in this file, in commits or in te
 1. **The owner's word wins.** An entry the owner typed or corrected is never overwritten. If a bank file disagrees with it, ask.
 2. **Claude decides categories**, with judgment: the file's text, how earlier entries of the same shop were booked, and `recon_rules`
    (the shared memory: data in the database, not code). A shop where the owner buys different things is not forced into one category.
-3. **The bank decides amounts, dates and accounts.**
+3. **The bank decides the amount and the account**, and the date when nothing was typed. A difference with a typed entry is shown first, never changed silently.
 4. **The app never competes**: no category rules in its code, nothing changed by itself.
+
+## Typing as you go is optional (owner, 2026-12-31)
+
+The owner may type everything, some things or nothing, and it may change from week to week. Every load must work for all three; never assume
+that typed entries are complete, and never ask the owner to be consistent.
+
+| Situation | What Claude does |
+|---|---|
+| Typed and in the bank file | One entry: links them. Category and note stay as typed. |
+| In the bank file, not typed | Creates the entry. |
+| Typed, amount or date a little different (tip, typo, booked days later) | Proposes the pair with the bank's amount; the owner says yes or no. The date the owner typed (day of purchase) stays. |
+| One bank line, several typed entries (a split bill), or the reverse | Proposes the grouping, never guesses. |
+| Typed, not in the file | Too recent for the file, or on an account without a file: leaves it alone. Otherwise lists it as a question. Never deletes it by itself. |
 
 ## Steps for each load
 
@@ -30,5 +43,6 @@ No real names, amounts, IBANs or file contents in this file, in commits or in te
 
 ## Still to design
 
+- Idea, not decided: the app shows up to which day the bank files are filled in, so a half-typed current month is not read as a complete one.
 - How a correction made in the app is marked, so Claude can tell the owner's choice from its own guess (round 3, `docs/round-3-edit-entry.md`).
 - Repeatable tooling in `tools/` for steps 2, 5 and 6: build it while loading the first real month (December 2026), with synthetic tests.
