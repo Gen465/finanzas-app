@@ -2715,7 +2715,7 @@ async function finaxRefresh(id) {
 // ── "Update value" (docs/dashboard-plan.md item 17) ─────────────────────────
 // Own account: one Valuacion entry for the market change + balance + last_updated + an account_history value row. Managed account
 // (in_net_worth = false): never an entry, only balance, last_updated and the value row. Undo (~5 s) puts all of it back.
-const wealthNum = t => { t = String(t || '').replace(/[\s€]/g, ''); if (!t) return NaN; if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); return /^\d+(\.\d+)?$/.test(t) ? parseFloat(t) : NaN; };
+const wealthNum = t => { const a = bkParseNonNeg(t); return a.err ? NaN : a.n; };
 function wealthPreviewText(b, value, date) {
   const a = b.acct, ccy = a.currency, managed = !whCounts(a);
   if (!isFinite(value)) return { text: 'Type the value today.', ok: false };
@@ -3195,8 +3195,8 @@ async function editAccountBalance(id, current) {
   const name = acctName(id);
   const input = window.prompt(`Update balance for ${name}:`, current);
   if (input === null) return;
-  const num = parseFloat(input.replace(',', '.'));
-  if (isNaN(num)) { toast('Invalid amount'); return; }
+  const { n: num, err } = bkParseAmount(input);
+  if (err) { toast(err); return; }
   try {
     await dbPatch('accounts', `?id=eq.${id}`,
       { balance: num, last_updated: isoLocal(new Date()) });
@@ -4091,22 +4091,23 @@ function budAsk(category, current, period) {
 }
 
 async function editBudget(category) {
+  const year = activeYear;   // the year the dialog shows, even if a new day moves the screens meanwhile
   try {
-    const existing = await dbGet('budget_targets', `?year=eq.${activeYear}&category=eq.${encodeURIComponent(category)}&select=monthly_budget,period`);
+    const existing = await dbGet('budget_targets', `?year=eq.${year}&category=eq.${encodeURIComponent(category)}&select=monthly_budget,period`);
     const current  = existing.length ? existing[0].monthly_budget : 0;
     const was      = existing.length && existing[0].period === 'year' ? 'year' : 'month';
     const ans      = await budAsk(category, current, was);
     if (!ans) return;
-    const num = parseFloat(String(ans.raw).replace(',', '.'));
-    if (isNaN(num) || num < 0) { toast('Invalid amount'); return; }
+    const { n: num, err } = bkParseNonNeg(ans.raw);
+    if (err) { toast(err); return; }
     const row = { monthly_budget: num, period: ans.period };
     if (existing.length) {
-      await dbPatch('budget_targets', `?year=eq.${activeYear}&category=eq.${encodeURIComponent(category)}`, row);
+      await dbPatch('budget_targets', `?year=eq.${year}&category=eq.${encodeURIComponent(category)}`, row);
     } else {
-      await dbPost('budget_targets', [{ year: activeYear, category, ...row }]);
+      await dbPost('budget_targets', [{ year, category, ...row }]);
     }
     const today = isoLocal(new Date());
-    await dbPost('budget_history', [{ year: activeYear, category, monthly_budget: num, effective_from: today }]).catch(() => {});
+    await dbPost('budget_history', [{ year, category, monthly_budget: num, effective_from: today }]).catch(() => {});
     toast('Budget updated ✓');
     loadBudget();
   } catch(e) { toast('Error: ' + dbErrText(e)); }
@@ -4119,8 +4120,8 @@ async function editGroupBudget(groupLabel) {
     const current  = existing.length ? existing[0].monthly_budget : 0;
     const input    = window.prompt(`Monthly envelope for "${groupLabel}" group (${activeYear}):`, current);
     if (input === null) return;
-    const num = parseFloat(input.replace(',', '.'));
-    if (isNaN(num) || num < 0) { toast('Invalid amount'); return; }
+    const { n: num, err } = bkParseNonNeg(input);
+    if (err) { toast(err); return; }
     if (existing.length) {
       await dbPatch('budget_targets', `?year=eq.${activeYear}&category=eq.${encodeURIComponent(grpKey)}`, { monthly_budget: num });
     } else {
@@ -4216,8 +4217,8 @@ async function rwStore() {
 }
 function rwSaveSoon() { clearTimeout(rwSaveTimer); rwSaveTimer = setTimeout(rwStore, 500); }
 function rwTargetInput(raw) {
-  const s = String(raw).trim().replace(',', '.'), n = +s;
-  if (s === '' || !isFinite(n) || n < 0 || n > 1e7) return;   // wait for a valid figure
+  const { n, err } = bkParseNonNeg(raw);
+  if (err || n > 1e7) return;   // wait for a valid figure
   RW.d.st.target = n; rwCalc(); rwRenderDyn(); rwSaveSoon();
   const r = document.getElementById('rwReset'); if (r) r.hidden = false;
 }
@@ -4370,7 +4371,8 @@ async function rwSaveSettings() {
   const base = num('rwS_base', -50, 50, 'Growth Base'); if (base === null) return;
   const caut = num('rwS_caut', -50, 50, 'Growth Cautious'); if (caut === null) return;
   const hair = num('rwS_hair', 0, 100, 'Drop'); if (hair === null) return;
-  const buf = num('rwS_buf', 0, 1e7, 'Buffer'); if (buf === null) return;
+  const { n: buf, err: bufErr } = bkParseNonNeg(document.getElementById('rwS_buf').value);
+  if (bufErr || buf > 1e7) { err.textContent = 'Buffer: a number from 0 to 10.000.000.'; return; }
   const days = num('rwS_days', 0, 60, 'Working days'); if (days === null) return;
   const st = { ...RW.d.st, baseRate: base / 100, cautiousRate: caut / 100, haircut: hair / 100, buffer: buf, workdays: Math.round(days) };
   const btn = document.getElementById('rwSave'); btn.disabled = true;
@@ -4751,16 +4753,26 @@ async function logMortgageEvent(type) {
     value = parseFloat(rStr.replace(',', '.')) / 100;
     if (isNaN(value)) { toast('Invalid rate'); return; }
     const pStr = window.prompt('New monthly payment € (leave blank if unchanged):', '');
-    payment = pStr ? parseFloat(pStr.replace(',', '.')) : null;
-    if (pStr && isNaN(payment)) { toast('Invalid payment'); return; }
+    if (pStr) {
+      const p = bkParseNonNeg(pStr);
+      if (p.err) { toast(p.err); return; }
+      payment = p.n;
+    }
     notes = window.prompt('Notes (optional):', '') || null;
   } else {
     const vStr = window.prompt('House value €:', '');
     if (!vStr) return;
-    value = parseFloat(vStr.replace(/[^0-9.,]/g, '').replace(',', '.'));
-    if (isNaN(value)) { toast('Invalid value'); return; }
+    const v = bkParseNonNeg(vStr);
+    if (v.err) { toast(v.err); return; }
+    value = v.n;
     notes = window.prompt('Notes (optional):', '') || null;
   }
+  // repeat what was understood, so a misread figure is seen before it is saved
+  const money = n => fmt(n, Number.isInteger(n) ? 0 : 2);
+  const said = type === 'rate'
+    ? `Rate ${(value * 100).toLocaleString('de-DE', { maximumFractionDigits: 4 })} %${payment === null ? '' : `, payment ${money(payment)}`}`
+    : `House value ${money(value)}`;
+  if (!window.confirm(`${said}, from ${dateStr}. Save?`)) return;
   try {
     await dbPost('mortgage_events', [{ type, value, effective_from: dateStr, payment, notes }]);
     // Keep the property account in sync so NW / Balances tab stays accurate
@@ -6150,16 +6162,25 @@ function bkErrText(e) {
   try { const j = JSON.parse(m); if (j && j.message) m = j.message; } catch(_) {}
   return m;
 }
-// Decimal comma or point; thousands points accepted when a comma is present; minus for a negative balance.
+// <amount-pure>
+// The one parser for typed money. Decimal comma or point; a point before groups of exactly three digits (no leading zero)
+// is a thousands point; minus for a negative. Anything unclear is refused, never guessed.
 function bkParseAmount(txt) {
-  let s = String(txt ?? '').replace(/[\s ]/g, '').replace(/[−–]/g, '-');
-  if (!s) return { err: 'Enter the balance.' };
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-  if (!/^-?\d+(\.\d{1,2})?$/.test(s)) return { err: 'Use a number with up to 2 decimals, e.g. 1.234,56. Add a minus sign for a negative balance.' };
-  const n = Number(s);
+  let s = String(txt ?? '').replace(/[\s€]/g, '').replace(/[−–]/g, '-');
+  if (!s) return { err: 'Enter an amount.' };
+  const grouped = /^-?[1-9]\d{0,2}(\.\d{3})+(,\d{1,2})?$/.test(s);
+  if (!grouped && !/^-?\d+([.,]\d{1,2})?$/.test(s)) return { err: 'Use a number like 1.234,56 (up to 2 decimals).' };
+  if (grouped) s = s.replace(/\./g, '');
+  const n = Number(s.replace(',', '.'));
   if (Math.abs(n) >= 1e12) return { err: 'That amount is too large.' };
   return { n };
 }
+// The same, for the fields that take no negative.
+function bkParseNonNeg(txt) {
+  const a = bkParseAmount(txt);
+  return !a.err && a.n < 0 ? { err: 'The amount cannot be negative.' } : a;
+}
+// </amount-pure>
 const bkValidDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && isoLocal(new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10))) === s;
 const bkKindLabel = k => (BK_KINDS.find(x => x[0] === k) || [k, k])[1];
 
@@ -8930,8 +8951,8 @@ function recRead(form) {
     if (!to || !ACCT_BY_ID[to]) return { err: 'Pick the To account.' };
     if (to === account_id) return { err: 'From and To must differ.' };
   } else if (!cat) return { err: 'Pick a category.' };
-  const amtTxt = g('rcAmt').replace(',', '.');
-  if (!/^\d{1,9}(\.\d{1,2})?$/.test(amtTxt) || !(+amtTxt > 0)) return { err: 'Amount must be a number above 0, like 12,50.' };
+  const amt = bkParseNonNeg(g('rcAmt'));
+  if (amt.err || !(amt.n > 0) || amt.n >= 1e9) return { err: 'Amount must be a number above 0, like 12,50.' };
   const n = g('rcEvery'), dayTxt = g('rcDay');
   if (!/^\d+$/.test(n) || +n < 1 || +n > 24) return { err: 'Every must be a whole number from 1 to 24.' };
   if (freq !== 'weekly' && dayTxt && (!/^\d+$/.test(dayTxt) || +dayTxt < 1 || +dayTxt > 31)) return { err: 'Day of month must be from 1 to 31.' };
@@ -8944,7 +8965,7 @@ function recRead(form) {
   return { body: {
     type, account_id, to_account_id: xfer ? to : null,
     category: xfer ? null : cat, sub_category: xfer ? null : (g('rcSub') || null),
-    amount: Math.round(+amtTxt * 100) / 100, notes: g('rcNote') || null,
+    amount: amt.n, notes: g('rcNote') || null,
     freq, interval_n: +n, day_of_month: freq === 'weekly' || !dayTxt ? null : +dayTxt,
     start_date: start, end_date: end || null
   } };
