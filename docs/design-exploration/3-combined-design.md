@@ -40,6 +40,6 @@ A mockup of every screen, with invented data. The app is unchanged.
 
 ## Limits of these mockups
 
-- Buttons do nothing. Fold-out rows ("10 more suggestions", "Every month as a table") are drawn closed.
+- Menus and screens can be opened with "Open as app"; nothing can be typed or saved. Fold-out rows ("10 more suggestions", "Every month as a table") are drawn closed.
 - Inbox shows 5 of the 15 suggestions of the sample.
 - They were checked in Chromium at 390 and 1440 pixels wide, not on a real phone.

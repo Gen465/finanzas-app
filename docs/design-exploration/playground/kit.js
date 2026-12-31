@@ -55,19 +55,56 @@ function spendChart(el, o) {
   };
   new ResizeObserver(draw).observe(el); draw();
 }
-// #<screen>[.<case>]-<theme>, such as #dashboard-light, #balances.many-dark
+// #<screen>[.<case>]-<theme>[-live], such as #dashboard-light, #balances.many-dark. "live" = one design used like the app:
+// its menu opens the screens, and swiping (or dragging, or the arrow keys) goes to the next one. Moving around is all it does.
+const FLOW = ['add', 'dashboard', 'year', 'wealth', 'activity', 'budget', 'budgetyear', 'balances', 'mortgage', 'runway', 'inbox', 'settings'];
 function start(screens) {
-  const go = () => {
-    const [sc, th] = (location.hash.slice(1) || 'dashboard-light').split('-'), [s, cs] = sc.split('.');
-    document.documentElement.dataset.theme = th === 'dark' ? 'dark' : 'light';
-    document.body.dataset.screen = s;
-    CHS = []; const f = screens[s] || screens.dashboard;
-    document.getElementById('app').innerHTML = f(cs);
+  const body = document.body, app = document.getElementById('app'); let live = false, now = 'dashboard';
+  const tell = () => parent !== window && parent.postMessage({ concept: body.dataset.concept, screen: live ? now : null, h: document.querySelector('.sheet') ? 0 : Math.ceil(document.querySelector('main').getBoundingClientRect().bottom + scrollY) }, '*');
+  const show = (s, cs) => {
+    now = s; body.dataset.screen = s;
+    CHS = []; app.innerHTML = (screens[s] || screens.dashboard)(cs);
     document.querySelectorAll('.ch').forEach(e => drawChart(e, CHS[e.dataset.i]));
     const c = document.getElementById('chart'); if (c) spendChart(c, screens.chart(innerWidth));
+    const on = document.querySelector('nav [aria-current]'), n = on && on.closest('nav'); if (n && n.scrollWidth > n.clientWidth) n.scrollLeft = on.offsetLeft - 100;
     scrollTo(0, 0); tell();
   };
-  const tell = () => parent !== window && parent.postMessage({ concept: document.body.dataset.concept, h: document.querySelector('.sheet') ? 0 : Math.ceil(document.querySelector('main').getBoundingClientRect().bottom + scrollY) }, '*');
+  const go = () => {
+    const [sc, th, lv] = (location.hash.slice(1) || 'dashboard-light').split('-'), [s, cs] = sc.split('.');
+    document.documentElement.dataset.theme = th === 'dark' ? 'dark' : 'light';
+    live = lv === 'live'; body.classList.toggle('live', live); show(s, cs);
+  };
+  // --- live
+  const parts = () => [...app.children].filter(e => e.tagName !== 'NAV' && !e.matches('.scrim,.sheet')), calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const move = (s, dir = 0) => { show(s); if (dir && !calm.matches) parts().forEach(e => e.animate([{ transform: `translateX(${dir * 56}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' })); };
+  const step = d => { const s = FLOW[FLOW.indexOf(now) + d]; if (s) move(s, d); return !!s; };
+  const close = () => app.querySelectorAll('.scrim,.sheet').forEach(e => e.remove());
+  const open = (s, title) => { // the sheet alone, over the screen you are on
+    const keep = { ...body.dataset }, t = document.createElement('template'); t.innerHTML = screens[s]('');
+    for (const k in body.dataset) if (!(k in keep)) delete body.dataset[k]; Object.assign(body.dataset, keep);
+    close(); app.append(...t.content.querySelectorAll('.scrim,.sheet'));
+    if (title) app.querySelector('.sheet h3').textContent = title; app.querySelector('.sheet .x').focus({ preventScroll: true });
+  };
+  const sub = { Month: ['dashboard', 'budget'], Year: ['year', 'budgetyear'], Wealth: ['wealth'] };
+  addEventListener('click', e => {
+    if (!live) return; const b = e.target.closest('button'), t = b && (b.querySelector('span') || b).textContent.trim();
+    if (e.target.closest('.scrim') || (b && b.matches('.x,.ft .btn'))) return close(); if (!b) return;
+    if (b.closest('nav') || b.matches('.mi')) { const s = (b.getAttribute('aria-label') || t).toLowerCase(); return s === 'more' ? open('more') : move(s); }
+    if (b.matches('.cat')) return open('entry', b.querySelector(':scope > span:not(.t)').textContent);
+    if (b.matches('.tx')) return open('edit');
+    if (b.closest('.views') && sub[t]) { const bud = now.startsWith('budget'), s = sub[t][bud ? 1 : 0]; if (s && (bud || ['dashboard', 'year', 'wealth'].includes(now))) move(s); }
+  });
+  let p = null; const drag = x => parts().forEach(e => e.style.transform = x ? `translateX(${x}px)` : '');
+  addEventListener('pointerdown', e => { p = live && e.isPrimary && !e.button && !app.querySelector('.sheet') && !scrollsX(e.target) ? { x: e.clientX, y: e.clientY, d: 0 } : null; });
+  const scrollsX = el => { for (; el && el !== body; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 12 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true; return false; };
+  addEventListener('pointermove', e => { if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; if (!p.on) { if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) return void (p = null); if (Math.abs(dx) < 10) return; p.on = true; }
+    const end = !FLOW[FLOW.indexOf(now) + (dx < 0 ? 1 : -1)]; p.d = dx; drag(dx * (end ? .15 : .6)); });
+  const drop = ok => { if (!p) return; const q = p; p = null; if (!q.on) return; drag(0); block = true; setTimeout(() => block = false, 60); if (ok && Math.abs(q.d) > 50) step(q.d < 0 ? 1 : -1); };
+  let block = false; addEventListener('click', e => { if (block) { e.stopImmediatePropagation(); e.preventDefault(); block = false; } }, true);
+  addEventListener('pointerup', () => drop(true)); addEventListener('pointercancel', () => drop(false));
+  const key = k => k === 'ArrowRight' ? step(1) : k === 'ArrowLeft' ? step(-1) : k === 'Escape' && close();
+  addEventListener('keydown', e => { if (live && (e.key === 'Escape' || !app.querySelector('.sheet'))) key(e.key); });
+  addEventListener('message', e => { if (live && e.source === parent && e.data && e.data.key) { if (e.data.key !== 'Escape' && app.querySelector('.sheet')) close(); key(e.data.key); } });
   addEventListener('hashchange', go); addEventListener('resize', tell); go();
   document.fonts.ready.then(tell);
 }

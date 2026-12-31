@@ -22,7 +22,11 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em;margin-right:au
 .box{position:relative;overflow:hidden;background:#fff}.phone .box{border-radius:26px;box-shadow:0 0 0 7px #0d0f10,0 14px 34px rgb(0 0 0/.22);margin:7px}.wide .box{border-radius:8px;box-shadow:0 10px 30px rgb(0 0 0/.18)}
 .in{transform-origin:0 0;position:absolute;inset:0 auto auto 0}iframe{border:0;display:block;width:100%;height:100%}
 .cur{width:100%;height:100%;overflow-y:auto;position:relative}.cur>img{display:block;width:100%}.cur .n{position:sticky;bottom:0}
-.wide .cur .n{width:50%;margin:auto}.cur.none{display:grid;place-items:center;padding:40px}.cur.none p{font-size:18px;text-align:center;color:var(--soft)}.pick select{font:inherit;font-size:14.5px;font-weight:600;color:inherit;background:var(--bar);border:0;min-height:40px;max-width:270px}.grp button:disabled{opacity:.4;cursor:default}
+.wide .cur .n{width:50%;margin:auto}.cur.none{display:grid;place-items:center;padding:40px}.cur.none p{font-size:18px;text-align:center;color:var(--soft)}.go{display:flex;width:max-content;align-items:center;min-height:40px;margin:0 0 8px;font-size:14.5px;font-weight:600;color:inherit;text-underline-offset:3px}
+#try-v{height:100dvh;display:flex;flex-direction:column}#tb{flex:none;display:flex;align-items:center;gap:8px 14px;background:var(--bar);border-bottom:1px solid var(--line);padding:4px 12px}#tb .grp button{min-width:40px}#tb .out,#tb .th{min-height:44px;color:inherit;text-decoration:none;display:flex;align-items:center;font-weight:600;font-size:14.5px;padding:0 4px}#tb .at{margin-left:auto;font-size:14px;color:var(--soft);white-space:nowrap}#tb .wideonly{display:flex}
+#tf{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;gap:28px;overflow:auto}#tf iframe{flex:none;width:100%;height:100%;background:#fff}#tf.ph iframe{width:390px;height:min(844px,calc(100% - 40px));border-radius:26px;box-shadow:0 0 0 7px #0d0f10,0 14px 34px rgb(0 0 0/.22)}.arr{flex:none;width:52px;height:52px;border-radius:50%;background:var(--bar);border:1px solid var(--line);font-size:20px}#tf:not(.ph) .arr{display:none}
+@media(max-width:899px){#tb .wideonly{display:none}#tb{gap:4px 8px;padding:2px 8px}}
+.pick select{font:inherit;font-size:14.5px;font-weight:600;color:inherit;background:var(--bar);border:0;min-height:40px;max-width:270px}.grp button:disabled{opacity:.4;cursor:default}
 .hint{padding:0 20px 24px;font-size:14px;color:var(--soft);margin:0;max-width:80ch}
 article{background:var(--bar)}article>div{max-width:860px;margin:auto;padding:36px 20px 80px}
 article h1{font-size:34px;line-height:1.15;margin:0 0 6px}article h2{font-size:25px;margin:52px 0 10px;line-height:1.2;letter-spacing:-.01em}article h3{font-size:20px;margin:36px 0 8px}article h4{font-size:17px;margin:32px 0 6px}
@@ -32,9 +36,10 @@ article p,article li{max-width:70ch}article img{display:block;width:min(300px,10
 @media(max-width:600px){table{font-size:13px}.scroll table{min-width:520px}#stage{scroll-snap-type:x mandatory;scroll-padding:16px;padding:16px}}
 [hidden]{display:none!important}
 </style></head><body>
-<header><div class="r"><h1>Finanzas design playground</h1><nav class="tabs" aria-label="Pages"><a href="#compare">Compare designs</a><a href="#combined">Notes on design 4</a><a href="#report">Assessment</a><a href="#recommendation">Notes on A, B, C</a></nav></div>
+<header><div class="r"><h1>Finanzas design playground</h1><nav class="tabs" aria-label="Pages"><a href="#compare">Compare designs</a><a href="#try">Open as app</a><a href="#combined">Notes on design 4</a><a href="#report">Assessment</a><a href="#recommendation">Notes on A, B, C</a></nav></div>
 <div class="r" id="ctl"></div></header>
-<main id="compare-v"><div id="stage"></div><p class="hint"><b id="why" style="color:var(--ink);font-weight:600"></b> All figures are invented. The designs are mockups: scroll them, but buttons do nothing. "App today" is a picture of the real app (rounds 1 to 4) with the same invented data.</p></main>
+<main id="compare-v"><div id="stage"></div><p class="hint"><b id="why" style="color:var(--ink);font-weight:600"></b> All figures are invented. The designs are mockups: scroll them, but buttons do nothing here. Use "Open as app" to move around in one design. "App today" is a picture of the real app (rounds 1 to 4) with the same invented data.</p></main>
+<main id="try-v" hidden><div id="tb"></div><div id="tf"></div></main>
 <article id="combined-v" hidden><div><!--COMBINED--></div></article>
 <article id="report-v" hidden><div><!--ASSESSMENT--></div></article>
 <article id="recommendation-v" hidden><div><!--COMPARISON--></div></article>
@@ -61,7 +66,7 @@ const SEC = { dashboard: 'dashboard', year: 'dashboard', wealth: 'dashboard', bu
 const build = () => {
   const d = S.dev === 'desktop', [scr, cs] = S.scr.split('.'), sheet = ['entry', 'edit'].includes(scr), pic = S.scr === 'dashboard.dec' ? 'dashboard.nofiles' : S.scr;
   st.className = d ? 'wide' : 'phone'; let cols = C.filter(c => S.on[c[0]] && !(cs && 'abc'.includes(c[0]))); if (!cols.length) cols = C.slice(0, 2);
-  st.innerHTML = cols.map(([k, t, p]) => `<section class="col" data-k="${k}"><h2>${t}</h2><p>${p}</p><div class="box"><div class="in">${scr === 'more' && (k === 'now' || k === 'a')
+  st.innerHTML = cols.map(([k, t, p]) => `<section class="col" data-k="${k}"><h2>${t}</h2><p>${p}</p>${k === 'now' ? (d ? '' : '<span class="go"></span>') : `<a class="go" href="#try-${k}">Open ${k === 'd' ? 'design 4' : k.toUpperCase()} as app</a>`}<div class="box"><div class="in">${scr === 'more' && (k === 'now' || k === 'a')
     ? `<div class="cur none" style="background:${S.theme === 'dark' ? '#17191b' : '#fff'}"><p>${k === 'now' ? 'No More menu today. The sections sit in one bar that scrolls sideways.' : 'No More menu. All sections are icons in the bar.'}</p></div>` : k === 'now'
     ? `<div class="cur" tabindex="0" style="background:${S.theme === 'dark' ? '#0b1220' : '#f1f5f9'}"><img src="current/${pic}-${S.dev}-${S.theme}.webp" alt="The app today">${sheet ? '' : `<img class="n" src="current/nav-${SEC[scr] || scr}-${S.dev}-${S.theme}.webp" alt="">`}</div>`
     : `<iframe title="${t}" src="concept-${k}.html#${S.scr}-${S.theme}"></iframe>`}</div></div></section>`).join('');
@@ -76,9 +81,22 @@ const lay = () => {
     if (S.len === 'page') h = Math.max(h0, cur ? [...cur.children].reduce((s, i) => s + (i.naturalWidth ? i.naturalHeight * (i.className && d ? w / 2 : w) / i.naturalWidth : 0), 0) : H[k] || h0);
     const box = c.querySelector('.box'), inn = c.querySelector('.in'); box.style.cssText = `width:${w * z}px;height:${h * z}px`; inn.style.cssText = `width:${w}px;height:${h}px;transform:scale(${z})`; c.style.width = w * z + (d ? 0 : 14) + 'px'; });
 };
-addEventListener('message', e => { if (e.data && e.data.concept && e.data.h) { const f = [...st.querySelectorAll('iframe')].find(f => f.contentWindow === e.source); if (f) { H[e.data.concept] = e.data.h; if (S.len === 'page') lay(); } } });
+addEventListener('message', e => { if (e.data && e.data.concept && e.data.screen) { if (T.f && e.source === T.f.contentWindow) { T.scr = e.data.screen; at(); } return; } if (e.data && e.data.concept && e.data.h) { const f = [...st.querySelectorAll('iframe')].find(f => f.contentWindow === e.source); if (f) { H[e.data.concept] = e.data.h; if (S.len === 'page') lay(); } } });
 addEventListener('resize', lay);
-const page = () => { const p = ['combined', 'report', 'recommendation'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'compare';
+// ---- one design, used like the app
+const T = { k: 'd', dev: 'phone', scr: 'dashboard', f: null }, FL = [['add', 'Add'], ['dashboard', 'Month'], ['year', 'Year'], ['wealth', 'Wealth'], ['activity', 'Activity'], ['budget', 'Budget'], ['budgetyear', 'Budget, year'], ['balances', 'Balances'], ['mortgage', 'Mortgage'], ['runway', 'Runway'], ['inbox', 'Inbox'], ['settings', 'Settings']];
+const at = () => { const i = FL.findIndex(f => f[0] === T.scr); $('at').textContent = `${FL[i][1]}, ${i + 1} of ${FL.length}`; };
+const tryIt = () => { const nar = innerWidth < 900, dev = nar ? 'desktop' : T.dev;
+  $('tb').innerHTML = `<a class="out" href="#compare" aria-label="Back to compare">← <span class="wideonly">&nbsp;Compare</span></a><div class="grp" role="group" aria-label="Design">${['d', 'a', 'b', 'c'].map(k => `<button data-k="${k}" aria-pressed="${T.k === k}">${k === 'd' ? '4' : k.toUpperCase()}</button>`).join('')}</div>
+   <div class="grp wideonly" role="group" aria-label="Size"><button data-dev="phone" aria-pressed="${T.dev === 'phone'}">Phone</button><button data-dev="desktop" aria-pressed="${T.dev === 'desktop'}">Computer</button></div><button class="th" data-th="1">${S.theme === 'dark' ? 'Light' : 'Dark'}</button><span class="wideonly" style="font-size:14px;color:var(--soft)">Swipe or drag sideways, use the ← → keys, or the design’s own menu</span><span class="at" id="at"></span>`;
+  $('tf').className = !nar && dev === 'phone' ? 'ph' : ''; $('tf').innerHTML = `<button class="arr" data-key="ArrowLeft" aria-label="Previous screen">←</button><iframe title="Design ${T.k === 'd' ? 4 : T.k.toUpperCase()}" src="concept-${T.k}.html#${T.scr}-${S.theme}-live"></iframe><button class="arr" data-key="ArrowRight" aria-label="Next screen">→</button>`; T.f = $('tf').querySelector('iframe'); at(); };
+const send = k => T.f && T.f.contentWindow.postMessage({ key: k }, '*');
+$('try-v').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.key) return send(d.key);
+  if (d.k) { history.replaceState(null, '', '#try-' + d.k); T.k = d.k; } if (d.dev) T.dev = d.dev; if (d.th) { S.theme = S.theme === 'dark' ? 'light' : 'dark'; ctl(); build(); } tryIt(); const q = d.k ? `[data-k=${d.k}]` : d.dev ? `[data-dev=${d.dev}]` : '[data-th]'; $('tb').querySelector(q).focus(); });
+addEventListener('keydown', e => { if (!$('try-v').hidden && /^(Arrow(Left|Right)|Escape)$/.test(e.key)) send(e.key); });
+const page = () => { const tr = location.hash.match(/^#try(?:-([abcd]))?$/); $('try-v').hidden = !tr; document.querySelector('header').hidden = !!tr;
+  if (tr) { ['compare', 'combined', 'report', 'recommendation'].forEach(i => { $(i + '-v').hidden = true; }); if (tr[1]) T.k = tr[1]; const s = S.scr.split('.')[0]; if (FL.some(f => f[0] === s)) T.scr = s; scrollTo(0, 0); return tryIt(); }
+  $('tf').innerHTML = ''; T.f = null; const p = ['combined', 'report', 'recommendation'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'compare';
   ['compare', 'combined', 'report', 'recommendation'].forEach(i => { $(i + '-v').hidden = i !== p; });
   document.querySelectorAll('.tabs a').forEach(a => a.hash === '#' + p ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   $('ctl').hidden = p !== 'compare'; scrollTo(0, 0); if (p === 'compare') lay(); };

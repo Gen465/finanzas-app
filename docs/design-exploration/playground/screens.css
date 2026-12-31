@@ -37,3 +37,8 @@
  .two{display:grid;grid-template-columns:1fr 1fr;column-gap:32px}.two>.sh,.two>.soft{grid-column:1/-1}.two .iv+.iv{margin:0}
  .tx{min-height:44px}.t.yr{font-size:13.5px}.t.yr td,.t.yr th{padding-left:8px}
 }
+/* one design used like the app */
+.live{touch-action:pan-y pinch-zoom;overflow-x:clip;user-select:none;-webkit-user-select:none}.live .tw{touch-action:auto}.live .sheet{max-height:calc(100dvh - 10px);overflow-y:auto;overscroll-behavior:contain}
+@media(prefers-reduced-motion:no-preference){.live .sheet{animation:up .24s cubic-bezier(.2,.8,.2,1)}.live .scrim{animation:fa .2s}}@keyframes up{from{transform:translateY(60px);opacity:0}}@keyframes fa{from{opacity:0}}
+@media(min-width:900px){.live .sheet{left:50%;right:auto;width:430px;margin-left:-215px;bottom:24px;border-radius:var(--sr)}}
+.live .sheet .ft{position:sticky;bottom:-16px;background:var(--sf);margin:0 -18px -16px;padding:8px 18px 16px}
