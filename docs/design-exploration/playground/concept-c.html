@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Concept C: The Monthly</title>
+<link rel="stylesheet" href="fonts-c.css">
+<style>
+/* A private monthly report: the finding is a sentence, the figures are its evidence. Aubergine ink, serif numerals. */
+:root{color-scheme:light;--bg:#f5f0f5;--ink:#2a1030;--soft:#6a5670;--line:#d8cbda;--tint:#e9dfeb;--wine:#8b1d5c;--alert:#b83a08;--head:#2a1030;--onhead:#f7eff7}
+:root[data-theme=dark]{color-scheme:dark;--bg:#190e1d;--ink:#f3e9f4;--soft:#b6a2bb;--line:#3b2942;--tint:#2b1a31;--wine:#e58abb;--alert:#ff9a63;--head:#2b1532;--onhead:#f7eff7}
+*{box-sizing:border-box;margin:0;min-width:0}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.45 Franklin,sans-serif;font-variant-numeric:lining-nums tabular-nums;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}::selection{background:var(--wine);color:var(--bg)}
+.ic{width:21px;height:21px;flex:none;display:block}
+h1,h2,h3,h4,.head,.num{font-family:Serif4,Georgia,serif;font-optical-sizing:auto}
+.top{background:var(--head);color:var(--onhead);display:flex;align-items:center;gap:14px;padding:4px 20px}
+.top h1{font-size:21px;font-weight:600;letter-spacing:-.01em;margin-right:auto}.year{display:flex;align-items:center;min-height:44px}.year .ic{width:18px}
+.conn{display:flex}.conn i{width:8px;height:8px;border-radius:50%;background:#e9a9cd}.conn span{display:none}
+main{padding:0 20px 104px}
+.views{display:flex;gap:20px}.views button{min-height:46px;color:var(--soft)}.views [aria-pressed=true]{color:var(--wine);font-weight:600}
+.month{display:flex;align-items:center;border-top:1px solid var(--ink);border-bottom:1px solid var(--line);margin:0 0 20px}.month h2{font-size:17px;font-weight:600;margin:0 auto}.month button{width:44px;height:44px;display:grid;place-items:center}.month button:first-child{margin-left:-11px}.month button:last-child{margin-right:-11px}
+.head{font-size:37px;line-height:1.06;font-weight:500;letter-spacing:-.022em;text-wrap:balance}
+.stand{font-size:17px;line-height:1.5;margin-top:14px;font-family:Serif4,Georgia,serif}.stand b{font-weight:650}.stand .al{color:var(--alert);font-weight:650}
+.soft{color:var(--soft);font-size:13.5px}
+.figs{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;margin-top:20px;border-top:1px solid var(--line);padding-top:12px}
+.figs dt{font-size:13px;color:var(--soft)}.figs dd{font:500 27px/1.2 Serif4,Georgia,serif;letter-spacing:-.02em}.figs small{display:block;font:400 13px/1.3 Franklin;color:var(--soft);letter-spacing:0}
+.lead .bar{margin-top:18px}.lead .soft{margin-top:10px}
+.bar{display:block;position:relative;height:5px;background:var(--tint)}.lead .bar{height:9px}.bar i{display:block;height:100%;background:var(--wine)}.bar.over i{background:var(--alert)}.bar b{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+section{margin-top:44px;border-top:3px solid var(--ink);padding-top:12px}
+h3{font-size:24px;line-height:1.15;font-weight:600;letter-spacing:-.015em;text-wrap:balance}h3+.soft{margin:4px 0 12px}
+.bs{width:100%;border-collapse:collapse;margin-top:8px}.bs td{padding:9px 0;border-top:1px solid var(--line)}.bs td:last-child{text-align:right;font:500 18px/1.2 Serif4,Georgia,serif}.bs small{color:var(--soft);font-size:13px}.bs tr.t td{border-top:1px solid var(--ink);font-weight:600}.bs tr.t td:last-child{font-size:26px;letter-spacing:-.02em}.bs tr.x td{color:var(--soft)}
+.wh{display:flex;align-items:flex-start;justify-content:space-between}.eye{width:44px;height:44px;display:grid;place-items:center;margin:-8px -11px 0 0;color:var(--soft)}
+.g{margin-top:22px}.gh{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--ink);padding-bottom:6px;gap:10px}.gh h4{font-size:18px;font-weight:600}.gh span{font:600 17px Serif4,Georgia,serif}.gh small{font:400 13px Franklin;color:var(--soft)}
+.c{display:grid;grid-template-columns:minmax(0,1fr) 62px 52px 44px;gap:0 8px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}
+.c>*{text-align:right}.c .n{text-align:left}.c .v{font:500 17px Serif4,Georgia,serif}.c .b,.c .p{color:var(--soft);font-size:13.5px}.c .note{grid-column:1/-1;text-align:left;color:var(--soft);font-size:13.5px}.c .note em{font-style:normal;color:var(--alert);font-weight:600}.c.over .n{font-weight:600}.c.over .v{color:var(--alert)}
+.c .v:last-child{grid-column:2/-1}
+.fold{display:flex;align-items:center;gap:10px;width:100%;min-height:54px;border-bottom:1px solid var(--line);font:600 18px Serif4,Georgia,serif}.fold .s{margin-left:auto;color:var(--soft);font:400 14px Franklin}
+.folds{margin-top:26px;border-top:3px solid var(--ink)}
+#chart{margin-top:4px}#chart svg{display:block;overflow:visible}#chart text{font:13px Franklin;fill:var(--soft)}
+.grid{stroke:none}.base{stroke:var(--ink)}.pace{stroke:var(--soft);stroke-dasharray:3 4}.bud{stroke:var(--ink)}.now{stroke:var(--wine);opacity:.35}.area{fill:var(--tint)}.cum{fill:none;stroke:var(--wine);stroke-width:2.5;stroke-linejoin:round}.dot{fill:var(--wine);stroke:var(--bg);stroke-width:2}.day{fill:var(--wine);opacity:.4}.day.hi{opacity:1}
+#chart .big{font:600 20px Serif4,Georgia,serif;fill:var(--wine)}#chart .budt,#chart .today{fill:var(--ink)}
+nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--ink);display:flex;justify-content:space-between;padding:0 12px}
+nav button{height:58px;padding:0 8px;font:500 16px Serif4,Georgia,serif;color:var(--soft)}nav [aria-current]{color:var(--wine);font-weight:650;text-decoration:underline;text-underline-offset:7px;text-decoration-thickness:2px}nav .big{display:none}nav .logo{display:none}
+/* Add */
+.tot{font:500 44px/1.05 Serif4,Georgia,serif;letter-spacing:-.025em}
+[data-screen=add] .month{border-top:0;margin-bottom:14px}[data-screen=add] main{padding-bottom:62px}
+.tools{display:flex;align-items:center;justify-content:space-between;margin-top:12px;border-top:3px solid var(--ink)}.seg{display:flex;gap:20px}.seg button{min-height:48px;font:500 18px Serif4,Georgia,serif;color:var(--soft)}.seg [aria-pressed=true]{color:var(--wine);font-weight:650}.xfer{display:flex;align-items:center;gap:8px;min-height:48px;font-weight:500}
+.cats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px;border-top:1px solid var(--line)}
+.cat{display:grid;grid-template-columns:21px minmax(0,1fr) auto;align-items:center;gap:7px;height:59px;border-bottom:1px solid var(--line)}.cat .ic{color:var(--wine)}.cat span{font-size:13.5px;line-height:1.15}.cat b{font:500 16.5px Serif4,Georgia,serif;letter-spacing:-.01em}.cat.none b,.cat.none .ic{color:var(--soft)}.cat:active{background:var(--tint)}
+@media(min-width:900px){
+ .top{padding:10px 0 0;display:grid;grid-template-columns:1fr auto auto;width:100%;padding-inline:max(40px,calc((100vw - 1240px)/2))}.top h1{font-size:34px;letter-spacing:-.02em}
+ #app{display:flex;flex-direction:column}
+ nav{position:static;order:1;background:var(--head);border:0;justify-content:flex-start;gap:10px;padding:0 max(32px,calc((100vw - 1256px)/2))}nav .big{display:block}nav .sm{display:none}nav button{height:48px;color:#c9b3cd}nav [aria-current]{color:var(--onhead)}
+ .top{order:0}main{order:2;width:100%;max-width:1320px;margin:0 auto;padding:0 40px 72px;display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);column-gap:56px}
+ .bar1{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);margin-bottom:28px}.month{border:0;margin:0;gap:4px}
+ .head{font-size:62px;line-height:1.02}.stand{font-size:20px;max-width:34em}.figs{grid-template-columns:repeat(4,auto);max-width:none}.figs dd{font-size:34px}
+ .lead{grid-column:1}.worth{grid-column:2;grid-row:2;margin-top:0}.chart{grid-column:1/-1;grid-row:3}.folds{grid-column:3;grid-row:2}
+ .where{grid-column:1/-1}.gs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:40px}.gs .g:first-child{grid-row:1/3}.g.mtg{grid-column:2;grid-row:2}
+}
+</style></head><body data-concept="c">
+<div id="app"></div>
+<script src="data.js"></script><script src="kit.js"></script>
+<script>
+const nb = (n, on, k) => `<button class="${k}" ${n === on ? 'aria-current="page"' : ''}>${n}</button>`;
+const nav = on => `<nav aria-label="Sections">${['Add', 'Dashboard', 'Activity', 'Budget', 'More'].map(n => nb(n, on, 'sm')).join('')}${D.nav.map(n => nb(n, on, 'big')).join('')}</nav>`;
+const cat = ([n, a, b, vs, tot, sub]) => { const o = a > b; const note = [o ? `<em>${eur(a - b)} over its guide</em>` : '', ...(sub || []).map(s => `${s[0]} ${eur(s[1])}`)].filter(Boolean).join(', ');
+  return `<div class="c${o ? ' over' : ''}"><span class="n">${n}</span><span class="v">${eur(a)}</span><span class="b">of ${b}</span><span class="p">${pct(vs)}</span><span class="note">${note ? note + '. ' : ''}${pct(tot)} of spending</span></div>`; };
+const top_ = () => `<header class="top"><h1>Finanzas</h1>${ui.year()}${ui.conn()}</header>`;
+start({
+  chart: w => ({ h: w > 900 ? 250 : 200, strip: 44, left: 0, right: 4 }),
+  dashboard: () => `${top_()}${nav('Dashboard')}<main><div class="bar1">${ui.views()}${ui.month()}</div>
+  <div class="lead"><p class="head">You have ${eur(D.left)} left for the last ${D.days - D.day} days of ${D.monthShort}</p>
+   <p class="stand">You have spent <b>${D.vs}%</b> of a ${eur(D.budget)} budget, with ${pct(D.day / D.days * 100)} of the month gone. <span class="al">Discretionary is 1 € over its limit.</span></p>
+   ${ui.bar(D.vs, 0, 1)}
+   <dl class="figs"><div><dt>Spent</dt><dd>${eur(D.spent)}</dd><small>${eur(D.spentMtg)} with mortgage</small></div><div><dt>Cash income</dt><dd>${eur(D.income)}</dd><small>interest, market: —</small></div><div><dt>Savings rate</dt><dd>${D.rate.toFixed(1)}%</dd></div></dl>
+   <p class="soft">Bank files loaded until ${D.loaded}</p></div>
+  <section class="chart"><h3>Ahead of an even pace since the 3rd</h3><p class="soft">Running total against the budget, mortgage left out</p><div id="chart"></div></section>
+  <section class="worth"><div class="wh"><h3>What you own</h3>${ui.eye()}</div><p class="soft">as of ${D.asOf}</p><table class="bs">${D.parts.map(p => `<tr><td>${p[0]} <small>${p[2]}</small></td><td>${eur(p[1])}</td></tr>`).join('')}<tr class="t"><td>Net worth</td><td>${eur(D.netWorth)}</td></tr><tr class="x"><td>MXN <small>not in net worth</small></td><td>${D.pesos}</td></tr></table></section>
+  <section class="where"><h3>Where the money went</h3><div class="gs">${D.groups.map(g => `<div class="g"><div class="gh"><h4>${g.name}</h4><span>${eur(g.a)} <small>of ${g.b}, ${pct(g.vs)}</small></span></div>${g.cats.map(cat).join('')}</div>`).join('')}
+   <div class="g mtg"><div class="gh"><h4>Mortgage</h4><span>${eur(D.mortgage.total)}</span></div><div class="c"><span class="n">Interest</span><span class="v">${eur(D.mortgage.interest)}</span></div><div class="c"><span class="n">Principal</span><span class="v">${eur(D.mortgage.principal)}</span></div></div><div class="folds">${ui.fold('Top 10', D.top10)}${ui.fold('Otros', D.otros)}</div></div></section></main>`,
+  add: () => `${top_()}${nav('Add')}<main>${ui.month()}<p class="tot">${D.add.total}</p><p class="soft">spent in ${D.monthShort}, mortgage included. ${D.add.pesos}, not in the total.</p>
+  <div class="tools">${ui.seg()}<button class="xfer">${I.swap}Transfer</button></div>
+  <div class="cats">${D.add.cats.map(([n, v]) => `<button class="cat${v ? '' : ' none'}">${catIc(n)}<span>${n}</span><b>${v ? eur(v) : '—'}</b></button>`).join('')}</div></main>`,
+});
+</script></body></html>

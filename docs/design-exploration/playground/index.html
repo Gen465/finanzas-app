@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Finanzas design playground</title>
+<meta name="claude:search" content="Side by side comparison of three visual design concepts for a personal finance app, next to the current design. Switch between phone dashboard, desktop dashboard and add screen, light or dark, and read the UI assessment and the comparison. Sample data is invented.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dcdfe1,#202325);--bar:light-dark(#fff,#131516);--ink:light-dark(#17191b,#eceeef);--soft:light-dark(#54595d,#a6acb0);--line:light-dark(#c5c9cc,#3a3f42)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+header{background:var(--bar);padding:14px 20px 12px;border-bottom:1px solid var(--line)}
+@media(min-width:900px){header{position:sticky;top:0;z-index:5}}
+.r{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center}
+h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em;margin-right:auto}
+.tabs{display:flex;gap:4px;flex-wrap:wrap}.tabs a{color:var(--soft);text-decoration:none;padding:9px 12px;border-radius:8px;min-height:44px}.tabs a[aria-current]{background:var(--ink);color:var(--bar)}
+#ctl{margin-top:8px}.grp{display:flex;align-items:center;gap:2px;border:1px solid var(--line);border-radius:9px;padding:2px}
+.grp button{padding:0 11px;min-height:40px;border-radius:7px;font-size:14.5px;color:var(--soft)}.grp [aria-pressed=true]{background:var(--bg);color:var(--ink);font-weight:600}
+#stage{padding:20px;display:flex;gap:24px;align-items:flex-start;overflow-x:auto}
+#stage.wide{flex-direction:column}
+.col{flex:none;scroll-snap-align:start}.col h2{font-size:18px;margin:0;letter-spacing:-.01em}.col p{margin:2px 0 10px;font-size:14px;color:var(--soft);min-height:3em;line-height:1.5}.wide .col p{min-height:0}
+.box{position:relative;overflow:hidden;background:#fff}.phone .box{border-radius:26px;box-shadow:0 0 0 7px #0d0f10,0 14px 34px rgb(0 0 0/.22);margin:7px}.wide .box{border-radius:8px;box-shadow:0 10px 30px rgb(0 0 0/.18)}
+.in{transform-origin:0 0;position:absolute;inset:0 auto auto 0}iframe{border:0;display:block;width:100%;height:100%}
+.cur{width:100%;height:100%;overflow-y:auto;position:relative}.cur>img{display:block;width:100%}.cur .n{position:sticky;bottom:0}
+.wide .cur .n{width:50%;margin:auto}
+.hint{padding:0 20px 24px;font-size:14px;color:var(--soft);margin:0;max-width:80ch}
+article{background:var(--bar)}article>div{max-width:860px;margin:auto;padding:36px 20px 80px}
+article h1{font-size:34px;line-height:1.15;margin:0 0 6px}article h2{font-size:25px;margin:52px 0 10px;line-height:1.2;letter-spacing:-.01em}article h3{font-size:20px;margin:36px 0 8px}article h4{font-size:17px;margin:32px 0 6px}
+article p,article li{max-width:70ch}article img{display:block;width:min(300px,100%);border:1px solid var(--line);border-radius:12px;margin:12px 0}article figure{margin:0}figcaption{font-size:14px;color:var(--soft)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0}th,td{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--line)}
+@media(max-width:700px){header{padding:12px 16px}#ctl{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding-inline:16px;gap:8px}#ctl .grp{flex:none}#ctl button{white-space:nowrap}.tabs{margin-inline:-12px}.tabs a{padding:9px 8px;font-size:14.5px}.col p{min-height:0}}
+@media(max-width:600px){table{font-size:13px}.scroll table{min-width:520px}#stage{scroll-snap-type:x mandatory;scroll-padding:16px;padding:16px}}
+[hidden]{display:none!important}
+</style></head><body>
+<header><div class="r"><h1>Finanzas design playground</h1><nav class="tabs" aria-label="Pages"><a href="#compare">Compare designs</a><a href="#report">Assessment</a><a href="#recommendation">Comparison</a></nav></div>
+<div class="r" id="ctl"></div></header>
+<main id="compare-v"><div id="stage"></div><p class="hint">All figures are invented and identical in every column. The concepts are mockups: scroll them, but buttons do nothing. "App today" is a picture of the real app with the same invented data.</p></main>
+<article id="report-v" hidden><div><h1>Finanzas: UI/UX assessment</h1>
+<p>31 December 2026 · Phase 1 of 4 · Written before any design work. The app was not changed.</p>
+<p><strong>How it was inspected.</strong> The real <code>index.html</code> was run with an invented household (one year of made-up entries, 11 accounts) on a phone (390 × 844) and a desktop (1440 × 900). Every tab was opened, in light mode and partly in dark mode. No real data was used. Sizes and contrast below were measured in the running app, not estimated.</p>
+<p><strong>What this cannot tell you.</strong> Nobody was observed using it, and you know it far better than a first-time user does. Priorities reflect how often a problem gets in the way, not how it looks.</p>
+<h2>1. Executive summary</h2>
+<p><strong>The app is functionally strong and more honest than most commercial finance apps. Its presentation has not kept up with its content.</strong> It shows a lot of correct, well-thought-out information in one uniform style, so it leaves you to work out what matters.</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>Dimension</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>User friendliness</td>
+<td><strong>Good for entering, fair for reading.</strong> Adding an expense is excellent. Reading a month takes 2.6 screens of scrolling.</td>
+</tr>
+<tr class="even">
+<td>Visual design</td>
+<td><strong>Fair.</strong> Tidy and consistent in its tokens, but generic: same box, same small capitals, same blue.</td>
+</tr>
+<tr class="odd">
+<td>Information hierarchy</td>
+<td><strong>Weak.</strong> The Dashboard opens with the figures that change least. The month starts 583 px down an 844 px screen.</td>
+</tr>
+<tr class="even">
+<td>Data visualisation</td>
+<td><strong>Fair.</strong> Right data, but the main chart uses two scales and the budget has no sense of time.</td>
+</tr>
+<tr class="odd">
+<td>Overall polish</td>
+<td><strong>Fair.</strong> Emoji navigation, cut-off figures and mixed formats make it feel home-made. The logic underneath does not.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>The three changes that would matter most:</strong> put the month's answer first (F1), make colour mean one thing (F2), and never cut off a balance (F3). None needs new features or data.</p>
+<h2>2. Strengths to preserve</h2>
+<ul>
+<li><strong>The Add tab.</strong> One tap on a category, a keypad, account, note, save. Large targets (72 px), your most-used categories first, month totals in place. This is the best screen in the app.</li>
+<li><strong>Drawn category icons and three stable group colours</strong> on Add. They already form a small visual language that the rest of the app does not use.</li>
+<li><strong>Honest labels.</strong> "Bank files loaded until 15 November", "not in net worth", "Past months are an estimate". Any redesign must keep these.</li>
+<li><strong>The group is the limit, the category is a guide.</strong> A considered budget rule, applied the same way on Dashboard and Budget.</li>
+<li><strong>Pesos are never converted silently.</strong></li>
+<li><strong>Runway answers its question first:</strong> "19 months", then the reasoning. It is the model for the other tabs.</li>
+<li><strong>Technical basics:</strong> aligned numerals, a real dark mode, sticky first columns, visible keyboard focus, phone safe areas.</li>
+<li><strong>The Inbox</strong> with folding sections and one-line summaries keeps a complex job calm.</li>
+</ul>
+<h2>3. Findings</h2>
+<h3>High priority</h3>
+<h4>F1. The Dashboard answers the wrong question first</h4>
+<p><strong>What.</strong> Month, Year and Wealth all open with the same Net Worth and Breakdown blocks. On the phone, the first figure about the month appears at 583 px of 844, and the bottom bar covers everything after 787 px.</p>
+<p><strong>Why it matters.</strong> You choose "Month" to ask "how is this month going?" The answer sits below figures that barely move from day to day, and they repeat in each view.</p>
+<p><strong>Impact.</strong> Every visit starts with a scroll. The daily question gets the least prominent place. <img src="current/evidence-first-screen.webp" alt="The first phone screen today. The month starts two thirds of the way down." /></p>
+<p><strong>Worth exploring.</strong> Lead with the month. Keep net worth present but compact, with its breakdown beside or below it.</p>
+<h4>F2. Colour has too many jobs, so warnings lose their force</h4>
+<p><strong>What.</strong></p>
+<ul>
+<li><em>Red</em> marks an overspent budget, and also every ordinary expense in Activity, the normal "Spent" tile, and mortgage interest.</li>
+<li><em>Amber</em> starts at a fixed 80%, whatever the day. Fixed costs at 94% look like a warning, though the phone bill is meant to use its budget. In the same table, a category at 98.5% is green and its group at 94% is amber.</li>
+<li><em>Purple</em> means transfers, home equity, fixed costs and the net worth line. <em>Blue</em> means cash, buttons, links and the header.</li>
+</ul>
+<p><strong>Why it matters.</strong> Colour only alerts you if it is rare. When 28 ordinary rows are red, the one real problem looks like the rest.</p>
+<p><strong>Impact.</strong> You must read each number to learn whether a colour matters, which is the work colour should save.</p>
+<p><strong>Worth exploring.</strong> Neutral ink for normal spending, one alert colour for "over", one colour for "tap here". Keep group colours only for groups.</p>
+<h4>F3. Balances are cut off on the phone</h4>
+<p><strong>What.</strong> In Balances, tables with five-digit amounts are 32 px wider than their card. "Now", the column that matters most, is the one cut: <code>31,240.55 €</code> runs off the edge. The Dashboard's "% Tot" column is cut in the same way.</p>
+<p><strong>Why it matters.</strong> A clipped number in a finance app is a trust problem, not a cosmetic one.</p>
+<p><strong>Impact.</strong> You scroll sideways inside a card to read a current balance. <img src="current/evidence-clipped.webp" alt="Balances on the phone: the current figures run off the right edge." /></p>
+<p><strong>Worth exploring.</strong> Put "Now" directly beside the name and let the history scroll, or show history as a second line.</p>
+<h4>F4. Three of eight sections are out of sight</h4>
+<p><strong>What.</strong> The bottom bar holds eight items (nine with Runway) and shows five. Mortgage, Inbox and Settings need a sideways swipe on a bar that only hints at it with a fade. Icons are emoji, which are drawn differently on each device, cannot take the active colour, and compete with the content.</p>
+<p><strong>Why it matters.</strong> Out of sight is out of mind, and the Inbox is where work waits. Emoji are the strongest single "home-made" signal in the app.</p>
+<p><strong>Impact.</strong> Two gestures instead of one, and a scroll position to remember.</p>
+<p><strong>Worth exploring.</strong> Drawn icons in the style already used on Add, and all sections visible or one clear "More".</p>
+<h4>F5. The desktop is a stretched phone</h4>
+<p><strong>What.</strong> At 1440 px the app is a 720 px column with a bottom tab bar. Half the screen is empty while the Dashboard is still 2,100 px tall. The Year tables scroll sideways inside a column with 360 px of blank space on each side.</p>
+<p><strong>Why it matters.</strong> The project's own rule is phone first for input, desktop first for review. Review is where comparing side by side helps.</p>
+<p><strong>Impact.</strong> Summary, categories and chart never appear together, so you compare from memory.</p>
+<p><strong>Worth exploring.</strong> Side navigation and two or three columns from about 1000 px. The phone layout stays.</p>
+<h3>Medium priority</h3>
+<h4>F6. Everything has the same visual weight</h4>
+<p><strong>What.</strong> The Month view has 12 bordered boxes with the same radius and border. About 62% of its text is 12 px or smaller. Card titles are 11 px grey capitals, smaller than the text they introduce. "Spent" (1,071 €) is 13 px, the same size as a table cell.</p>
+<p><strong>Why it matters.</strong> Size and space tell the eye where to start. Here they say "everything is equal".</p>
+<p><strong>Impact.</strong> Slower scanning, and a flat, generic look.</p>
+<p><strong>Worth exploring.</strong> Fewer boxes, three or four clearly different text sizes, titles in normal case at reading size.</p>
+<h4>F7. The budget has no sense of time</h4>
+<p><strong>What.</strong> "Vs budget 82.7%" appears without saying that the month is 60% gone (day 18 of 30).</p>
+<p><strong>Why it matters.</strong> 83% is worrying on day 18 and excellent on day 29. The figure alone cannot tell you which.</p>
+<p><strong>Impact.</strong> You do the comparison in your head on each visit.</p>
+<p><strong>Worth exploring.</strong> Show the day of the month beside the figure, mark "today" on the bar, and lead with euros left (already shown on the Budget tab).</p>
+<h4>F8. The daily chart needs two scales</h4>
+<p><strong>What.</strong> Bars read against the left axis and lines against the right, with nothing to say which is which. The budget is a flat line, so the gap to it means little until month-end. The chart comes last on the page.</p>
+<p><strong>Why it matters.</strong> With two scales, the point where line and bars cross looks meaningful but is an accident of the scales.</p>
+<p><strong>Impact.</strong> The one chart that shows how the month unfolded is easy to misread and rarely reached.</p>
+<p><strong>Worth exploring.</strong> One scale for running total against budget, daily amounts in their own strip below, higher on the page.</p>
+<h4>F9. The category table reads like a spreadsheet</h4>
+<p><strong>What.</strong> 24 rows by 5 columns, with percentages to one decimal (<code>254.3%</code>) and no graphic. Finding the two categories over their guide means reading a whole column.</p>
+<p><strong>Why it matters.</strong> Percentages of small budgets mislead: 254% sounds dramatic, "62 € over" is the actual size of it.</p>
+<p><strong>Impact.</strong> The most useful detail on the screen is the slowest to read.</p>
+<p><strong>Worth exploring.</strong> A small bar per row, whole percentages, exceptions emphasised. Keep the grouping and the order.</p>
+<h4>F10. "Spent" means two things</h4>
+<p><strong>What.</strong> In the same month, Add says 2,511.22 € "spent" (with mortgage) and the Dashboard, Activity and Budget say 1,071 € (without). Each is correct. The Dashboard explains its figure, Add does not.</p>
+<p><strong>Why it matters.</strong> Two numbers under one word invite doubt about both.</p>
+<p><strong>Worth exploring.</strong> A label only: "spent, mortgage included". No calculation changes.</p>
+<h4>F11. Small text and colours are below the readable contrast level</h4>
+<p><strong>What.</strong> The usual minimum for small text is 4.5 to 1. Measured in light mode: teal 2.4, amber 3.2, green 3.8, grey on the page background 4.3. All are used on text of 11 to 13 px.</p>
+<p><strong>Why it matters.</strong> This app is used outdoors, with one hand, for a few seconds.</p>
+<p><strong>Worth exploring.</strong> Darker status colours for text, lighter ones for fills only.</p>
+<h3>Low priority</h3>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Finding</th>
+<th>Why it matters</th>
+<th>Worth exploring</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>F12</td>
+<td><strong>Mixed formats.</strong> <code>€1.2k</code> on charts but <code>1,200 €</code> in text. <code>2026-11-15</code> above <code>15 November</code>. <code>Nov-26</code>, <code>November 2026</code>, and <code>Jan 26</code> in Runway against <code>Ene</code> elsewhere.</td>
+<td>Each switch costs a moment and looks careless.</td>
+<td>One style for dates and one for money on screen. Month keys in the data stay as they are.</td>
+</tr>
+<tr class="even">
+<td>F13</td>
+<td><strong>Same control, different shapes.</strong> Month arrows are 36 px circles on Dashboard and 44 px rounded squares on Add. Two different switch styles.</td>
+<td>Small inconsistencies add up to "unfinished".</td>
+<td>One month switcher and one segmented control.</td>
+</tr>
+<tr class="odd">
+<td>F14</td>
+<td><strong>Small touch targets.</strong> View switches 34 px high, Edit 39 × 36, the hide-balances button 25 × 28.</td>
+<td>The usual minimum is 44 px.</td>
+<td>Enlarge the touch area, not the drawing.</td>
+</tr>
+<tr class="even">
+<td>F15</td>
+<td><strong>Empty tiles.</strong> Interest and Market take a full row to show "—" in most months.</td>
+<td>Space above the fold for no information.</td>
+<td>One quiet line when empty.</td>
+</tr>
+<tr class="odd">
+<td>F16</td>
+<td><strong>The hide-balances button is nearly invisible</strong> in light mode: a dark emoji at 60% on dark blue.</td>
+<td>A privacy control should be findable.</td>
+<td>A drawn icon in white.</td>
+</tr>
+<tr class="even">
+<td>F17</td>
+<td><strong>Budget repeats a seven-line explanation</strong> on every visit.</td>
+<td>You wrote the rule and know it.</td>
+<td>Behind a small "How this works".</td>
+</tr>
+</tbody>
+</table></div>
+<h2>4. What is not a problem</h2>
+<ul>
+<li><strong>The amount of information.</strong> You review your own finances in depth. The issue is order and emphasis, not quantity.</li>
+<li><strong>Spanish category names in an English interface.</strong> Consistent and deliberate.</li>
+<li><strong>The Add grid.</strong> A redesign may restyle it but should not rearrange it.</li>
+<li><strong>Folding rows</strong> for Top 10 and Otros. The right amount of detail, on request.</li>
+<li><strong>Dark mode.</strong> Properly built. Any new direction must include one.</li>
+</ul>
+<h2>5. Recommendations</h2>
+<p>Independent of which look you prefer:</p>
+<ol type="1">
+<li><strong>Month first</strong> on the Dashboard, net worth compact (F1, F15).</li>
+<li><strong>One meaning per colour</strong>: neutral, alert, action (F2, F11).</li>
+<li><strong>Never clip a current balance</strong> (F3).</li>
+<li><strong>Drawn navigation icons, everything reachable</strong> (F4, F16).</li>
+<li><strong>A real desktop layout</strong> for reading (F5).</li>
+<li><strong>Budget with a day marker, euros before percentages</strong> (F7, F9).</li>
+<li><strong>One-scale spending chart</strong>, higher up (F8).</li>
+<li><strong>Fewer boxes, bigger differences in size</strong> (F6).</li>
+<li><strong>One format</strong> for dates, money, arrows and switches (F12, F13, F14).</li>
+</ol>
+<p>F3, F10, F12, F14, F16 and F17 are small enough to fix in the current design, even if you choose no new direction.</p>
+<h2>6. What the concepts will be tested against</h2>
+<p>Each concept uses the same two screens with the same figures: <strong>Dashboard (Month)</strong>, on phone and desktop, because it shows most of the problems above, and <strong>Add</strong>, because it is the screen you use most and the one with the most to lose. F3 (Balances) and F17 (Budget) live on other tabs, so the concepts can only hint at them.</p>
+</div></article>
+<article id="recommendation-v" hidden><div><h1>Three directions: philosophy, comparison, recommendation</h1>
+<p>31 December 2026 · Phases 2 to 4 · Mockups only, nothing in the app was changed.</p>
+<p><strong>Same content in all three.</strong> Every figure is what the app shows for the same invented household. Two facts are added equally to all three because finding F7 needs them: "224 € left" (already on your Budget tab) and "day 18 of 30". The chart also gains an even-pace line, worked out from the budget and the calendar.</p>
+<h2>1. The three concepts</h2>
+<h3>A. Quiet</h3>
+<p><strong>Philosophy.</strong> Take away everything that is not a number or its name. One typeface (Hanken Grotesk), black on white, no boxes. The only colour in the whole app is "something is over".</p>
+<p><strong>Signature.</strong> The line under each category is its budget bar, so the divider carries the information.</p>
+<p><strong>Answers the report by</strong> making one figure unmistakable (F1, F6), and by making a warning impossible to miss because nothing else is coloured (F2). All eight sections stay one tap away as drawn icons (F4).</p>
+<h3>B. Control room</h3>
+<p><strong>Philosophy.</strong> Show the whole month at once and let you scan it. A deep petrol band holds the state of the month; white panels hold the evidence. Typeface: Geist, compact and even.</p>
+<p><strong>Signature.</strong> On a desktop the entire Month view fits one 1440 × 900 screen, with no scrolling. Orange, teal and violet always mean the three spending groups, carried over from your Add screen.</p>
+<p><strong>Answers the report by</strong> using the desktop properly (F5), showing net worth as proportions (F6), and putting bars, percentages and group totals side by side (F7, F9).</p>
+<h3>C. The Monthly</h3>
+<p><strong>Philosophy.</strong> A private report on your month. The finding is a sentence and the figures are its evidence. Source Serif for headlines and numbers, Libre Franklin for detail, aubergine ink on a pale tint.</p>
+<p><strong>Signature.</strong> "You have 224 € left for the last 12 days of November."</p>
+<p><strong>Answers the report by</strong> saying the answer in words (F1, F7), titling charts with what they show (F8), and setting net worth as a small balance sheet that adds up.</p>
+<h2>2. Main differences</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th></th>
+<th>A. Quiet</th>
+<th>B. Control room</th>
+<th>C. The Monthly</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Leads with</td>
+<td>One number</td>
+<td>A row of figures and a bar</td>
+<td>A sentence</td>
+</tr>
+<tr class="even">
+<td>Colour</td>
+<td>None, except alerts</td>
+<td>Three group colours, one action colour</td>
+<td>One ink, one accent</td>
+</tr>
+<tr class="odd">
+<td>Density</td>
+<td>Low</td>
+<td>High</td>
+<td>Medium</td>
+</tr>
+<tr class="even">
+<td>Month view, phone (app today: 2,197 px)</td>
+<td>2,892 px</td>
+<td>2,158 px</td>
+<td>2,703 px</td>
+</tr>
+<tr class="odd">
+<td>Month view, desktop (app today: 2,160 px)</td>
+<td>1,752 px</td>
+<td>900 px</td>
+<td>1,583 px</td>
+</tr>
+<tr class="even">
+<td>Phone navigation</td>
+<td>8 icons, all visible</td>
+<td>4 + "More"</td>
+<td>4 + "More", words only</td>
+</tr>
+<tr class="odd">
+<td>Smallest text (app today: 10.5 px)</td>
+<td>12 px</td>
+<td>12 px</td>
+<td>13 px</td>
+</tr>
+<tr class="even">
+<td>Best at</td>
+<td>A ten-second glance</td>
+<td>Reviewing and comparing</td>
+<td>Reading the month as a story</td>
+</tr>
+</tbody>
+</table></div>
+<p>A and C are <strong>longer than today on the phone</strong>. The month's answer comes first, so you scroll less often, but reading everything takes more scrolling.</p>
+<h2>3. Strengths and weaknesses</h2>
+<p><strong>A. Quiet</strong></p>
+<ul>
+<li><em>Strong:</em> fastest to read; warnings stand out most; easiest to keep consistent; the closest to a pure clean-up.</li>
+<li><em>Weak:</em> longest page; loses the group colours you already know from Add; icons without labels must be learned; can feel bare on Year and Runway, which are heavy with tables.</li>
+</ul>
+<p><strong>B. Control room</strong></p>
+<ul>
+<li><em>Strong:</em> best use of the desktop; shortest on both devices; best suited to your tables and charts; keeps your colour language.</li>
+<li><em>Weak:</em> busiest of the three; on the phone, cash income drops to the end; Mortgage, Balances, Inbox and Settings sit behind "More"; needs discipline, because every new panel makes it noisier.</li>
+</ul>
+<p><strong>C. The Monthly</strong></p>
+<ul>
+<li><em>Strong:</em> most distinctive; explains rather than displays; pleasant for a monthly review.</li>
+<li><em>Weak:</em> sentences need rules for every case (over budget, first day, past month, no budget), so it adds logic, not only styling; category rows have no bars; serif figures are less crisp at small sizes; the Add list has smaller, wider targets than your bubbles.</li>
+</ul>
+<h2>4. What improves usability, and what is only style</h2>
+<p><strong>Real improvements, and they do not depend on the look:</strong></p>
+<ol type="1">
+<li>The month first, net worth after it (all three).</li>
+<li>Euros left, with today marked on the bar (all three).</li>
+<li>One scale for the spending chart, daily amounts below (all three).</li>
+<li>Alert colour only for "over" (all three).</li>
+<li>Desktop columns (all three; B goes furthest).</li>
+<li>Overspend in euros beside the name (all three).</li>
+<li>"Mortgage included" written on the Add total (all three).</li>
+<li>Every section visible (A), or a clear "More" (B, C).</li>
+</ol>
+<p><strong>Style, a matter of taste:</strong> serif or sans, petrol or aubergine or white, panels or lines, round bubbles or tiles or list.</p>
+<p>So any of the three fixes most of the report. The choice is about how you like to read.</p>
+<h2>5. Against the findings</h2>
+<p>● solves it · ◐ partly · ○ not shown on these screens</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>Finding</th>
+<th>A</th>
+<th>B</th>
+<th>C</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>F1 Month first</td>
+<td>●</td>
+<td>●</td>
+<td>●</td>
+</tr>
+<tr class="even">
+<td>F2 One meaning per colour</td>
+<td>●</td>
+<td>●</td>
+<td>●</td>
+</tr>
+<tr class="odd">
+<td>F3 Clipped balances</td>
+<td>○</td>
+<td>○</td>
+<td>○</td>
+</tr>
+<tr class="even">
+<td>F4 Navigation</td>
+<td>●</td>
+<td>◐</td>
+<td>◐</td>
+</tr>
+<tr class="odd">
+<td>F5 Desktop</td>
+<td>◐</td>
+<td>●</td>
+<td>●</td>
+</tr>
+<tr class="even">
+<td>F6 Visual weight</td>
+<td>●</td>
+<td>◐</td>
+<td>●</td>
+</tr>
+<tr class="odd">
+<td>F7 Budget and time</td>
+<td>●</td>
+<td>●</td>
+<td>●</td>
+</tr>
+<tr class="even">
+<td>F8 Spending chart</td>
+<td>●</td>
+<td>●</td>
+<td>●</td>
+</tr>
+<tr class="odd">
+<td>F9 Category table</td>
+<td>●</td>
+<td>●</td>
+<td>◐</td>
+</tr>
+<tr class="even">
+<td>F10 "Spent" label</td>
+<td>●</td>
+<td>●</td>
+<td>●</td>
+</tr>
+<tr class="odd">
+<td>F11 Contrast (all text at least 4.5 to 1)</td>
+<td>●</td>
+<td>●</td>
+<td>●</td>
+</tr>
+<tr class="even">
+<td>F12 Formats</td>
+<td>●</td>
+<td>●</td>
+<td>●</td>
+</tr>
+<tr class="odd">
+<td>F13 Consistent controls</td>
+<td>●</td>
+<td>●</td>
+<td>●</td>
+</tr>
+<tr class="even">
+<td>F14 Touch targets</td>
+<td>◐</td>
+<td>◐</td>
+<td>◐</td>
+</tr>
+<tr class="odd">
+<td>F15 Empty tiles</td>
+<td>●</td>
+<td>◐</td>
+<td>●</td>
+</tr>
+<tr class="even">
+<td>F16 Hide-balances button</td>
+<td>●</td>
+<td>●</td>
+<td>●</td>
+</tr>
+<tr class="odd">
+<td>F17 Budget explanation</td>
+<td>○</td>
+<td>○</td>
+<td>○</td>
+</tr>
+</tbody>
+</table></div>
+<p>F14: most controls are 44 px or more, but B's view switches are 38 px and A's eight icons are narrower than 44 px.</p>
+<h2>6. Recommendation: B, with two borrowings</h2>
+<p><strong>Choose B. Control room.</strong> The reasons are about your app, not fashion:</p>
+<ul>
+<li><strong>It suits what you built.</strong> Year, Wealth, Runway, Mortgage and Balances are full of tables and charts. B is made for them. A and C look best on a summary and would strain most there.</li>
+<li><strong>It follows your own rule:</strong> phone first for input, desktop first for review. Only B makes the desktop clearly better.</li>
+<li><strong>It keeps what you know:</strong> the group colours, and a grid on Add.</li>
+</ul>
+<p><strong>Borrow from C:</strong> one plain sentence in place of the pink alert strip, for example "224 € left for 12 days. Discretionary is 1 € over." It gives B the calm opening it lacks.</p>
+<p><strong>Borrow from A:</strong> restraint. Group colours only on bars and tiles, never on text.</p>
+<p><strong>When I would choose differently.</strong> If you open the app mostly on the phone, for a few seconds, and rarely sit down to review, choose <strong>A</strong>. If the monthly look-back is what you enjoy most, choose <strong>C</strong>.</p>
+<h2>7. Before deciding</h2>
+<ul>
+<li><strong>Only two screens were designed.</strong> Year, Wealth, Runway and Balances are the hard ones. Whichever direction you pick, Balances and Year should be mocked up next, before any code.</li>
+<li><strong>Real data will differ.</strong> You have more accounts and longer names than the invented household.</li>
+<li><strong>Checked in one browser</strong> (Chromium) at 390 px and 1440 px, in light and dark. Not checked on your phone.</li>
+<li><strong>"More" in B and C changes navigation.</strong> It is a proposal and can be replaced by A's eight icons.</li>
+<li><strong>What it would involve.</strong> Mostly styling, plus new markup for the desktop layout and the spending chart. No change to data, calculations or the database. C would also need sentence rules.</li>
+</ul>
+<p><strong>Decisions for you:</strong> which direction (or mix), and whether "More" is acceptable.</p>
+</div></article>
+<script>
+{
+const S = { screen: 'phone', theme: 'light', size: 'fit', len: 'screen', on: { now: 1, a: 1, b: 1, c: 1 } };
+const C = [['now', 'App today', 'For reference. Unchanged.'], ['a', 'A. Quiet', 'One number, black on white. Colour only when something is over.'],
+  ['b', 'B. Control room', 'The whole month at once. Three colours for three spending groups.'], ['c', 'C. The Monthly', 'A private report. The finding is a sentence, the figures are its evidence.']];
+const G = [['screen', [['phone', 'Dashboard, phone'], ['desktop', 'Dashboard, desktop'], ['add', 'Add, phone']]], ['theme', [['light', 'Light'], ['dark', 'Dark']]], ['len', [['screen', 'One screen'], ['page', 'Whole page']]], ['size', [['fit', 'Fit'], ['full', 'Actual size']]]];
+const $ = i => document.getElementById(i), H = {}, st = $('stage');
+const ctl = () => $('ctl').innerHTML = G.map(([k, o]) => `<div class="grp" role="group">${o.map(([v, t]) => `<button id="${k}-${v}" aria-pressed="${S[k] === v}">${t}</button>`).join('')}</div>`).join('') +
+  `<div class="grp" role="group" aria-label="Show">${C.map(([k, t]) => `<button id="on-${k}" aria-pressed="${!!S.on[k]}">${k === 'now' ? 'Today' : k.toUpperCase()}</button>`).join('')}</div>`;
+$('ctl').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const id = b.id, [k, v] = b.id.split('-');
+  if (k === 'on') { S.on[v] = !S.on[v]; if (!Object.values(S.on).some(Boolean)) S.on[v] = true; } else S[k] = v; ctl(); $(id).focus(); build(); });
+const build = () => {
+  const d = S.screen === 'desktop', scr = S.screen === 'add' ? 'add' : 'dashboard', dev = d ? 'desktop' : 'phone';
+  st.className = d ? 'wide' : 'phone';
+  st.innerHTML = C.filter(c => S.on[c[0]]).map(([k, t, p]) => `<section class="col" data-k="${k}"><h2>${t}</h2><p>${p}</p><div class="box"><div class="in">${k === 'now'
+    ? `<div class="cur" tabindex="0" style="background:${S.theme === 'dark' ? '#0b1220' : '#f1f5f9'}"><img src="current/${scr}-${dev}-${S.theme}.webp" alt="The app today"><img class="n" src="current/${scr}-${dev}-${S.theme}-nav.webp" alt=""></div>`
+    : `<iframe title="${t}" src="concept-${k}.html#${scr}-${S.theme}"></iframe>`}</div></div></section>`).join('');
+  for (const k in H) delete H[k];
+  st.querySelectorAll('.cur img').forEach(i => i.onload = lay); lay();
+};
+const lay = () => {
+  const d = S.screen === 'desktop', w = d ? 1440 : 390, h0 = d ? 900 : 844, cols = [...st.children], av = document.documentElement.clientWidth - 40;
+  let z = 1; if (S.size === 'fit') z = d ? Math.min(1, av / w) : innerWidth < 700 ? Math.min(1, (av - 14) / w) : Math.max(.6, Math.min(1, ((av - 24 * (cols.length - 1)) / cols.length - 14) / w));
+  cols.forEach(c => { const k = c.dataset.k, cur = c.querySelector('.cur'); let h = h0;
+    if (S.len === 'page') h = Math.max(h0, cur ? [...cur.children].reduce((s, i) => s + (i.naturalWidth ? i.naturalHeight * (i.className && d ? w / 2 : w) / i.naturalWidth : 0), 0) : H[k] || h0);
+    const box = c.querySelector('.box'), inn = c.querySelector('.in'); box.style.cssText = `width:${w * z}px;height:${h * z}px`; inn.style.cssText = `width:${w}px;height:${h}px;transform:scale(${z})`; c.style.width = w * z + (d ? 0 : 14) + 'px'; });
+};
+addEventListener('message', e => { if (e.data && e.data.concept && e.data.h) { const f = [...st.querySelectorAll('iframe')].find(f => f.contentWindow === e.source); if (f) { H[e.data.concept] = e.data.h; if (S.len === 'page') lay(); } } });
+addEventListener('resize', lay);
+const page = () => { const p = ['report', 'recommendation'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'compare';
+  ['compare', 'report', 'recommendation'].forEach(i => { $(i + '-v').hidden = i !== p; });
+  document.querySelectorAll('.tabs a').forEach(a => a.hash === '#' + p ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  $('ctl').hidden = p !== 'compare'; scrollTo(0, 0); if (p === 'compare') lay(); };
+addEventListener('hashchange', page); ctl(); build(); page();
+}
+</script></body></html>

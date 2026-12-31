@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Finanzas design playground</title>
+<meta name="claude:search" content="Side by side comparison of three visual design concepts for a personal finance app, next to the current design. Switch between phone dashboard, desktop dashboard and add screen, light or dark, and read the UI assessment and the comparison. Sample data is invented.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dcdfe1,#202325);--bar:light-dark(#fff,#131516);--ink:light-dark(#17191b,#eceeef);--soft:light-dark(#54595d,#a6acb0);--line:light-dark(#c5c9cc,#3a3f42)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+header{background:var(--bar);padding:14px 20px 12px;border-bottom:1px solid var(--line)}
+@media(min-width:900px){header{position:sticky;top:0;z-index:5}}
+.r{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center}
+h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em;margin-right:auto}
+.tabs{display:flex;gap:4px;flex-wrap:wrap}.tabs a{color:var(--soft);text-decoration:none;padding:9px 12px;border-radius:8px;min-height:44px}.tabs a[aria-current]{background:var(--ink);color:var(--bar)}
+#ctl{margin-top:8px}.grp{display:flex;align-items:center;gap:2px;border:1px solid var(--line);border-radius:9px;padding:2px}
+.grp button{padding:0 11px;min-height:40px;border-radius:7px;font-size:14.5px;color:var(--soft)}.grp [aria-pressed=true]{background:var(--bg);color:var(--ink);font-weight:600}
+#stage{padding:20px;display:flex;gap:24px;align-items:flex-start;overflow-x:auto}
+#stage.wide{flex-direction:column}
+.col{flex:none;scroll-snap-align:start}.col h2{font-size:18px;margin:0;letter-spacing:-.01em}.col p{margin:2px 0 10px;font-size:14px;color:var(--soft);min-height:3em;line-height:1.5}.wide .col p{min-height:0}
+.box{position:relative;overflow:hidden;background:#fff}.phone .box{border-radius:26px;box-shadow:0 0 0 7px #0d0f10,0 14px 34px rgb(0 0 0/.22);margin:7px}.wide .box{border-radius:8px;box-shadow:0 10px 30px rgb(0 0 0/.18)}
+.in{transform-origin:0 0;position:absolute;inset:0 auto auto 0}iframe{border:0;display:block;width:100%;height:100%}
+.cur{width:100%;height:100%;overflow-y:auto;position:relative}.cur>img{display:block;width:100%}.cur .n{position:sticky;bottom:0}
+.wide .cur .n{width:50%;margin:auto}
+.hint{padding:0 20px 24px;font-size:14px;color:var(--soft);margin:0;max-width:80ch}
+article{background:var(--bar)}article>div{max-width:860px;margin:auto;padding:36px 20px 80px}
+article h1{font-size:34px;line-height:1.15;margin:0 0 6px}article h2{font-size:25px;margin:52px 0 10px;line-height:1.2;letter-spacing:-.01em}article h3{font-size:20px;margin:36px 0 8px}article h4{font-size:17px;margin:32px 0 6px}
+article p,article li{max-width:70ch}article img{display:block;width:min(300px,100%);border:1px solid var(--line);border-radius:12px;margin:12px 0}article figure{margin:0}figcaption{font-size:14px;color:var(--soft)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0}th,td{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--line)}
+@media(max-width:700px){header{padding:12px 16px}#ctl{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding-inline:16px;gap:8px}#ctl .grp{flex:none}#ctl button{white-space:nowrap}.tabs{margin-inline:-12px}.tabs a{padding:9px 8px;font-size:14.5px}.col p{min-height:0}}
+@media(max-width:600px){table{font-size:13px}.scroll table{min-width:520px}#stage{scroll-snap-type:x mandatory;scroll-padding:16px;padding:16px}}
+[hidden]{display:none!important}
+</style></head><body>
+<header><div class="r"><h1>Finanzas design playground</h1><nav class="tabs" aria-label="Pages"><a href="#compare">Compare designs</a><a href="#report">Assessment</a><a href="#recommendation">Comparison</a></nav></div>
+<div class="r" id="ctl"></div></header>
+<main id="compare-v"><div id="stage"></div><p class="hint">All figures are invented and identical in every column. The concepts are mockups: scroll them, but buttons do nothing. "App today" is a picture of the real app with the same invented data.</p></main>
+<article id="report-v" hidden><div><!--ASSESSMENT--></div></article>
+<article id="recommendation-v" hidden><div><!--COMPARISON--></div></article>
+<script>
+{
+const S = { screen: 'phone', theme: 'light', size: 'fit', len: 'screen', on: { now: 1, a: 1, b: 1, c: 1 } };
+const C = [['now', 'App today', 'For reference. Unchanged.'], ['a', 'A. Quiet', 'One number, black on white. Colour only when something is over.'],
+  ['b', 'B. Control room', 'The whole month at once. Three colours for three spending groups.'], ['c', 'C. The Monthly', 'A private report. The finding is a sentence, the figures are its evidence.']];
+const G = [['screen', [['phone', 'Dashboard, phone'], ['desktop', 'Dashboard, desktop'], ['add', 'Add, phone']]], ['theme', [['light', 'Light'], ['dark', 'Dark']]], ['len', [['screen', 'One screen'], ['page', 'Whole page']]], ['size', [['fit', 'Fit'], ['full', 'Actual size']]]];
+const $ = i => document.getElementById(i), H = {}, st = $('stage');
+const ctl = () => $('ctl').innerHTML = G.map(([k, o]) => `<div class="grp" role="group">${o.map(([v, t]) => `<button id="${k}-${v}" aria-pressed="${S[k] === v}">${t}</button>`).join('')}</div>`).join('') +
+  `<div class="grp" role="group" aria-label="Show">${C.map(([k, t]) => `<button id="on-${k}" aria-pressed="${!!S.on[k]}">${k === 'now' ? 'Today' : k.toUpperCase()}</button>`).join('')}</div>`;
+$('ctl').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const id = b.id, [k, v] = b.id.split('-');
+  if (k === 'on') { S.on[v] = !S.on[v]; if (!Object.values(S.on).some(Boolean)) S.on[v] = true; } else S[k] = v; ctl(); $(id).focus(); build(); });
+const build = () => {
+  const d = S.screen === 'desktop', scr = S.screen === 'add' ? 'add' : 'dashboard', dev = d ? 'desktop' : 'phone';
+  st.className = d ? 'wide' : 'phone';
+  st.innerHTML = C.filter(c => S.on[c[0]]).map(([k, t, p]) => `<section class="col" data-k="${k}"><h2>${t}</h2><p>${p}</p><div class="box"><div class="in">${k === 'now'
+    ? `<div class="cur" tabindex="0" style="background:${S.theme === 'dark' ? '#0b1220' : '#f1f5f9'}"><img src="current/${scr}-${dev}-${S.theme}.webp" alt="The app today"><img class="n" src="current/${scr}-${dev}-${S.theme}-nav.webp" alt=""></div>`
+    : `<iframe title="${t}" src="concept-${k}.html#${scr}-${S.theme}"></iframe>`}</div></div></section>`).join('');
+  for (const k in H) delete H[k];
+  st.querySelectorAll('.cur img').forEach(i => i.onload = lay); lay();
+};
+const lay = () => {
+  const d = S.screen === 'desktop', w = d ? 1440 : 390, h0 = d ? 900 : 844, cols = [...st.children], av = document.documentElement.clientWidth - 40;
+  let z = 1; if (S.size === 'fit') z = d ? Math.min(1, av / w) : innerWidth < 700 ? Math.min(1, (av - 14) / w) : Math.max(.6, Math.min(1, ((av - 24 * (cols.length - 1)) / cols.length - 14) / w));
+  cols.forEach(c => { const k = c.dataset.k, cur = c.querySelector('.cur'); let h = h0;
+    if (S.len === 'page') h = Math.max(h0, cur ? [...cur.children].reduce((s, i) => s + (i.naturalWidth ? i.naturalHeight * (i.className && d ? w / 2 : w) / i.naturalWidth : 0), 0) : H[k] || h0);
+    const box = c.querySelector('.box'), inn = c.querySelector('.in'); box.style.cssText = `width:${w * z}px;height:${h * z}px`; inn.style.cssText = `width:${w}px;height:${h}px;transform:scale(${z})`; c.style.width = w * z + (d ? 0 : 14) + 'px'; });
+};
+addEventListener('message', e => { if (e.data && e.data.concept && e.data.h) { const f = [...st.querySelectorAll('iframe')].find(f => f.contentWindow === e.source); if (f) { H[e.data.concept] = e.data.h; if (S.len === 'page') lay(); } } });
+addEventListener('resize', lay);
+const page = () => { const p = ['report', 'recommendation'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'compare';
+  ['compare', 'report', 'recommendation'].forEach(i => { $(i + '-v').hidden = i !== p; });
+  document.querySelectorAll('.tabs a').forEach(a => a.hash === '#' + p ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  $('ctl').hidden = p !== 'compare'; scrollTo(0, 0); if (p === 'compare') lay(); };
+addEventListener('hashchange', page); ctl(); build(); page();
+}
+</script></body></html>
