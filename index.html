@@ -1074,18 +1074,6 @@
         <div id="secPasskeys"></div>
         <button type="button" class="ex-btn bk-sm" onclick="addPasskey()">Add a passkey on this device</button>
       </div>
-
-      <div class="section-label">Danger Zone</div>
-      <div class="card" style="border:1px solid var(--red-light)">
-        <div class="card-title" style="color:var(--red)">Wipe All Transactions</div>
-        <p style="font-size:var(--fs-sm);color:var(--muted);margin-bottom:14px;line-height:1.5">
-          Deletes every transaction from the database. Account balances are kept. Use this before a full re-import.
-        </p>
-        <button class="btn btn-block" onclick="wipeTransactions()"
-          style="background:var(--red);color:var(--on-accent);border:none;padding:12px;border-radius:var(--radius);font-size:var(--fs-base);font-weight:600;cursor:pointer;font-family:var(--font)">
-          🗑 Wipe All Transactions
-        </button>
-      </div>
     </div>
 
   </main>
@@ -1330,7 +1318,6 @@ function finaxMonthEnds(trades, cash, prices, fromYm, toYm) {
   return out;
 }
 // </finax-pure>
-const axisEur = v => { const a = Math.abs(v); return (v < 0 ? '−€' : '€') + (a >= 1000 ? fmtNum(a / 1000, a >= 10000 ? 0 : 1) + 'k' : Math.round(a)); };   // chart axis labels: €4.7k, €122k, −€1.5k
 // <wealth-pure>
 // Wealth view (docs/dashboard-plan.md items 7–10). Pure: dates are ISO strings, months 'YYYY-MM', amounts in the account's own currency.
 // `txs` = confirmed rows {date,type,account_id,to_account_id,amount,amount2,currency2,category,sub_category}; `hist` = account_history rows
@@ -1477,7 +1464,7 @@ function whBack(asOf, n) {
 // For 6 months / 12 months / 3 years, an unknown start value falls back to the latest known month-end up to 3 months earlier; `since` holds the start used
 // (null when nothing is known within 3 months).
 function whReturns(b) {
-  const to = b.asOf, y = +to.slice(0, 4), out = { asOf: to, ytd: whPeriodReturn(b, (y - 1) + '-12-31', to, true), since: {}, planned: {} };
+  const to = b.asOf, y = +to.slice(0, 4), out = { asOf: to, ytd: y === b.nowYear ? whPeriodReturn(b, (y - 1) + '-12-31', to, true) : null, since: {}, planned: {} };   // "This year" needs a value dated this year
   [['m6', 6], ['l12', 12], ['y3', 36]].forEach(([k, n]) => {
     const want = whBack(to, n); out.planned[k] = want; out.since[k] = null; out[k] = null;
     for (let i = 0; i <= 3; i++) {
@@ -1487,6 +1474,14 @@ function whReturns(b) {
   });
   out.ann = whAnnualised(b);
   return out;
+}
+// Net worth "as of": the oldest date among the accounts kept up by hand (investments: Update value; house: its value on the Mortgage tab).
+// None of those: the newest date of any account. `accounts` = the ones in the total (base currency).
+function whAsOf(accounts) {
+  const live = (accounts || []).filter(a => !a.archived && whCounts(a) && a.last_updated);
+  const day = a => String(a.last_updated).slice(0, 10);
+  const hand = live.filter(a => a.type === 'investment' || a.type === 'property').map(day).sort();
+  return hand[0] || live.map(day).sort().pop() || null;
 }
 // "Update value" preview. x = new value − previous value − money in + money out between the two dates. The previous value is the later of the
 // balance at its last_updated and the latest value row (a tie: the balance). Before the as-of date: error 'older'. No previous value: x null.
@@ -1743,6 +1738,18 @@ function ccySymbol(ccy) {
 function fmt(n, dec = 0, ccy = BASE_CCY) {   // the symbol goes after the number
   return n == null ? '—' : fmtNum(n, dec) + '\u00a0' + ccySymbol(ccy || BASE_CCY);
 }
+// Chart axis labels: €4.7k, €122k, −€1.5k. `values` = every value on that axis: decimals are added until no two read the same.
+function axisEur(v, values) {
+  const at = (x, extra) => {
+    const a = Math.abs(x), base = a >= 10000 || a < 1000 ? 0 : 1;
+    return (x < 0 ? '−€' : '€') + (a >= 1000 ? fmtNum(a / 1000, base, Math.max(base, extra)) + 'k' : fmtNum(a, 0, extra));
+  };
+  const all = [...new Set(values || [])];
+  let extra = 0;
+  while (extra < 3 && new Set(all.map(x => at(x, extra))).size < all.length) extra++;
+  return at(v, extra);
+}
+const axisTick = (v, i, ticks) => axisEur(v, (ticks || []).map(t => t.value));   // Chart.js tick callback
 // </fmt-pure>
 function pct(n) { return n == null ? '—' : (n * 100).toFixed(1) + '%'; }
 function yy(yr) { return String(yr).slice(-2); }
@@ -1801,7 +1808,7 @@ document.querySelectorAll('.nav-btn').forEach(b =>
 );
 
 // ── Year selector ───────────────────────────────────────────────────────────
-const YEAR_OPTS = [2025, 2026, 2027, 2028, 2029, 2030];
+const yearOpts = () => { const y = new Date().getFullYear(); return [-3, -2, -1, 0, 1, 2, 3].map(d => y + d); };
 const YEAR_TABS = ['dashboard', 'budget', 'mortgage'];   // the screens the year button changes
 document.getElementById('yearBtn').textContent = activeYear;
 
@@ -1809,7 +1816,7 @@ function toggleYearMenu() {
   const menu = document.getElementById('yearMenu');
   if (!menu) return;
   if (menu.style.display !== 'none') { menu.style.display = 'none'; return; }
-  menu.innerHTML = YEAR_OPTS.map(y =>
+  menu.innerHTML = yearOpts().map(y =>
     `<button class="year-opt${y === activeYear ? ' active' : ''}" onclick="selectYear(${y})">${y}</button>`
   ).join('');
   menu.style.display = 'block';
@@ -1874,7 +1881,7 @@ function mvOpenActivity(cat) {
 }
 // Month arrows (Dashboard, Budget) cross the year border: before January comes December of the year before.
 // The year is shared by both tabs, so a crossing moves both to the same month.
-const monthEdge = (m, d) => m === (d < 0 ? 0 : 11) && !YEAR_OPTS.includes(activeYear + d);   // nothing further that way
+const monthEdge = (m, d) => m === (d < 0 ? 0 : 11) && !yearOpts().includes(activeYear + d);   // nothing further that way
 function crossYear(d) {
   activeYear += d;
   document.getElementById('yearBtn').textContent = activeYear;
@@ -1924,7 +1931,7 @@ async function loadDashboard() {
     const acctMap = {};
     accounts.forEach(a => { acctMap[a.name] = +a.balance; });
     const netWorth = baseTotal(accounts);   // EUR only; pesos shown on their own row
-    const asOf = accounts.map(a => a.last_updated).filter(Boolean).sort().pop() || null;
+    const asOf = whAsOf(accounts.filter(isBase));
 
     // Monthly lines only (+ group envelopes); yearly lines are checked on the year so far (budOverList, Budget tab)
     const budLn = budLines(budgets);
@@ -2232,7 +2239,7 @@ async function loadDashboard() {
           ? `<div class="card" style="text-align:center;color:var(--muted);padding:28px">
                <div style="font-size:var(--fs-xl);margin-bottom:8px">📭</div>
                <div style="font-weight:600;color:var(--text)">No data for ${mk}</div>
-               <div style="font-size:var(--fs-sm);margin-top:4px">Import a CSV in Settings</div>
+               <div style="font-size:var(--fs-sm);margin-top:4px">Add entries on Add, or drop a bank file in Inbox</div>
              </div>`
           : statsBar + top10Card + otrosCard + catSummaryCard + dailyCard}`;
 
@@ -2530,7 +2537,7 @@ async function loadDashboard() {
         <div class="card" style="text-align:center;color:var(--muted);padding:28px">
           <div style="font-size:var(--fs-xl);margin-bottom:8px">📭</div>
           <div style="font-weight:600;color:var(--text)">No transactions for ${activeYear}</div>
-          <div style="font-size:var(--fs-sm);margin-top:4px">Go to Settings to import your CSV</div>
+          <div style="font-size:var(--fs-sm);margin-top:4px">Add entries on Add, or drop a bank file in Inbox</div>
         </div>`}`;
 
       if (!isEmpty) {
@@ -2846,7 +2853,7 @@ function wealthDraw() {
   tt('wealthT3', `Market change · ${scope.length === 1 ? acctLabel(scope[0].acct) : 'investments'} · ${when}`);
   wealthCharts.forEach(ch => ch && ch.destroy()); wealthCharts = [];
   chartTheme();
-  const money = v => axisEur(v);
+  const money = axisTick;
   const base = { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { font: { size: 11 }, boxWidth: 12 } } },
     scales: { y: { ticks: { callback: money }, grid: { color: chartGrid() } }, x: { ticks: { font: { size: 10 }, maxTicksLimit: 8 } } } };
   const mk = (id, cfg) => { const cv = document.getElementById(id); if (cv) wealthCharts.push(new Chart(cv, cfg)); };
@@ -2912,7 +2919,7 @@ function renderMonthChart(flow) {
       },
       scales: {
         x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10 } } },
-        y: { stacked: true, grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => v >= 1000 ? `€${fmtNum(v / 1000)}k` : `€${v}` } }
+        y: { stacked: true, grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: axisTick } }
       }
     }
   });
@@ -2946,7 +2953,7 @@ function renderNWChart(months, nwByMonth) {
       },
       scales: {
         x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-        y: { grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => axisEur(v) } }
+        y: { grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: axisTick } }
       }
     }
   });
@@ -2986,7 +2993,7 @@ function renderCumChart(months, cumIncData, cumExpData) {
       },
       scales: {
         x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-        y: { grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: v => axisEur(v) } }
+        y: { grid: { color: chartGrid() }, ticks: { font: { size: 10 }, callback: axisTick } }
       }
     }
   });
@@ -3050,12 +3057,12 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
         yBar: {
           type: 'linear', position: 'left',
           grid: { display: false },
-          ticks: { font: { size: 10 }, callback: v => v >= 1000 ? `€${fmtNum(v / 1000)}k` : `€${v}` }
+          ticks: { font: { size: 10 }, callback: axisTick }
         },
         yCum: {
           type: 'linear', position: 'right',
           grid: { color: 'rgba(0,0,0,0.04)' },
-          ticks: { font: { size: 10 }, callback: v => `€${fmtNum(v / 1000, 1)}k` }
+          ticks: { font: { size: 10 }, callback: axisTick }
         },
         x: {
           grid: { display: false },
@@ -3144,7 +3151,7 @@ async function loadBalances() {
     const acctMap  = {};
     accounts.forEach(a => { acctMap[a.name] = a; });
     const netWorth = baseTotal(accounts);   // EUR only; other currencies have their own card
-    const asOf     = accounts.map(a => a.last_updated).filter(Boolean).sort().pop() || null;
+    const asOf     = whAsOf(accounts.filter(isBase));
 
     // Net change per account id per month (income/transfers_in = +, expense/transfers_out = -)
     const netChange = {};
@@ -3208,7 +3215,7 @@ async function loadBalances() {
           <button onclick="toggleNWBlur()" style="background:none;border:none;cursor:pointer;font-size:var(--fs-md);opacity:0.6;padding:4px;-webkit-tap-highlight-color:transparent" title="Hide/show">👁</button>
         </div>
         <div class="hero-value nw-blur-val">${fmt(netWorth, 0)}</div>
-        ${asOf ? `<div class="hero-sub">last synced ${asOf} · manual accounts updated in Settings</div>` : ''}
+        ${asOf ? `<div class="hero-sub">as of ${asOf} · investments: Dashboard → Wealth · house: Mortgage tab</div>` : ''}
       </div>
       ${groupCards}${otherCards}`;
     applyNWBlur();
@@ -4434,7 +4441,7 @@ function rwDrawCharts(V) {
       line('First withdrawal', '#059669', wd, { showLine: false, pointRadius: 6, pointHoverRadius: 8 })] },
     options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
       plugins: { legend: leg, tooltip: { callbacks: { label: c => c.raw == null ? null : ` ${c.dataset.label}: ${fmt(c.raw, 0)}` } } },
-      scales: { x: xs, y: { grid, ticks: { font: { size: 9 }, callback: v => axisEur(v) } } } }
+      scales: { x: xs, y: { grid, ticks: { font: { size: 9 }, callback: axisTick } } } }
   });
   // Chart 2: each month's spending (mortgage excluded) with the mortgage as a darker block at the bottom; the target line sits on top of the mortgage block.
   const fut = V.future.slice(0, 24), mtg = D.mortgage;
@@ -4450,7 +4457,7 @@ function rwDrawCharts(V) {
       { type: 'line', label: 'Target', data: tline, borderColor: '#d97706', backgroundColor: '#d97706', borderWidth: 2, pointRadius: 0, stepped: false, order: 1 }] },
     options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
       plugins: { legend: leg, tooltip: { callbacks: { label: c => c.dataset.label === 'Target' ? ` Target: ${fmt(D.target, 0)} (+ mortgage line)` : ` ${c.dataset.label}: ${fmt(c.raw, 0)}` } } },
-      scales: { x: { ...xs, stacked: true }, y: { stacked: true, grid, ticks: { font: { size: 9 }, callback: v => axisEur(v) } } } }
+      scales: { x: { ...xs, stacked: true }, y: { stacked: true, grid, ticks: { font: { size: 9 }, callback: axisTick } } } }
   });
 }
 
@@ -4863,6 +4870,8 @@ async function logMortgageEvent(type) {
   const label = type === 'rate' ? 'Rate' : 'House Value';
   const dateStr = window.prompt(`${label} change — effective from (YYYY-MM-DD):`, isoLocal(new Date()));
   if (!dateStr) return;
+  if (!mtgValidDate(dateStr)) { toast('Date not valid: use YYYY-MM-DD'); return; }
+  if (type === 'house_value' && dateStr > isoLocal(new Date())) { toast('A house value cannot be dated in the future'); return; }
   let value, payment = null, notes;
   if (type === 'rate') {
     const rStr = window.prompt('Annual interest rate (e.g. 3.77):', '');
@@ -4891,13 +4900,14 @@ async function logMortgageEvent(type) {
     : `House value ${money(value)}`;
   if (!window.confirm(`${said}, from ${dateStr}. Save?`)) return;
   try {
+    const newest = type === 'house_value' && mtgIsNewestHouse(await dbGet('mortgage_events', '?type=eq.house_value&select=type,effective_from'), dateStr);
     await dbPost('mortgage_events', [{ type, value, effective_from: dateStr, payment, notes }]);
-    // Keep the property account in sync so NW / Balances tab stays accurate
+    // Keep the property account in sync so NW / Balances tab stays accurate; an older value only goes into the history
     const house = acctOfType('property');
-    if (type === 'house_value' && house) {
+    if (newest && house) {
       await dbPatch('accounts', `?id=eq.${house.id}`, { balance: value, last_updated: dateStr }).catch(() => {});
     }
-    toast(`${label} change logged ✓`);
+    toast(type === 'house_value' && !newest ? `${label} change logged ✓ · today's value kept` : `${label} change logged ✓`);
     loadMortgage();
     if (activeTab === 'balances')  loadBalances();
     if (activeTab === 'settings')  loadImportLog();
@@ -5078,22 +5088,6 @@ async function importFromOneDrive() {
     btn.disabled = false;
     btn.textContent = '⬇ Import Latest CSV';
   }
-}
-
-async function wipeTransactions() {
-  const confirmed = confirm('Delete ALL transactions? This cannot be undone.\n\nAccount balances will be kept.');
-  if (!confirmed) return;
-  const confirmed2 = confirm('Are you sure? This deletes everything.');
-  if (!confirmed2) return;
-  try {
-    const r = await dbFetch(`${SB_URL}/rest/v1/transactions?date=gte.2000-01-01`, {
-      method: 'DELETE', headers: await authHeaders()
-    });
-    if (!r.ok) throw await dbHttpError(r);
-    toast('✅ All transactions wiped');
-    loadImportLog();
-    if (activeTab === 'dashboard') loadDashboard();
-  } catch(e) { toast('Wipe failed: ' + dbErrText(e)); }
 }
 
 // ── CSV Import ──────────────────────────────────────────────────────────────
@@ -6348,7 +6342,7 @@ function acctDraw() {
   const f = box.querySelector('form.ae-form[data-id]');      // keep what was typed in the open account form
   if (f) {
     const v = id => document.getElementById(id);
-    acctDraft = { id: f.dataset.id, name: v('aeName').value, type: v('aeType').value, sort: v('aeSort').value, inst: v('aeInst').value, short: v('aeShort').value, arch: v('aeArch').checked };
+    acctDraft = { id: f.dataset.id, name: v('aeName').value, type: v('aeType').value, sort: v('aeSort').value, inst: v('aeInst').value, short: v('aeShort').value, arch: v('aeArch').checked, nw: v('aeNw').checked };
   }
   if (!ACCOUNTS.length) { box.innerHTML = '<div class="ae-msg">No accounts yet.</div>'; rbox.hidden = true; return; }
   if (acctEditId && !ACCT_BY_ID[acctEditId]) acctEditId = null;
@@ -6366,7 +6360,7 @@ function acctRestoreForm(box) {   // what was typed in the open account's form s
   const form = box.querySelector('form.ae-form');
   if (!form) return;
   const d = acctDraft && acctDraft.id === acctEditId ? acctDraft : null, v = id => document.getElementById(id);
-  if (d) { v('aeName').value = d.name; v('aeType').value = d.type; v('aeSort').value = d.sort; v('aeInst').value = d.inst; v('aeShort').value = d.short; v('aeArch').checked = d.arch; }
+  if (d) { v('aeName').value = d.name; v('aeType').value = d.type; v('aeSort').value = d.sort; v('aeInst').value = d.inst; v('aeShort').value = d.short; v('aeArch').checked = d.arch; v('aeNw').checked = d.nw; }
 }
 
 // The list under "All accounts": one block per kind (the owner's order), archived ones last.
@@ -8701,6 +8695,14 @@ function mtgEventFor(date, events, type) {
     .forEach(e => { if (e.effective_from <= date) r = e; });
   return r;
 }
+// A real calendar date written YYYY-MM-DD.
+function mtgValidDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s))) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return !isNaN(d) && d.toISOString().slice(0, 10) === s;
+}
+// Is a house value dated `date` the newest one? (`events` = the ones already saved)
+const mtgIsNewestHouse = (events, date) => !(events || []).some(e => e.type === 'house_value' && String(e.effective_from).slice(0, 10) > date);
 // The last month that has both parts in the history rows ({ amount, category, month_year 'Ene-26' }): payment and implied rate.
 function mtgLastPayment(rows, debt) {
   const by = {};

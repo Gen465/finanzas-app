@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
 const get = n => { const m = html.match(new RegExp(`// <${n}>([\\s\\S]*?)// </${n}>`)); if (!m) { console.error(n + ' block not found'); process.exit(1); } return m[1]; };
-const W = new Function(get('inc-pure') + get('wealth-pure') + '; return { whEntries, whFlows, whPutIn, whValues, whAccount, whYearTable, whMarketYear, whSeries, whBars, whCombined, whCounts, whNextYm, whRange, whEom, whPeriodReturn, whAnnualised, whReturns, whBack, whUpdatePreview, whStale, whValueAt };')();
+const W = new Function(get('inc-pure') + get('wealth-pure') + '; return { whEntries, whFlows, whPutIn, whValues, whAccount, whYearTable, whMarketYear, whSeries, whBars, whCombined, whCounts, whNextYm, whRange, whEom, whPeriodReturn, whAnnualised, whReturns, whBack, whUpdatePreview, whStale, whValueAt, whAsOf };')();
 let failed = 0, passed = 0;
 function t(name, fn) { try { fn(); passed++; console.log('PASS  ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); } }
 const eq = assert.strictEqual, near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
@@ -251,5 +251,16 @@ t('2027 simply continues: the next year adds a row and the old year end becomes 
   const b27 = W.whAccount({ ...X, balance: 13000 }, hist, txs, '2027-03-10');
   eq(b27.table.map(r => r.year).join(), '2024,2025,2026,2027');
   eq(b27.table[2].value, 13000); eq(b27.table[2].soFar, false); eq(b27.table[3].soFar, true);   // no 2027 entries yet: Dec 2026 = today's value
+});
+t('"This year" is empty until there is a value dated this year (L1)', () => {
+  const b = d => W.whAccount({ ...X, last_updated: d }, hist, txs, '2027-01-10');
+  eq(W.whReturns(b('2026-12-20')).ytd, null); eq(W.whReturns(b('2026-12-31')).ytd, null);
+  assert.ok(W.whReturns(b('2027-01-05')).ytd !== null);
+});
+t('net worth "as of" = the oldest account kept by hand, not the newest of any (L4)', () => {
+  const A = (type, last_updated, extra) => ({ type, last_updated, in_net_worth: true, ...extra });
+  eq(W.whAsOf([A('debit', '2027-01-10'), A('investment', '2026-11-30'), A('property', '2026-06-01'), A('mortgage', '2026-01-01'), A('investment', '2025-01-01', { archived: true }), A('investment', '2025-02-01', { in_net_worth: false })]), '2026-06-01');
+  eq(W.whAsOf([A('debit', '2027-01-10'), A('savings', '2026-12-01')]), '2027-01-10');
+  eq(W.whAsOf([]), null);
 });
 console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);

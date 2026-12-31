@@ -5,8 +5,8 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
 const m = html.match(/\/\/ <mtg-pure>([\s\S]*?)\/\/ <\/mtg-pure>/);
 if (!m) { console.error('mtg-pure block not found in index.html'); process.exit(1); }
-const { mtgSplitAmounts, mtgEventFor, mtgLastPayment, mtgApplySplits, MTG_VERSION } =
-  new Function(m[1] + '; return { mtgSplitAmounts, mtgEventFor, mtgLastPayment, mtgApplySplits, MTG_VERSION };')();
+const { mtgSplitAmounts, mtgEventFor, mtgLastPayment, mtgApplySplits, MTG_VERSION, mtgValidDate, mtgIsNewestHouse } =
+  new Function(m[1] + '; return { mtgSplitAmounts, mtgEventFor, mtgLastPayment, mtgApplySplits, MTG_VERSION, mtgValidDate, mtgIsNewestHouse };')();
 
 let failed = 0, passed = 0;
 function t(name, fn) { try { fn(); passed++; console.log('PASS  ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); } }
@@ -128,5 +128,11 @@ t('re-running gives the same proposals (same keys, same fix)', () => {
   eq(run(lines).proposals, run(lines).proposals);
 });
 
+t('house value dates: a real YYYY-MM-DD; only the newest one is today\'s value (M9)', () => {
+  ['2026-12-31', '2028-02-29'].forEach(d => eq(mtgValidDate(d), true));
+  ['31/12/2026', '2027-02-29', '2026-13-01', '2026-1-5', '', 'soon'].forEach(d => eq(mtgValidDate(d), false));
+  const ev = [{ type: 'house_value', effective_from: '2026-01-01' }, { type: 'rate', effective_from: '2027-06-01' }];
+  eq(mtgIsNewestHouse(ev, '2025-06-01'), false); eq(mtgIsNewestHouse(ev, '2026-01-01'), true); eq(mtgIsNewestHouse(ev, '2027-01-01'), true); eq(mtgIsNewestHouse([], '2020-01-01'), true);
+});
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

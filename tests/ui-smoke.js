@@ -108,6 +108,88 @@ async function openInbox(page) {
   }
 }
 
+// ── Round 4: the rest of this month on Runway, the adherence dots, no delete-all, year menu, January texts, house value dates ──
+async function round4(browser) {
+  console.log('\n— Round 4');
+  const at = (y, m, d) => new Date(y, m - 1, d, 10, 0, 0);
+  const tab = async (page, t, sel) => { await page.click(`.nav-btn[data-tab="${t}"]`); await page.waitForSelector(sel); await settle(page); };
+  const txt = async (page, sel) => ((await page.textContent(sel)) || '').replace(/\s+/g, ' ').trim();
+  // Runway, 15 January: budget plan 300 + 150 + 80 + 60 + 600 / 12 = 640 a month, mortgage 1,000
+  for (const [lu, still, note] of [['2027-01-01', 640 * 30 / 31 + 1000, 'mortgage included'], ['2027-01-15', 640 * 16 / 31, 'mortgage already paid'], ['2026-12-31', 640 + 1000, 'mortgage included']]) {
+    const { page, ctx, errors } = await newPage(browser, { now: at(2027, 1, 15), seed: db => { db.accounts.find(a => a.id === 'a-deb1').last_updated = lu; } });
+    await tab(page, 'runway', '#rwHeroCard');
+    const line = await txt(page, '#rwRest1'), want = `Still to pay in January: ~${Math.round(still).toLocaleString('en-US')} € (${note})`;
+    ok(line === want, `balance of ${lu}: "${line}" (want "${want}")`);
+    const r = await page.evaluate(() => ({ start: RW.d.res.base.target.start.cash, cash: RW.d.money.cash, lasts: RW.d.res.base.target.lasts, now: RW.d.money.cash + RW.d.money.investments, first: runwayChart.config.data.datasets[0].data[0] }));
+    ok(Math.abs(r.cash - r.start - still) < 0.01 && (await txt(page, '#rwBig')).startsWith(String(r.lasts)), `the headline starts from the cash less what is still to pay (${await txt(page, '#rwBig')})`);
+    ok(Math.abs(r.first - r.now) < 0.01, '"Today" keeps the real balance');
+    if (lu === '2027-01-01') { await shot(page, 'r4-runway'); ok((await fitsPhone(page)).length === 0, 'Runway fits the phone'); }
+    ok(errors.length === 0, `no JS errors (${errors.join('; ')})`);
+    await ctx.close();
+  }
+  { const { page, ctx } = await newPage(browser, { now: at(2027, 1, 31), seed: db => { db.accounts.find(a => a.id === 'a-deb1').last_updated = '2027-01-31'; } });
+    await tab(page, 'runway', '#rwHeroCard'); ok(!(await page.$('#rwRest1')), 'balance of the last day of the month: no "Still to pay" line'); await ctx.close(); }
+  // Dots: January within budget (a yearly bill paid does not count), February over; history for one category only
+  {
+    const seed = db => {
+      const { syncTx } = require('./fake-rest');
+      const tx = o => db.transactions.push(syncTx(db, { id: require('crypto').randomUUID(), type: 'Expense', account_id: 'a-deb1', category: 'Super', sub_category: null, notes: null, tags: null, to_account_id: null, amount2: null,
+        source: 'manual', status: 'confirmed', bank_ref: null, recurring_id: null, recurring_due: null, created_at: '2027-01-01T00:00:00Z', ...o }));
+      db.recurring_rules.push({ id: 'r-ins', type: 'Expense', account_id: 'a-deb1', to_account_id: null, category: 'Super', sub_category: 'Insurance', amount: 2000, notes: 'Insurance', freq: 'yearly', interval_n: 1,
+        day_of_month: null, start_date: '2027-01-20', end_date: null, active: true, generated_until: '2027-06-30', created_at: '2027-01-01T00:00:00Z', updated_at: '2027-01-01T00:00:00Z' });
+      tx({ date: '2027-01-20', amount: 2000, sub_category: 'Insurance', recurring_id: 'r-ins', recurring_due: '2027-01-20' });
+      tx({ date: '2027-02-20', amount: 1000 });
+      db.budget_history.length = 0; db.budget_history.push({ id: 1, year: 2027, category: 'Otros', monthly_budget: 80, effective_from: '2027-01-01' });
+    };
+    const { page, ctx, errors } = await newPage(browser, { now: at(2027, 3, 15), seed });
+    await tab(page, 'dashboard', '.view-toggle'); await page.click('.view-btn:text-is("Year")'); await page.waitForSelector('#yrCashFlow');
+    const card = '.card:has(.card-title:text-is("Budget Adherence · 2027"))';
+    const dots = await page.locator(card + ' div[style*="border-radius:50%"], ' + card + ' div[style*="border-radius: 50%"]').evaluateAll(e => e.map(x => (x.getAttribute('style').match(/var\(--(green|red|border)\)/) || [])[1] || 'current'));
+    ok(dots.slice(0, 4).join() === 'green,red,current,border', `dots: Jan green, Feb red, Mar running, Apr not yet (${dots.slice(0, 4).join()})`);
+    await page.locator(card).evaluate(e => e.scrollIntoView({ block: 'center' })); await settle(page); await shot(page, 'r4-dots');
+    for (const [m, word] of [[0, 'Left'], [1, 'Over']]) {
+      await page.evaluate(i => { budMonth = i; budView = 'month'; }, m); await tab(page, 'budget', '#budMonthLabel');
+      ok((await txt(page, '#budContent .kpi-row .kpi:nth-child(3) .kpi-label')) === word, `Budget → Month agrees: month ${m + 1} is ${word}`);
+      await page.click('.nav-btn[data-tab="add"]');
+    }
+    await tab(page, 'budget', '#budMonthLabel'); await page.click('#budSwitch [data-bv="year"]'); await page.waitForSelector('#budYearLabel'); await settle(page); await shot(page, 'r4-budget-year');
+    ok((await fitsPhone(page)).length === 0, 'Budget Year fits the phone');
+    ok(errors.length === 0, `no JS errors (${errors.join('; ')})`);
+    await ctx.close();
+  }
+  // January texts, year menu, "as of", Settings, account tick, house value dates
+  {
+    const seed = db => { db.budget_targets.length = 0; db.accounts.find(a => a.id === 'a-brk').last_updated = '2026-11-30'; };
+    const { page, ctx, rest, errors } = await newPage(browser, { now: at(2027, 1, 10), seed });
+    await tab(page, 'dashboard', '#mvBanner');
+    ok(/as of 2026-11-30/.test(await txt(page, '#dashContent .hero-card')), 'Net worth "as of" the oldest account kept by hand');
+    await page.click('#mvSetBud'); await page.waitForSelector('#budMonthLabel');
+    ok(await page.isVisible('#tab-budget'), '"No budgets set" links to Budget');
+    await page.evaluate(() => { dashMonth = 11; }); await tab(page, 'dashboard', '.month-nav');
+    ok(/No data for Dic-27 ?Add entries on Add, or drop a bank file in Inbox/.test(await txt(page, '#dashContent')), 'an empty month points to Add and Inbox');
+    await page.click('#yearBtn');
+    ok((await page.$$eval('.year-opt', e => e.map(x => x.textContent).join())) === '2024,2025,2026,2027,2028,2029,2030', 'year menu = this year ± 3');
+    await page.click('#yearBtn');
+    await tab(page, 'balances', '#balContent .hero-card');
+    const sub = await txt(page, '#balContent .hero-card .hero-sub'); ok(sub === 'as of 2026-11-30 · investments: Dashboard → Wealth · house: Mortgage tab', `Balances line (${sub})`);
+    await tab(page, 'settings', '#secCard');
+    ok(!/Wipe|Danger Zone/i.test(await txt(page, '#tab-settings')) && await page.evaluate(() => typeof wipeTransactions === 'undefined'), 'no Wipe All card');
+    await page.$eval('#secCard', e => e.scrollIntoView({ block: 'end' })); await settle(page); await shot(page, 'r4-settings');
+    await openAccounts(page); await page.click('#acctEditor [data-edit="a-deb1"]'); await page.waitForSelector('#aeName');
+    await page.evaluate(() => { document.querySelector('.ae-more').open = true; }); await page.click('#aeNw'); await page.evaluate(() => acctDraw());
+    ok(await page.$eval('#aeNw', e => !e.checked), 'the unsaved "Counts in my net worth" tick survives a redraw');
+    const house = () => rest.db.accounts.find(a => a.id === 'a-house');
+    const log = (date, value) => page.evaluate(async ([d, v]) => { const a = [d, v, '']; window.prompt = () => a.shift(); window.confirm = () => true; await logMortgageEvent('house_value'); }, [date, value]);
+    const n = () => rest.db.mortgage_events.length, n0 = n();
+    await log('31/12/2026', '280,000'); await log('2027-02-30', '280,000'); await log('2028-01-01', '280,000');
+    ok(n() === n0 && house().balance === 300000, 'a bad or future date saves nothing');
+    await log('2024-06-01', '280,000'); ok(n() === n0 + 1 && house().balance === 300000, 'an older house value goes into the history, today\'s value stays');
+    await log('2027-01-05', '310,000'); ok(house().balance === 310000 && house().last_updated === '2027-01-05', 'the newest one updates the house');
+    ok(errors.length === 0, `no JS errors (${errors.join('; ')})`);
+    await ctx.close();
+  }
+}
+
 async function step1(browser) {
   console.log('\n— Step 1: Add tab, sheet, undo');
   const { page, ctx, rest, errors } = await newPage(browser);
@@ -681,12 +763,19 @@ async function neverCounted(browser) {
     return out;
   };
   const a = await snap(A), b = await snap(B);
-  for (const t of ['add', 'dashboard', 'budget', 'balances', 'runway', 'mortgage'])      // budget reads confirmed EUR expenses via txGet, so expected entries never count there either
+  for (const t of ['add', 'dashboard', 'budget', 'balances', 'mortgage'])      // budget reads confirmed EUR expenses via txGet, so expected entries never count there either
     ok(a[t] === b[t] && a[t].length > 40, `${t}: identical text with and without expected entries (${a[t].length} chars)` + (a[t] === b[t] ? '' : `\n   A: ${a[t].slice(0, 300)}\n   B: ${b[t].slice(0, 300)}`));
-  for (const t of ['dashboard', 'runway', 'balances']) ok(a[t + ':charts'] === b[t + ':charts'], `${t}: identical chart data`);
+  for (const t of ['dashboard', 'balances']) ok(a[t + ':charts'] === b[t + ':charts'], `${t}: identical chart data`);
   // Activity: totals identical, only the Expected card differs
   const act = async x => { await x.page.click('.nav-btn[data-tab="transactions"]'); await x.page.waitForTimeout(900);
     return x.page.evaluate(() => ({ kpi: document.querySelector('#txTiles').innerText.replace(/\s+/g, ' '), n: (document.querySelector('#txContent').innerText.match(/(\d+) entries/i) || [])[1] })); };
+  // Runway counts the recurring rules themselves (rest of this month), so it is compared on screen A: with its expected entries, then without them
+  const runway = async () => { await A.page.click('.nav-btn[data-tab="add"]'); await A.page.click('.nav-btn[data-tab="runway"]'); await A.page.waitForSelector('#rwHeroCard'); await A.page.waitForTimeout(1100);
+    return A.page.evaluate(() => document.getElementById('tab-runway').innerText.replace(/\s+/g, ' ') + JSON.stringify(runwayChart.config.data)); };
+  const kept = A.rest.db.transactions, rw1 = await runway();
+  A.rest.db.transactions = kept.filter(t => t.status !== 'expected');
+  const rw2 = await runway(); A.rest.db.transactions = kept;
+  ok(rw1 === rw2 && rw1.length > 40, 'runway: identical text and chart data with and without expected entries');
   const ta = await act(A), tb = await act(B);
   ok(ta.kpi === tb.kpi && ta.n === tb.n && ta.n === '9', `Activity totals identical (${ta.kpi}; ${ta.n} entries)`);
   ok(A.errors.length === 0 && B.errors.length === 0, 'no JS errors');
@@ -2175,7 +2264,7 @@ async function settingsLayout(browser) {
   const labels = await page.$$eval('#tab-settings .section-label', e => e.map(x => x.textContent.trim()));
   const at = n => labels.findIndex(l => l.toLowerCase() === n.toLowerCase());
   ok(at('Appearance') < at('Accounts') && at('Accounts') < at('Recurring') && at('Recurring') < at('Mortgage'), `Appearance, Accounts, Recurring, Mortgage come first (${labels.join(' > ')})`);
-  ok(at('Security') === at('Danger Zone') - 1, 'Security sits right above the delete-transactions section');
+  ok(at('Security') === labels.length - 1 && at('Danger Zone') === -1 && !/Wipe/i.test(await page.textContent('#tab-settings')), 'Security is the last section; no delete-all section');
   const sec = await page.$eval('#secCard', e => e.getBoundingClientRect().height);
   ok(sec < 170, `Security is compact (${Math.round(sec)}px)`);
   ok(await page.$('#secCard button:has-text("Sign out")') && await page.$('#secCard button:has-text("Add a passkey")'), 'sign out and add a passkey are still there');
@@ -3047,8 +3136,9 @@ async function runwayV2(browser) {
   await setMoney(0, 3000);   ok(await tone() === 'red' && /^#dc2626$|rgb\(220, 38, 38\)/.test(await page.$eval('#rwHeroCard', e => e.style.backgroundColor) === '' ? '' : await page.$eval('#rwHeroCard', e => e.style.backgroundColor.replace('rgb(220, 38, 38)', '#dc2626'))), 'under 6 months: red hero');
   await D(() => { RW.d.money = { ...RW.d.money, cash: 0, investments: 0 }; });
   const monthly = await D(() => RW.d.target + RW.d.mortgage);
-  await setMoney(0, Math.round(monthly * 8)); ok(await tone() === 'amber', `6–11 months: amber hero (${await txt('#rwBig')})`);
-  await setMoney(0, Math.round(monthly * 40)); ok(await tone() === 'normal', `12+ months: normal hero (${await txt('#rwBig')})`);
+  const still = await D(() => rwStillToPay(RW.d.rest, RW.d.target));   // cash for the rest of this month, so the months below are the same as before
+  await setMoney(still, Math.round(monthly * 8)); ok(await tone() === 'amber', `6–11 months: amber hero (${await txt('#rwBig')})`);
+  await setMoney(still, Math.round(monthly * 40)); ok(await tone() === 'normal', `12+ months: normal hero (${await txt('#rwBig')})`);
   await D(() => { loadRunway(); }); await page.waitForSelector('#rwHeroCard'); await settle(page);
   // levers
   ok(await page.inputValue('#rwTarget') !== '' && /^\+ mortgage ~.+\/month, fixed$/.test(await txt('#rwMtg')) && /^= .+\/month going out$/.test(await txt('#rwTotal')), `levers: target, fixed mortgage line, total (${await txt('#rwMtg')} · ${await txt('#rwTotal')})`);
@@ -3092,7 +3182,7 @@ async function runwayV2(browser) {
   await page.click('[data-scen="base"]'); await settle(page);
   // next withdrawal
   const next = await txt('#rwNext');
-  ok(/^Next withdrawal from the investments: ~[\d.]+ €?, request by (Mon|Tue|Wed|Thu|Fri) \d+ [A-Z][a-z]{2}$/.test(next) || /^No withdrawal needed yet/.test(next), `next withdrawal line (${next})`);
+  ok(/^Next withdrawal from the investments: ~[\d.,]+ €?, (request by (Mon|Tue|Wed|Thu|Fri) \d+ [A-Z][a-z]{2}|request now)$/.test(next) || /^No withdrawal needed yet/.test(next), `next withdrawal line (${next})`);
   // charts
   const c1 = await D(() => runwayChart.config.data.datasets.map(d => d.label));
   ok(c1.join() === 'At target,At recent pace,First withdrawal', `chart 1: at target, at recent pace, one first-withdrawal marker, no past line (${c1.join()})`);
@@ -3477,8 +3567,8 @@ async function openingYear(browser) {
   ok(await lab('#dashContent', /December 2026/), 'Dashboard follows to the same month');
   await page.click('#dashContent button:text-is("→")');
   ok(await lab('#dashContent', /January 2027/) && await page.textContent('#yearBtn') === '2027', 'Dashboard: → from December goes to January of the next year');
-  await page.evaluate(() => { dashMonth = 0; selectYear(2025); });
-  ok(await until(async () => page.evaluate(() => /January 2025/.test(document.getElementById('dashContent').textContent) && [...document.querySelectorAll('#dashContent button')].find(b => b.textContent === '←').disabled)), 'the arrow stops at January of the first year offered');
+  await page.evaluate(() => { dashMonth = 0; selectYear(2024); });
+  ok(await until(async () => page.evaluate(() => /January 2024/.test(document.getElementById('dashContent').textContent) && [...document.querySelectorAll('#dashContent button')].find(b => b.textContent === '←').disabled)), 'the arrow stops at January of the first year offered');
   await page.evaluate(() => selectYear(2027)); await page.click('.nav-btn[data-tab="budget"]'); await lab('#budMonthLabel', /January 2027/);
   await page.click('#yearBtn'); await page.click('.year-opt:text-is("2026")');
   ok(await until(async () => /January 2026/.test(await page.textContent('#tab-budget'))), 'picking 2026 still goes back a year');
@@ -4007,7 +4097,7 @@ async function bankLine(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { openingYear, typedAmounts, newDay, yearButton, step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, round2, editEntry, bankLine, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { round4, openingYear, typedAmounts, newDay, yearButton, step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, round2, editEntry, bankLine, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
