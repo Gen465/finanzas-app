@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
 const get = n => { const m = html.match(new RegExp(`// <${n}>([\\s\\S]*?)// </${n}>`)); if (!m) { console.error(n + ' block not found'); process.exit(1); } return m[1]; };
 const MONTHS_ES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-const names = 'rwSettings, rwMoney, rwBills, rwIncomeRules, rwRefundAvg, rwLastMonths, rwPace, rwPlanSpend, rwRequestDate, rwSimulate, rwRun, rwNextMonth, rwTone, rwPast, rwMoneyByMonth, rwWalkBack, rwView, rwPaceTiles, rwVsWord, RW_MAX, RW_PACE_WINS, RW_HERO_WIN';
+const names = 'rwSettings, rwMoney, rwBills, rwIncomeRules, rwRefundAvg, rwLastMonths, rwPace, rwPlanSpend, rwRequestDate, rwSimulate, rwRun, rwNextMonth, rwTone, rwPast, rwMoneyByMonth, rwWalkBack, rwView, rwPaceTiles, rwVsWord, RW_MAX, RW_PACE_WINS, RW_HERO_WIN, rwRefDate, rwRest, rwStillToPay, rwRequestBy, rwHistMonths';
 const R = new Function('MONTHS_ES', 'BASE_CCY', 'CAT_GROUPS', get('recurring-pure') + get('inc-pure') + get('nwflow-pure') + get('budget-pure') + get('planned-pure') + get('runway-pure') + `; return { ${names} };`)(MONTHS_ES, 'EUR', [{ label: 'Fixed', cats: ['Fixed Expenses'] }, { label: 'Semi', cats: ['Super'] }]);
 let failed = 0, passed = 0;
 function t(name, fn) { try { fn(); passed++; console.log('PASS  ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); } }
@@ -213,6 +213,94 @@ t('request date: 10 working days before the 1st, weekends skipped', () => {
   eq(R.rwRequestDate('2027-03-01', 1), '2027-02-26');    // Mon → previous Fri
   eq(R.rwRequestDate('2027-03-01', 0), '2027-03-01');
   eq(R.rwRequestDate('2027-05-01', 5), '2027-04-26');    // Sat 1 May: Fri 30, 29, 28, 27, 26 → 5th working day back is Mon 26
+});
+
+// ── the rest of this month (round 4) ─────────────────────────────────────────
+// Every expected figure is worked out by hand from the spec: everyday = (target − recurring of the month, not below 0) × days left ÷ days in the month.
+const mtg = date => [{ category: 'Mortgage Principal', amount: 600, date }, { category: 'Mortgage Interest', amount: 200, date }];
+const BEFORE = [...mtg('2026-10-01'), ...mtg('2026-11-02'), ...mtg('2026-12-03')];   // booked on the 1st to 3rd
+const rest = (ref, o = {}) => R.rwRest({ ref, today: '2027-01-31', rules: [], mortgage: 800, expRows: BEFORE, useIncomeRules: false, incomeFlat: 0, ...o });
+const pay = (r, target = 1000) => R.rwStillToPay(r, target);
+t('balance on the 1st with the January mortgage booked: 30 days of 31 left, mortgage not subtracted', () => {
+  const r = rest('2027-01-01', { expRows: [...BEFORE, ...mtg('2027-01-01')] });
+  near(pay(r), 1000 * 30 / 31); eq(r.mortgage, 0); eq(r.hasMortgage, true); eq(r.months.length, 1);
+});
+t('balance on the 1st without the entry: the 3rd is the latest booking day, so the mortgage is still to pay', () => {
+  near(pay(rest('2027-01-01')), 1000 * 30 / 31 + 800);
+});
+t('balance on the 3rd and on the 15th without an entry: counted as paid', () => {
+  near(pay(rest('2027-01-03')), 1000 * 28 / 31); near(pay(rest('2027-01-15')), 1000 * 16 / 31);
+});
+t('an entry dated after the balance is not in it: still to pay', () => {
+  near(pay(rest('2027-01-02', { expRows: [...BEFORE, ...mtg('2027-01-04')] })), 1000 * 29 / 31 + 800);
+});
+t('balance on the last day of the month: nothing left', () => {
+  eq(rest('2027-01-31'), null); eq(pay(rest('2027-01-31')), 0);
+});
+t('balance of 31 December, today in January (year border): the whole of January and its mortgage', () => {
+  const r = rest('2026-12-31', { today: '2027-01-15' }); near(pay(r), 1000 + 800); eq(r.months.length, 1); eq(r.to, '2027-01-31');
+});
+t('balance in the previous month: the months in between too', () => {
+  const r = rest('2026-12-20', { today: '2027-01-15' });   // December paid on the 3rd; 11 days of December + January
+  near(pay(r), 1000 * 11 / 31 + 1000 + 800); eq(r.months.length, 2);
+});
+t('28-day month', () => {
+  near(pay(rest('2027-02-14', { today: '2027-02-20', expRows: [...BEFORE, ...mtg('2027-02-01')] })), 1000 * 14 / 28);
+});
+t('no mortgage: nothing added for it', () => {
+  const r = rest('2027-01-15', { mortgage: 0, expRows: [] }); eq(r.hasMortgage, false); near(pay(r), 1000 * 16 / 31);
+});
+// monthly 100 on the 10th, weekly 25 on Mondays (4, 11, 18, 25 January) = 200 of recurring in January
+const REG = [rule('rent', { freq: 'monthly', amount: 100, start_date: '2026-06-10' }), rule('gym', { freq: 'weekly', amount: 25, start_date: '2027-01-04' })];
+t('recurring expenses: due dates after the balance in full, the ones before are already out of it', () => {
+  near(pay(rest('2027-01-15', { rules: REG, mortgage: 0 })), 800 * 16 / 31 + 50);          // 18 and 25
+  near(pay(rest('2027-01-09', { rules: REG, mortgage: 0 })), 800 * 22 / 31 + 100 + 75);     // 10, 11, 18, 25
+});
+t('no double count: with the whole month ahead, everyday + recurring is exactly the target', () => {
+  near(pay(rest('2026-12-31', { today: '2027-01-01', rules: REG, mortgage: 0 })), 1000);
+});
+t('recurring above the target: no everyday spending below 0, the due ones still count', () => {
+  near(pay(rest('2026-12-31', { today: '2027-01-01', rules: REG, mortgage: 0 }), 150), 200);
+});
+t('mortgage, card, paused and unknown-amount rules are not added as recurring expenses', () => {
+  const r = rest('2027-01-15', { mortgage: 0, rules: [rule('m', { freq: 'monthly', category: 'Mortgage Principal', amount: 900, start_date: '2026-06-20' }),
+    rule('tr', { type: 'Transfer', freq: 'monthly', amount: 300, start_date: '2026-06-20' }), rule('off', { freq: 'monthly', active: false, amount: 40, start_date: '2026-06-20' }),
+    rule('u', { freq: 'monthly', notes: 'Water, amount unknown', amount: 1, start_date: '2026-06-20' })] });
+  near(pay(r), 1000 * 16 / 31); eq(r.unknown.join(), 'Water');
+});
+t('a yearly bill due after the balance is added in full (on top of the target); one before it is not', () => {
+  const bill = [rule('tax', { amount: 300, start_date: '2027-01-20' })];
+  near(pay(rest('2027-01-15', { rules: bill, mortgage: 0 })), 1000 * 16 / 31 + 300); near(pay(rest('2027-01-25', { rules: bill, mortgage: 0 })), 1000 * 6 / 31);
+});
+t('income that continues: rules by due date, else the flat average by days left', () => {
+  const inc = [rule('s', { type: 'Income', category: 'Otros', freq: 'monthly', amount: 500, start_date: '2026-06-25' })];
+  near(rest('2027-01-15', { rules: inc, useIncomeRules: true }).income, 500); near(rest('2027-01-26', { rules: inc, useIncomeRules: true }).income, 0);
+  near(rest('2027-01-15', { incomeFlat: 310 }).income, 160);
+});
+t('the four runs take it off the starting cash, each at its own spending; cash below the need is withdrawn', () => {
+  const r = rest('2027-01-01'), res = R.rwRun({ ...M, rest: r, startMonth: '2027-02' }, ST);
+  near(res.base.target.start.cash, 2000 - (1000 * 30 / 31 + 800)); near(res.base.pace.start.cash, 2000 - (1500 * 30 / 31 + 800));
+  near(res.cautious.target.start.cash, res.base.target.start.cash);
+  const left = 2000 - (1000 * 30 / 31 + 800), need = 800 + 300 + 300;   // mortgage + card payments + buffer
+  near(res.base.target.rows[0].w, need - (left - 1800)); near(res.base.target.rows[0].cash, need);
+  assert.ok(res.base.target.lasts < R.rwRun({ ...M, startMonth: '2027-02' }, ST).base.target.lasts + 1);
+  const tiles = R.rwPaceTiles({ ...M, rest: r }, ST, { 'Dic-26': [ex('Super', 600)] }, 'Ene-27'); near(tiles[0].base.start.cash, 2000 - (600 * 30 / 31 + 800));
+});
+t('the day of the balance: the account that paid the last mortgage, else the debit account updated last, never after today', () => {
+  const A = (id, type, last_updated, extra) => ({ id, type, last_updated, currency: 'EUR', in_net_worth: true, ...extra });
+  const accts = [A('d1', 'debit', '2027-01-03'), A('d2', 'debit', '2027-01-12'), A('s', 'savings', '2027-01-14'), A('mx', 'debit', '2027-01-20', { currency: 'MXN' })];
+  const paid = [{ category: 'Mortgage Interest', date: '2026-12-01', account_id: 'd2' }, { category: 'Mortgage Interest', date: '2027-01-02', account_id: 'd1' }];
+  eq(R.rwRefDate(accts, paid, '2027-01-15'), '2027-01-03');
+  eq(R.rwRefDate(accts, [], '2027-01-15'), '2027-01-12');
+  eq(R.rwRefDate(accts, [], '2027-01-10'), '2027-01-10');
+  eq(R.rwRefDate([], [], '2027-01-15'), '2027-01-15');
+});
+t('request by: a date already past means request now', () => {
+  eq(R.rwRequestBy('2027-01-01', 10, '2026-12-31'), null); eq(R.rwRequestBy('2027-02-01', 10, '2027-01-18'), '2027-01-18'); eq(R.rwRequestBy('2027-02-01', 10, '2027-01-19'), null);
+});
+t('history = the last 12 calendar months before this one', () => {
+  const by = {}; ['Nov-25', 'Dic-25', 'Ene-26', 'Feb-26', 'Nov-26', 'Dic-26', 'Ene-27'].forEach(k => { by[k] = [ex('Super', 1)]; });
+  eq(R.rwHistMonths(by, 'Ene-27').join(), 'Ene-26,Feb-26,Nov-26,Dic-26');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

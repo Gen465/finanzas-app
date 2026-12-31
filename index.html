@@ -3817,14 +3817,68 @@ function rwSimulate(p) {
   const first = rows.find(r => r.w > 0) || null;
   return { rows, lasts, capped: lasts >= RW_MAX, untilMk: lasts > 0 ? rows[lasts - 1].mk : null, cashOut: first ? first.mk : null, firstWithdrawal: first ? { mk: first.mk, amount: first.w } : null, start: { cash: p.cash, inv: p.inv } };
 }
+// ── The rest of this month (round 4). The money shown is the money of the day of the bank balance (`ref`): what fell due up to `ref` is already out
+// of it; what falls due after it, up to the end of this month, still has to come off the starting cash. ──
+const rwIsMtg = r => MTG_CATS.includes(String((r && r.category) || '').trim());
+// The day the balance is of: last_updated of the account that paid the last mortgage (none: the debit account updated last), never after today.
+function rwRefDate(accounts, expRows, today) {
+  const paid = (expRows || []).filter(r => rwIsMtg(r) && r.date && r.date <= today).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0).pop();
+  const of = a => a && a.last_updated ? String(a.last_updated).slice(0, 10) : null;
+  const debit = (accounts || []).filter(a => a && a.type === 'debit' && !a.archived && a.in_net_worth !== false && a.currency === BASE_CCY).map(of).filter(Boolean).sort().pop();
+  const d = of(paid && (accounts || []).find(a => a.id === paid.account_id)) || debit || today;
+  return d > today ? today : d;
+}
+// Window from the day after `ref` to the end of today's month (null = nothing left). o = { ref, today, rules, mortgage, expRows, useIncomeRules, incomeFlat }.
+// Returns the days and weekly / monthly recurring total of each month, what falls due by date (recurring + yearly bills), the mortgage still to be paid and the income still to come.
+function rwRest(o) {
+  const from = rcAddDays(o.ref, 1), now = rwIdx(o.today.slice(0, 7)), to = rcFmt(+o.today.slice(0, 4), +o.today.slice(5, 7), rcDim(+o.today.slice(0, 4), +o.today.slice(5, 7)));
+  if (from > to) return null;
+  const regular = (o.rules || []).filter(r => r && r.type === 'Expense' && (r.freq === 'weekly' || r.freq === 'monthly') && r.active !== false && !rwIsMtg(r) && r.category !== 'Valuacion' && r.category !== 'Intereses');
+  const mtgRows = (o.expRows || []).filter(r => rwIsMtg(r) && r.date);
+  // the latest day of the month the mortgage was booked on in the last 6 months (due on the 1st, booked on the 1st to 3rd around weekends)
+  const bookDay = mtgRows.filter(r => r.date <= o.today && rwIdx(r.date.slice(0, 7)) >= now - 6).reduce((d, r) => Math.max(d, +r.date.slice(8, 10)), 0);
+  const months = [], unknown = [];
+  let dues = 0, mortgage = 0, incomeFlat = 0;
+  for (let i = rwIdx(from.slice(0, 7)); i <= now; i++) {
+    const mk = rwMk(i), y = +mk.slice(0, 4), m = +mk.slice(5, 7), dim = rcDim(y, m), first = rcFmt(y, m, 1), last = rcFmt(y, m, dim), start = from > first ? from : first;
+    const days = dim - +start.slice(8, 10) + 1;
+    let recurring = 0;
+    regular.forEach(r => {
+      if (plUnknown(r)) { if (!unknown.includes(plName(r))) unknown.push(plName(r)); return; }
+      const all = recurringOccurrences(r, first, last), amount = +r.amount || 0;
+      recurring += amount * all.length; dues += amount * all.filter(d => d >= start).length;
+    });
+    if (o.mortgage > 0) {
+      const own = mtgRows.filter(r => r.date.slice(0, 7) === mk);
+      const paid = own.length ? own.some(r => r.date <= o.ref) : bookDay > 0 && o.ref >= rcFmt(y, m, Math.min(bookDay, dim));
+      if (!paid) mortgage += o.mortgage;
+    }
+    incomeFlat += (+o.incomeFlat || 0) * days / dim;
+    months.push({ mk, days, dim, recurring });
+  }
+  dues += Object.values(rwBills(o.rules, from, to).byMonth).reduce((s, v) => s + v, 0);
+  const income = o.useIncomeRules ? Object.values(rwIncomeRules(o.rules, from, to).byMonth).reduce((s, v) => s + v, 0) : incomeFlat;
+  return { from, to, months, dues, mortgage, hasMortgage: o.mortgage > 0, income, unknown };
+}
+// What is still to pay at a monthly spending figure (target or pace, mortgage excluded). The recurring part is inside that figure, so only the rest of it is spread over the days left.
+function rwStillToPay(rest, monthly) {
+  if (!rest) return 0;
+  return rest.months.reduce((s, m) => s + Math.max(0, monthly - m.recurring) * m.days / m.dim, 0) + rest.dues + rest.mortgage;
+}
+// The request date, or null when it is already past ("request now").
+function rwRequestBy(firstISO, n, today) { const d = rwRequestDate(firstISO, n); return d < today ? null : d; }
+// History on the screen: the months with expense entries among the last 12 calendar months before this one.
+const rwHistMonths = (expByMonth, todayMk) => rwLastMonths(expByMonth, todayMk, 12).filter(mk => rwMkIdx(mk) >= rwMkIdx(todayMk) - 12);
 // The four runs: Base / Cautious × At target / At pace. Cautious = investments −haircut at the start and the lower growth.
-// m = { cash, investments, mortgage (last complete month, fixed), cardPay, target (spending per month, mortgage excluded), pace { spend (mortgage excluded) }, bills, incomeBy, incomeFlat, startMonth }.
+// m = { cash, investments, mortgage (last complete month, fixed), cardPay, target (spending per month, mortgage excluded), pace { spend (mortgage excluded) }, bills, incomeBy, incomeFlat, startMonth, rest (rwRest, or none) }.
 function rwRun(m, st) {
-  const common = { cash: m.cash, bills: m.bills, incomeBy: m.incomeBy, incomeFlat: m.incomeFlat, fixed: m.mortgage + m.cardPay, buffer: st.buffer, startMonth: m.startMonth };
+  const cashAt = spend => m.cash - (m.rest ? rwStillToPay(m.rest, spend) - m.rest.income : 0);   // each run takes the rest of this month off at its own spending
+  const common = { bills: m.bills, incomeBy: m.incomeBy, incomeFlat: m.incomeFlat, fixed: m.mortgage + m.cardPay, buffer: st.buffer, startMonth: m.startMonth };
   const targetOut = m.target + m.mortgage, paceOut = m.pace.spend + m.mortgage;   // the mortgage is added on top of both
-  const run = (rate, haircut, outBase) => rwSimulate({ ...common, rate, inv: m.investments * (1 - haircut), outBase });
-  return { base: { target: run(st.baseRate, 0, targetOut), pace: run(st.baseRate, 0, paceOut) },
-           cautious: { target: run(st.cautiousRate, st.haircut, targetOut), pace: run(st.cautiousRate, st.haircut, paceOut) } };
+  const tCash = cashAt(m.target), pCash = cashAt(m.pace.spend);
+  const run = (rate, haircut, outBase, cash) => rwSimulate({ ...common, cash, rate, inv: m.investments * (1 - haircut), outBase });
+  return { base: { target: run(st.baseRate, 0, targetOut, tCash), pace: run(st.baseRate, 0, paceOut, pCash) },
+           cautious: { target: run(st.cautiousRate, st.haircut, targetOut, tCash), pace: run(st.cautiousRate, st.haircut, paceOut, pCash) } };
 }
 // The three pace tiles (19c): for each window of 1 / 3 / 6 complete months, the pace (mortgage excluded) and the result of the four-run engine at that pace.
 // m = the rwRun input (its own pace is replaced); expPace = expense rows by 'Ene-26' key without planned bills. n = months of data really used (fewer than the window = "only N months").
@@ -4197,10 +4251,10 @@ async function loadRunway() {
   try {
     const now = new Date(), today = isoLocal(now), yr = now.getFullYear(), mo = now.getMonth();
     const todayMk = monthKey(mo, yr), startMonth = rwNextMonth(today), startFirst = startMonth + '-01';
-    const from = isoLocal(new Date(Math.min(new Date(2026, 3, 1), new Date(yr, mo - 6, 1)))), prevFirst = isoLocal(new Date(yr, mo - 1, 1)), prevLast = isoLocal(new Date(yr, mo, 0));
+    const from = isoLocal(new Date(yr, mo - 12, 1)), prevFirst = isoLocal(new Date(yr, mo - 1, 1)), prevLast = isoLocal(new Date(yr, mo, 0));
     const [accounts, exp, inc, xfers, budgets, rules, sRows, hist] = await Promise.all([
       loadAccounts(),
-      txGet(`?type=eq.Expense&date=gte.${from}&select=amount,month_year,category,sub_category,date,type,recurring_id`),
+      txGet(`?type=eq.Expense&date=gte.${from}&select=amount,month_year,category,sub_category,date,type,recurring_id,account_id`),
       txGet(`?type=eq.Income&date=gte.${from}&select=amount,month_year,category,sub_category`),
       txGet(`?type=eq.Transfer&date=gte.${prevFirst}&date=lte.${prevLast}&select=amount,to_account_id`),
       dbGet('budget_targets', `?year=eq.${yr}&select=category,monthly_budget,period`),
@@ -4215,8 +4269,7 @@ async function loadRunway() {
     // Spending. History shows what was spent (planned bills included); the pace leaves the planned yearly bills out because they are added in their own month.
     const expAll = {}, expPace = {};
     exp.forEach(r => { (expAll[r.month_year] = expAll[r.month_year] || []).push(r); if (!plPlannedBy(rules, r)) (expPace[r.month_year] = expPace[r.month_year] || []).push(r); });
-    const APR = 2026 * 12 + 3;
-    const pastMonths = rwLastMonths(expAll, todayMk, 99).filter(mk => rwMkIdx(mk) >= APR);
+    const pastMonths = rwHistMonths(expAll, todayMk);
     const mortgage = rwPace(expAll, rwLastMonths(expAll, todayMk, 99)).lastMortgage;   // the last complete month's Mortgage Principal + Interest
     const cardIds = new Set(accounts.filter(a => a.type === 'credit_card' && a.currency === BASE_CCY).map(a => a.id));
     const cardPay = xfers.filter(r => cardIds.has(r.to_account_id)).reduce((s, r) => s + (+r.amount || 0), 0);   // last month's card payments: the estimate for next month
@@ -4236,7 +4289,10 @@ async function loadRunway() {
     const ir = rwIncomeRules(rules, startFirst, toISO);
     if (ir.n) { incomeBy = ir.byMonth; incomeSrc = 'rules'; incomeMonthly = Array.from({ length: 12 }, (_, i) => ir.byMonth[rwMk(rwIdx(startMonth) + i)] || 0).reduce((s, v) => s + v, 0) / 12; }
     else { incomeFlat = rwRefundAvg(inc, m3); incomeMonthly = incomeFlat; }
-    RW.d = { st, money, billNames: bills.names, expAll, expPace, pastMonths, moneyByYm, todayMk, mortgage, cardPay, bills: bills.byMonth, unknown: bills.unknown, planSpend: rwPlanSpend(bud, CAT_GROUPS), incomeBy, incomeFlat, incomeMonthly, incomeSrc, startMonth };
+    // The rest of this month, from the day of the bank balance. Rules on other currencies or managed accounts stay out: pesos are never counted as euros.
+    const ownIds = new Set(accounts.filter(a => a.currency === BASE_CCY && a.in_net_worth !== false).map(a => a.id));
+    const rest = rwRest({ ref: rwRefDate(accounts, exp, today), today, rules: rules.filter(r => !r.account_id || ownIds.has(r.account_id)), mortgage, expRows: exp, useIncomeRules: !!ir.n, incomeFlat });
+    RW.d = { today, rest, st, money, billNames: bills.names, expAll, expPace, pastMonths, moneyByYm, todayMk, mortgage, cardPay, bills: bills.byMonth, unknown: bills.unknown, planSpend: rwPlanSpend(bud, CAT_GROUPS), incomeBy, incomeFlat, incomeMonthly, incomeSrc, startMonth };
     rwCalc();
     rwRender();
   } catch(e) {
@@ -4250,7 +4306,7 @@ function rwCalc() {
   D.paceMonths = rwLastMonths(D.expPace, D.todayMk, RW_HERO_WIN);
   D.pace = rwPace(D.expPace, D.paceMonths);
   D.target = st.target != null ? st.target : D.planSpend;
-  D.m = { cash: D.money.cash, investments: D.money.investments, mortgage: D.mortgage, cardPay: D.cardPay, target: D.target, pace: D.pace, bills: D.bills, billNames: D.billNames, incomeBy: D.incomeBy, incomeFlat: D.incomeFlat, startMonth: D.startMonth };
+  D.m = { cash: D.money.cash, investments: D.money.investments, mortgage: D.mortgage, cardPay: D.cardPay, target: D.target, pace: D.pace, bills: D.bills, billNames: D.billNames, incomeBy: D.incomeBy, incomeFlat: D.incomeFlat, startMonth: D.startMonth, rest: D.rest };
   D.res = rwRun(D.m, st);
   D.tiles = rwPaceTiles(D.m, st, D.expPace, D.todayMk);
   D.past = rwPast(D.expAll, D.pastMonths, D.moneyByYm, D.target);
@@ -4293,6 +4349,14 @@ function rwRenderLevers() {
     </div>`;
 }
 
+// "Still to pay in January: ~1,250 € (mortgage included)"; nothing left to pay = no line.
+function rwRestHtml(rest, target) {
+  const v = rwStillToPay(rest, target);
+  if (Math.round(v) <= 0) return '';
+  const month = MONTHS_FULL[+rest.to.slice(5, 7) - 1], when = rest.months.length > 1 ? `until ${+rest.to.slice(8)} ${month}` : `in ${month}`;
+  return `<div class="rw-line rw-mut" id="rwRest1">Still to pay ${when}: ~${fmt(v, 0)}${rest.hasMortgage ? ` (${rest.mortgage > 0 ? 'mortgage included' : 'mortgage already paid'})` : ''}</div>`;
+}
+
 function rwRenderDyn() {
   const D = RW.d, hero = document.getElementById('rwHero'), rest = document.getElementById('rwRest');
   if (!D || !hero || !rest) return;
@@ -4316,7 +4380,8 @@ function rwRenderDyn() {
       ${r ? `<div class="rw-tile-p">${fmt(x.spend, 0)}<small>/mo</small></div><div class="rw-tile-r">${months(r)}</div><div class="rw-tile-u">${until(r)}</div>${x.n < x.win ? `<div class="rw-tile-n">only ${x.n} ${x.n === 1 ? 'month' : 'months'} of data</div>` : ''}`
         : '<div class="rw-tile-n">No data yet</div>'}</div>`; }).join('');
   const fw = t.firstWithdrawal, soon = fw && rwIdx(fw.mk) <= rwIdx(m.startMonth) + 1;
-  const nextLine = soon ? `Next withdrawal from the investments: <b>~${fmt(fw.amount, 0)}</b>, request by <b>${rwDay(rwRequestDate(fw.mk + '-01', st.workdays))}</b>`
+  const by = soon ? rwRequestBy(fw.mk + '-01', st.workdays, D.today) : null;
+  const nextLine = soon ? `Next withdrawal from the investments: <b>~${fmt(fw.amount, 0)}</b>, ${by ? `request by <b>${rwDay(by)}</b>` : '<b>request now</b>'}`
     : `No withdrawal needed yet${fw ? ` <span class="rw-mut">(first one ${rwMon(fw.mk)})</span>` : ''}`;
   const incTxt = D.incomeSrc === 'rules' ? 'recurring income ~' + fmt(D.incomeMonthly, 0) + '/month' : 'tax refund ~' + fmt(D.incomeMonthly, 0) + '/month';
   const assume = `Assumes no salary · ${incTxt} · recent pace = last ${RW_HERO_WIN} months · growth ${pct1(st.baseRate)} / ${pct1(st.cautiousRate)} a year · Cautious: investments −${pct1(st.haircut)} at the start · cash buffer ${fmt(st.buffer, 0)} + fixed payments ${fmt(m.mortgage + m.cardPay, 0)} · withdrawals requested ${st.workdays} working days before the 1st · yearly bills in their month${D.unknown.length ? ' (amount unknown, not counted: ' + D.unknown.map(escHtml).join(', ') + ')' : ''}.`;
@@ -4331,6 +4396,7 @@ function rwRenderDyn() {
   rest.innerHTML = `
     <div class="card" style="padding:12px 14px"><div class="rw-line" id="rwNext" style="margin-top:0">${nextLine}</div>
       <div class="rw-line rw-mut" id="rwToday">Today: bank ${fmt(money.cash + money.owed, 0)} · owed on cards ${fmt(money.owed, 0)} · investments ${fmt(money.investments, 0)}</div>
+      ${rwRestHtml(D.rest, D.target)}
       ${money.cash < 0 ? '<div class="rw-line rw-mut" id="rwNeg">Cards owed are more than the bank: the next withdrawal covers that too.</div>' : ''}</div>
     <div class="section-label">Money journey</div>
     <div class="card" style="padding:12px 14px"><div style="position:relative;height:230px"><canvas id="runwayCanvas" role="img" aria-label="Money from today, month by month: at target and at recent pace"></canvas></div></div>
