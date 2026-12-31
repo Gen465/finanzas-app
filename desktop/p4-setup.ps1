@@ -26,7 +26,12 @@ if (Test-Path -LiteralPath $cfgPath) {
 } else {
     $url = (Read-Host 'Supabase project URL (https://<ref>.supabase.co)').Trim()
     $anon = (Read-Host 'Supabase anon (public) key').Trim()
-    $defRoot = ''; if ($env:OneDrive) { $defRoot = Join-Path $env:OneDrive 'Finanzas' }
+    $defRoot = ''
+    if ($env:OneDrive) {
+        $defRoot = Join-Path $env:OneDrive '01 Finanzas'
+        $oldRoot = Join-Path $env:OneDrive 'Finanzas'
+        if (-not (Test-Path -LiteralPath $defRoot) -and (Test-Path -LiteralPath $oldRoot)) { $defRoot = $oldRoot }
+    }
     $rootIn = (Read-Host "Finanzas folder [$defRoot]").Trim()
     if (-not $rootIn) { $rootIn = $defRoot }
     if (-not $url -or -not $anon -or -not $rootIn) { throw 'URL, key and folder are all needed.' }

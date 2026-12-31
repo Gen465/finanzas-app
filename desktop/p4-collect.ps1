@@ -4,7 +4,7 @@
 .DESCRIPTION
   Spec: docs/p4-desktop-inbox.md, sections 3-4. Prints counts only (never file contents, amounts or IBANs).
   -DryRun    prints the plan and changes nothing (no files, no database, no storage).
-  -Root      any folder standing in for OneDrive\Finanzas (default: "root" in config.json).
+  -Root      any folder standing in for OneDrive\01 Finanzas (default: "root" in config.json).
   -StateDir  default %LOCALAPPDATA%\finanzas-p4 (config.json, robot.cred, work\, log\).
   -FakeDb    offline test backend (a folder of JSON files), see p4-backend.ps1.
 #>

@@ -9,6 +9,7 @@
       "PowerShell(powershell -NoProfile -ExecutionPolicy Bypass -File .\\p4-file.ps1)",
       "PowerShell(powershell -NoProfile -ExecutionPolicy Bypass -File .\\p4-file.ps1 -DryRun)",
       "Read(~/AppData/Local/finanzas-p4/work/**)",
+      "Read(~/OneDrive*/01 Finanzas/_Inbox/*)",
       "Read(~/OneDrive*/Finanzas/_Inbox/*)",
       "Write(~/AppData/Local/finanzas-p4/work/decisions.json)",
       "Edit(~/AppData/Local/finanzas-p4/work/decisions.json)"
@@ -19,6 +20,7 @@
       "mcp__*",
       "Read(~/AppData/Local/finanzas-p4/robot.cred)",
       "Read(~/AppData/Local/finanzas-p4/config.json)",
+      "Read(~/OneDrive*/01 Finanzas/OneMoneyApp/**)",
       "Read(~/OneDrive*/Finanzas/OneMoneyApp/**)"
     ]
   }

@@ -11,7 +11,7 @@ folder it starts in, with no fallback to parent folders, so only a run started i
   a `Bash` deny rule cannot be used because deny always beats allow);
 - shell (`Bash` and `PowerShell` rules, exact commands, no wildcards): only the two commands below, and `p4-file.ps1 -DryRun`;
 - `Read`: only `~/AppData/Local/finanzas-p4/work/**` (pending files, `pending.json`) and the top level of
-  `~/OneDrive*/Finanzas/_Inbox/` (desktop drops); never `robot.cred`, `config.json` or `OneMoneyApp`;
+  `~/OneDrive*/01 Finanzas/_Inbox/` (desktop drops; the old name `Finanzas` is allowed too); never `robot.cred`, `config.json` or `OneMoneyApp`;
 - `Write` / `Edit`: only `~/AppData/Local/finanzas-p4/work/decisions.json`;
 - denied: `WebFetch`, `WebSearch`, every MCP tool (`mcp__*`). No hooks.
 

@@ -1965,20 +1965,35 @@ async function inboxReparseOneDrive(browser) {
   await page.waitForFunction(() => /Connect OneDrive under Settings/.test(document.getElementById('toast').textContent));
   ok(/Connect OneDrive under Settings → imports to re-read this file/.test(await page.textContent('#toast')) && db.bank_lines.length === 0, 'no OneDrive sign-in: the toast, nothing written');
   const calls = [];
+  let renamed = false, status = 200;   // renamed: the folder is called "01 Finanzas" (else still "Finanzas")
   await page.route('https://graph.microsoft.com/**', route => {
     const req = route.request(), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
     calls.push({ url: req.url(), auth: req.headers()['authorization'] });
+    if (status !== 200) return route.fulfill({ status, headers: h, body: '' });
+    if (req.url().includes('/root:/01%20Finanzas/') !== renamed) return route.fulfill({ status: 404, headers: h, body: '' });
+    if (req.url().includes(':/children')) return route.fulfill({ status: 200, headers: h, contentType: 'application/json', body: JSON.stringify({ value: [{ id: '1', name: '1Money_01_12_2026.csv' }, { id: '2', name: '1Money_02_12_2026.csv' }] }) });
     return route.fulfill({ status: 200, headers: h, contentType: 'text/plain', body: P4_TSV });
   });
   await page.evaluate(() => { window.getODToken = async () => 'test-token'; });
   await page.waitForFunction(() => !document.querySelector('.bk-panel [data-act="reparse"]:disabled'));
   await page.click('.bk-panel [data-act="reparse"]');
   await page.waitForFunction(() => /Re-parsed/.test(document.getElementById('toast').textContent));
-  ok(calls.length === 1 && calls[0].url === 'https://graph.microsoft.com/v1.0/me/drive/root:/Finanzas/Bank%20statements/Test%20Account/2026/2026-01%20test.tsv:/content' && calls[0].auth === 'Bearer test-token', 'Graph read of Finanzas/<path>, each segment encoded, with the existing token');
+  const G = 'https://graph.microsoft.com/v1.0/me/drive/root:/', REL = '/Bank%20statements/Test%20Account/2026/2026-01%20test.tsv:/content';
+  ok(calls.length === 2 && calls[0].url === G + '01%20Finanzas' + REL && calls[1].url === G + 'Finanzas' + REL && calls.every(c => c.auth === 'Bearer test-token'), 'Graph read of <Finanzas folder>/<path>: new name first, then the old one, each segment encoded, with the existing token');
   ok(db.bank_lines.length === 2 && db.bank_lines.every(l => l.account_id === 'a-deb1') && db.inbox_files[0].status === 'parsed' && db.inbox_files[0].storage_path === null, 'lines imported from the OneDrive copy; the row stays filed (no storage path)');
   ok(!rest.storage.log.some(l => l.method === 'POST'), 'nothing was uploaded to storage');
-  ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  // the folder under its new name: one read is enough, for a filed document and for the 1Money list
+  renamed = true; calls.length = 0;
+  const got = await page.evaluate(async () => ({ text: await ibOneDriveGet('Bank statements/Test Account/2026/2026-01 test.tsv'), latest: (await fetchLatestCSVInfo('test-token')).name }));
+  ok(got.text === P4_TSV && got.latest === '1Money_02_12_2026.csv' && calls.length === 2 && calls[0].url === G + '01%20Finanzas' + REL && calls[1].url === G + '01%20Finanzas/OneMoneyApp:/children?$select=name,id&$top=100', 'renamed folder: document and 1Money list read from "01 Finanzas" at the first try');
+  renamed = false; calls.length = 0;
+  ok(await page.evaluate(async () => (await fetchLatestCSVInfo('test-token')).name) === '1Money_02_12_2026.csv' && calls.length === 2, 'old folder name: the 1Money list is still found');
+  // any answer but "not there" is final: no second read
+  status = 503; calls.length = 0;
+  ok(await page.evaluate(() => fetchLatestCSVInfo('test-token').then(() => 'read', e => e.message)) === 'Could not read OneDrive folder' && calls.length === 1, 'a server error is reported, the other name is not tried');
+  const real = errors.filter(e => !/status of (404|503)/.test(e));   // the browser logs the refused reads themselves
+  ok(real.length === 0, 'no JS errors' + (real.length ? ': ' + real.join(' | ') : ''));
   await ctx.close();
 }
 
