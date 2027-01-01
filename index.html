@@ -10,7 +10,24 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
   <meta name="theme-color" content="#1e40af" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#2f5fd6" media="(prefers-color-scheme: dark)">
-  <script>try { var t = localStorage.getItem('fin.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
+  <script>
+  // Theme and look are set before the first paint. head = header colour (light, dark), for the phone's status bar.
+  var LOOKS = { current: { head: ['#1e40af', '#2f5fd6'] }, a: { head: ['#ffffff', '#0f1112'], font: 'a' }, b: { head: ['#0b3b43', '#0b2d33'], font: 'b' },
+    c: { head: ['#2a1030', '#2b1532'], font: 'c' }, d: { head: ['#ffffff', '#0a1a1d'], font: 'b' } };
+  function lookFont(id) {   // a font file is only fetched when its look is chosen (b and d share one)
+    var f = LOOKS[id].font; if (!f || document.getElementById('lookFont-' + f)) return;
+    var l = document.createElement('link'); l.id = 'lookFont-' + f; l.rel = 'stylesheet'; l.href = 'fonts/fonts-' + f + '.css'; document.head.appendChild(l);
+  }
+  function lookMeta(id, theme) {   // theme: 'light' | 'dark' | anything else = follow the phone
+    var h = LOOKS[id].head;
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.content = h[(theme === 'dark' || (theme !== 'light' && m.media.indexOf('dark') >= 0)) ? 1 : 0]; });
+  }
+  try {
+    var t = localStorage.getItem('fin.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    var k = localStorage.getItem('fin.look');
+    if (k && k !== 'current' && Object.prototype.hasOwnProperty.call(LOOKS, k)) { document.documentElement.dataset.look = k; lookFont(k); lookMeta(k, t); }
+  } catch (e) {}
+  </script>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -960,6 +977,23 @@
   .db-retry{margin-top:12px;min-height:44px;padding:0 22px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
 .db-asleep .db-retry{background:var(--accent);border-color:transparent;color:var(--on-accent)}
 </style>
+  <!-- Looks (Settings → Appearance → Look): colours, type and shape only. `current` has no data-look and matches nothing here. -->
+  <style id="looks">
+    /* the swatches in Settings: page, text, accent of each look */
+    .looks { display:grid; gap:6px; }
+    .looks button { display:flex; align-items:center; gap:10px; width:100%; min-height:44px; padding:0 12px; text-align:left; border-radius:10px;
+      border:1px solid var(--border); background:var(--card); color:var(--text); font:inherit; font-size:var(--fs-base); font-weight:600; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    .looks button.on { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); background:var(--accent-light); }
+    .looks button:focus-visible { outline:3px solid var(--accent-2); outline-offset:2px; }
+    .look-sw { display:flex; flex:none; border:1px solid var(--muted); border-radius:4px; overflow:hidden; }
+    .look-sw i { width:16px; height:20px; }
+    .look-sw i:nth-child(1) { background:var(--s1); } .look-sw i:nth-child(2) { background:var(--s2); } .look-sw i:nth-child(3) { background:var(--s3); }
+    [data-look-set="current"] { --s1:light-dark(#f1f5f9,#0b1220); --s2:light-dark(#0f172a,#e6eaf2); --s3:light-dark(#1e40af,#2f5fd6); }
+    [data-look-set="a"] { --s1:light-dark(#fff,#0f1112); --s2:light-dark(#121517,#f0f2f2); --s3:light-dark(#bd3216,#ff8d6e); }
+    [data-look-set="b"] { --s1:light-dark(#e6edee,#061619); --s2:light-dark(#0b3b43,#e6f1f2); --s3:light-dark(#0a6875,#6cc5d1); }
+    [data-look-set="c"] { --s1:light-dark(#f5f0f5,#190e1d); --s2:light-dark(#2a1030,#f3e9f4); --s3:light-dark(#8b1d5c,#e58abb); }
+    [data-look-set="d"] { --s1:light-dark(#fff,#0a1a1d); --s2:light-dark(#0b2328,#e6f1f2); --s3:light-dark(#0a6875,#6cc5d1); }
+  </style>
 </head>
 <body class="locked">
 <div class="auth-gate" id="authGate" aria-live="polite">
@@ -1050,6 +1084,17 @@
           <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
         </div>
         <p class="bk-help" style="margin:10px 0 14px">Auto follows your phone's setting.</p>
+        <div id="lookBox" style="margin-bottom:14px">
+          <div class="fld-lbl" id="lookLbl" style="margin-top:0">Look</div>
+          <div class="looks" id="lookSeg" role="group" aria-labelledby="lookLbl">
+            <button type="button" data-look-set="current" aria-pressed="false"><span class="look-sw" aria-hidden="true"><i></i><i></i><i></i></span>Current</button>
+            <button type="button" data-look-set="a" aria-pressed="false"><span class="look-sw" aria-hidden="true"><i></i><i></i><i></i></span>Quiet</button>
+            <button type="button" data-look-set="b" aria-pressed="false"><span class="look-sw" aria-hidden="true"><i></i><i></i><i></i></span>Control room</button>
+            <button type="button" data-look-set="c" aria-pressed="false"><span class="look-sw" aria-hidden="true"><i></i><i></i><i></i></span>The Monthly</button>
+            <button type="button" data-look-set="d" aria-pressed="false"><span class="look-sw" aria-hidden="true"><i></i><i></i><i></i></span>Combined</button>
+          </div>
+          <p class="bk-help" style="margin-top:8px">Changes colours and type only. Saved on this device.</p>
+        </div>
         <label class="ae-check" style="margin:0"><input type="checkbox" id="runwayToggle"> Show the Runway tab</label>
         <p class="bk-help" style="margin-top:6px">Off by default. Turn it back on any time; nothing is lost.</p>
         <label class="ae-check" style="margin:14px 0 0"><input type="checkbox" id="managedToggle"> Show accounts I manage for others</label>
@@ -1804,7 +1849,12 @@ document.addEventListener('DOMContentLoaded', () => {
   if (mt) { mt.checked = showManagedOn(); mt.addEventListener('change', () => { lsSet(MANAGED_KEY, mt.checked ? '1' : '0'); if (activeTab === 'dashboard') loadDashboard(); else if (activeTab === 'balances') loadBalances(); }); }
   const seg = document.getElementById('themeSeg');
   if (seg) seg.addEventListener('click', ev => { const b = ev.target.closest('[data-theme-set]'); if (b) themeApply(b.dataset.themeSet, true); });
-  if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (themeMode() === 'auto') themeApply('auto', false); });
+  if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (themeMode() === 'auto') { themeApply('auto', false); if (lookId() !== 'current') chartRepaint(); } });
+  lookButtons();
+  const looks = document.getElementById('lookSeg');
+  if (looks) looks.addEventListener('click', ev => { const b = ev.target.closest('[data-look-set]'); if (b) lookApply(b.dataset.lookSet); });
+  // a chart drawn before its font arrived is drawn again with it
+  if (document.fonts) document.fonts.addEventListener('loadingdone', () => { navFade(); if (lookId() !== 'current' && window.Chart) Object.values(Chart.instances || {}).forEach(c => c.update('none')); });
 });
 document.addEventListener('DOMContentLoaded', () => { const n = document.querySelector('nav'); if (n) { n.addEventListener('scroll', navFade, { passive: true }); window.addEventListener('resize', navFade); navFade(); } });
 function switchTab(tab) {
@@ -6230,11 +6280,30 @@ function themeApply(mode, save) {   // mode: 'auto' | 'light' | 'dark'
   const root = document.documentElement;
   if (mode === 'light' || mode === 'dark') root.dataset.theme = mode; else { delete root.dataset.theme; mode = 'auto'; }
   if (save) { if (mode === 'auto') { try { localStorage.removeItem(THEME_KEY); } catch(e) {} } else lsSet(THEME_KEY, mode); }
-  const col = isDark() ? '#2f5fd6' : '#1e40af';             // status bar = header colour
-  document.querySelectorAll('meta[name="theme-color"]').forEach(m => { m.content = mode === 'auto' ? (m.media.includes('dark') ? '#2f5fd6' : '#1e40af') : col; });
+  lookMeta(lookId(), mode);                                   // status bar = header colour
   document.querySelectorAll('#themeSeg button').forEach(b => { const on = b.dataset.themeSet === mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   chartTheme();
 }
+// ── Look (Settings → Appearance): colours and type only, on this device. data-look on <html>, none for 'current'.
+const LOOK_KEY = 'fin.look';
+const lookId = () => document.documentElement.dataset.look || 'current';
+function lookButtons() {
+  document.querySelectorAll('#lookSeg button').forEach(b => { const on = b.dataset.lookSet === lookId(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+}
+function lookApply(id) {
+  if (!Object.prototype.hasOwnProperty.call(LOOKS, id)) id = 'current';
+  const root = document.documentElement;
+  if (id === 'current') { delete root.dataset.look; try { localStorage.removeItem(LOOK_KEY); } catch(e) {} }
+  else { root.dataset.look = id; lsSet(LOOK_KEY, id); }
+  lookFont(id);
+  themeApply(themeMode(), false);
+  lookButtons();
+  chartRepaint();
+}
+function chartRepaint() {   // a chart keeps the colours it was built with: rebuild the screen on show (the others rebuild when opened)
+  if (activeTab === 'dashboard') loadDashboard(); else if (activeTab === 'runway') loadRunway();
+}
+let CHART_FONT = null;   // Chart.js's own font, for 'current'
 const MANAGED_KEY = 'fin.showManaged';   // this phone only; accounts managed for others stay hidden until switched on in Settings
 const showManagedOn = () => lsGet(MANAGED_KEY) === '1';
 const RUNWAY_KEY = 'fin.showRunway';   // this phone only; the Runway tab is off until you switch it on in Settings
@@ -6257,7 +6326,12 @@ function cssColor(name) {
 }
 function chartTheme() {   // charts follow the page's palette (called before every chart is built)
   if (!window.Chart || !Chart.defaults) return;
-  Chart.defaults.color = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() || '#64748b';
+  const css = getComputedStyle(document.documentElement), muted = css.getPropertyValue('--muted').trim();
+  Chart.defaults.color = muted.startsWith('light-dark') ? cssColor('--muted') : muted || '#64748b';
+  if (Chart.defaults.font) {
+    if (CHART_FONT === null) CHART_FONT = Chart.defaults.font.family;
+    Chart.defaults.font.family = lookId() === 'current' ? CHART_FONT : css.getPropertyValue('--font').trim();
+  }
   Chart.defaults.locale = 'en-US';   // ticks and tooltips Chart.js writes itself: the same separators as fmt
 }
 const reducedMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
