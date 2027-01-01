@@ -1,6 +1,7 @@
 // Offline shell for the Finanzas PWA. GET only, on an allowlist; everything else is NOT intercepted (the browser does what it does today).
 //   page   (./ and index.html only)    : network first, 4 s timeout, then the cached copy
 //   shell  (manifest, icons)            : cache first, refreshed in the background
+//   font   (fonts/fonts-a|b|c.css)      : cache first, cached the first time a look asks for it (not at install)
 //   cdn    (the exact pinned jsDelivr URLs below) : cache first (the page's integrity attribute still checks the bytes)
 //   pass   (Supabase, Microsoft, anything else)   : never touched, never cached. Financial data must not land in Cache Storage.
 //
@@ -8,8 +9,9 @@
 //  - Bump CACHE whenever the CDN list changes (and keep it equal to the URLs in index.html: tests/sw.test.js checks that).
 //  - To retire this worker: ship an sw.js that, on 'activate', deletes all caches (caches.keys -> caches.delete) and calls
 //    self.registration.unregister(); browsers pick it up on the next visit.
-const CACHE = 'fin-shell-v1';
+const CACHE = 'fin-shell-v2';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+const FONTS = ['fonts/fonts-a.css', 'fonts/fonts-b.css', 'fonts/fonts-c.css'];   // the looks' fonts, as data URIs
 const CDN = [
   'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js',
@@ -30,6 +32,7 @@ function swRoute(url, method, mode, scope) {
   if (rel === null) return 'pass';
   if (rel === '' || rel === 'index.html') return 'page';
   if (SHELL.includes(rel)) return 'shell';
+  if (FONTS.includes(rel)) return u.search ? 'pass' : 'font';
   return 'pass';   // any other page (e.g. a doc in the repo) is never stored as the app: swPage caches what it gets as index.html
 }
 
@@ -74,4 +77,4 @@ if (typeof self !== 'undefined' && self.addEventListener) {
     else e.respondWith(swCacheFirst(r, r.url, false));
   });
 }
-if (typeof module !== 'undefined') module.exports = { swRoute, CDN, SHELL, CACHE };
+if (typeof module !== 'undefined') module.exports = { swRoute, CDN, SHELL, FONTS, CACHE };
