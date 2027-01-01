@@ -54,6 +54,31 @@
       --violet: light-dark(#7c3aed, #b197fc);   /* transfers */
       --teal: #06b6d4; --purple: #8b5cf6;       /* valuation / transfer accents */
       --accent-wash: rgba(30,64,175,0.04);
+      /* roles: ordinary spending / income / debt, apart from "over" (--red) and "ok" (--green) */
+      --spend: var(--red); --income: var(--green); --neg: var(--red); --bar-ok: var(--green);
+      --header-bg: var(--accent); --header-ink: white;
+      --hero-bg: var(--accent); --hero-ink: white;
+      --sw-bg: rgba(255,255,255,0.2); --sw-ink: #fff; --sw-on-bg: #fff; --sw-on-ink: #111827;
+      --tone-red: #dc2626; --tone-amber: #d97706;   /* Runway: hero fill and tile marks */
+      --heat-high: rgba(220,38,38,0.1); --heat-mid: rgba(217,119,6,0.1);
+      --dot-now: #f97316; --dot-now-bg: rgba(249,115,22,0.18);
+      --badge-income: rgba(5,150,105,0.13); --badge-trf: rgba(139,92,246,0.13); --badge-spend: rgba(220,38,38,0.13); --trf: #8b5cf6;
+      /* Dashboard net worth dots, Balances group colours, category group colours */
+      --nwg-cash: #3b82f6; --nwg-sav: #06b6d4; --nwg-inv: #059669; --nwg-eq: #8b5cf6; --nwg-fx: #64748b;
+      --acc-debit: light-dark(#1d4ed8,#7ea6ff); --acc-card: light-dark(#b45309,#f5a94d); --acc-sav: light-dark(#0e7490,#4cc3df);
+      --acc-inv: light-dark(#047857,#3dd6a3); --acc-home: light-dark(#6d28d9,#b197fc); --acc-other: light-dark(#475569,#9fb0c8);
+      --cat-1: light-dark(#c2410c,#fb8c5a); --cat-2: light-dark(#0e7490,#4cc3df); --cat-3: light-dark(#6d28d9,#b197fc);
+      --cat-other: light-dark(#475569,#9fb0c8); --cat-income: light-dark(#047857,#3dd6a3);
+      /* charts (read through cssColor: a canvas does not understand var()) */
+      --ch-grid: light-dark(rgba(0,0,0,0.05), rgba(255,255,255,0.08)); --ch-grid-rw: rgba(0,0,0,0.05); --ch-grid-daily: rgba(0,0,0,0.04);
+      --ch-value: #3b82f6; --ch-value-wash: rgba(59,130,246,0.1); --ch-putin: #f59e0b; --ch-loss: rgba(220,38,38,0.7);
+      --ch-interest: rgba(6,182,212,0.7); --ch-market: rgba(5,150,105,0.7);
+      --ch-income: rgba(5,150,105,0.75); --ch-mtg: rgba(153,27,27,0.85); --ch-spend: rgba(220,38,38,0.55);
+      --ch-nw: #8b5cf6; --ch-nw-wash: rgba(139,92,246,0.08);
+      --ch-cum-in: rgba(5,150,105,0.9); --ch-cum-in-wash: rgba(5,150,105,0.07); --ch-cum-out: rgba(220,38,38,0.8); --ch-cum-out-wash: rgba(220,38,38,0.07);
+      --ch-daily: rgba(59,130,246,0.45); --ch-budget: #f97316;
+      --ch-target: #3b82f6; --ch-pace: #d97706; --ch-first: #059669; --ch-line: #d97706;
+      --ch-rw-mtg: #1e3a8a; --ch-rw-mtg-next: rgba(30,58,138,0.35); --ch-rw-spend: #3b82f6; --ch-rw-spend-next: rgba(59,130,246,0.35);
       --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     }
     /* Appearance: Auto follows the phone; Light / Dark (Settings → Appearance) set data-theme on <html> */
@@ -101,8 +126,8 @@
 
     /* ── Header ── */
     header {
-      background: var(--accent);
-      color: white;
+      background: var(--header-bg);
+      color: var(--header-ink);
       padding: 16px 20px 12px;
       padding-top: calc(16px + env(safe-area-inset-top, 0px));
       position: sticky;
@@ -130,7 +155,7 @@
     .year-pill {
       background: var(--glass-18);
       border: 1px solid var(--glass-30);
-      color: white;
+      color: var(--header-ink);
       border-radius: 20px;
       padding: 4px 14px;
       font-size: var(--fs-sm);
@@ -275,6 +300,9 @@
     .yr-ret-sub { flex-basis: 100%; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
     .green { color: var(--green); }
     .red   { color: var(--red); }
+    .income { color: var(--income); }
+    .spend  { color: var(--spend); }
+    .debt   { color: var(--neg); }
     .blue  { color: var(--accent-2); }
 
     /* ── Section label ── */
@@ -311,11 +339,11 @@
 
     /* ── Net worth hero card ── */
     .hero-card {
-      background: var(--accent);
+      background: var(--hero-bg);
       border-radius: var(--radius);
       padding: 20px;
       margin-bottom: 12px;
-      color: white;
+      color: var(--hero-ink);
     }
     .hero-label {
       font-size: var(--fs-2xs);
@@ -389,7 +417,7 @@
       cursor: pointer; transition: opacity 0.15s; -webkit-tap-highlight-color: transparent;
     }
     .btn:active { opacity: 0.78; }
-    .btn-primary  { background: var(--accent); color: white; }
+    .btn-primary  { background: var(--accent); color: var(--on-accent); }
     .btn-secondary { background: var(--bg); border: 1px solid var(--border); color: var(--text); }
     .btn-block { width: 100%; margin-top: 10px; }
 
@@ -432,7 +460,7 @@
       cursor:pointer; background:var(--card); color:var(--muted);
       transition:all 0.15s; -webkit-tap-highlight-color:transparent;
     }
-    .view-btn.active { background:var(--accent); color:white; border-color:var(--accent); }
+    .view-btn.active { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
 
     /* ── Month nav ── */
     .month-nav {
@@ -534,20 +562,20 @@
     /* ── Runway (item 19) ── */
     .rw-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
     .rw-gear { width:36px; height:36px; border-radius:50%; border:none; background:var(--bg); color:var(--muted); font-size:var(--fs-md); cursor:pointer; }
-    .rw-sw { display:inline-flex; background:rgba(255,255,255,0.2); border-radius:999px; padding:2px; margin-left:auto; margin-right:8px; }
-    .rw-sw button { border:none; background:none; color:#fff; font:inherit; font-size:var(--fs-xs); font-weight:600; padding:5px 12px; border-radius:999px; cursor:pointer; min-height:30px; }
-    .rw-sw button.on { background:#fff; color:#111827; }
+    .rw-sw { display:inline-flex; background:var(--sw-bg); border-radius:999px; padding:2px; margin-left:auto; margin-right:8px; }
+    .rw-sw button { border:none; background:none; color:var(--sw-ink); font:inherit; font-size:var(--fs-xs); font-weight:600; padding:5px 12px; border-radius:999px; cursor:pointer; min-height:30px; }
+    .rw-sw button.on { background:var(--sw-on-bg); color:var(--sw-on-ink); }
     .rw-line { font-size:var(--fs-sm); margin-top:6px; line-height:1.4; }
     .rw-mut { color:var(--muted); font-size:var(--fs-xs); }
     .rw-fixed { font-size:var(--fs-sm); color:var(--muted); margin:-2px 0 6px; font-variant-numeric:tabular-nums; }
     .rw-total { color:var(--text); font-weight:700; margin-bottom:12px; }
     .rw-tiles { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; margin-top:4px; }
     .rw-tile { border:1.5px solid var(--border); border-radius:12px; padding:8px 6px; text-align:center; min-width:0; background:var(--card); }
-    .rw-tile[data-tone="red"] { border-color:#dc2626; } .rw-tile[data-tone="amber"] { border-color:#d97706; }
+    .rw-tile[data-tone="red"] { border-color:var(--tone-red); } .rw-tile[data-tone="amber"] { border-color:var(--tone-amber); }
     .rw-tile-h { font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; color:var(--muted); }
     .rw-tile-p { font-size:var(--fs-sm); font-weight:600; font-variant-numeric:tabular-nums; margin-top:2px; } .rw-tile-p small { color:var(--muted); font-weight:400; }
     .rw-tile-r { font-size:var(--fs-md); font-weight:800; margin-top:4px; }
-    .rw-tile[data-tone="red"] .rw-tile-r { color:#dc2626; } .rw-tile[data-tone="amber"] .rw-tile-r { color:#d97706; }
+    .rw-tile[data-tone="red"] .rw-tile-r { color:var(--tone-red); } .rw-tile[data-tone="amber"] .rw-tile-r { color:var(--tone-amber); }
     .rw-tile-u, .rw-tile-n { font-size:var(--fs-2xs); color:var(--muted); margin-top:2px; line-height:1.3; }
     .rw-link { border:none; background:none; color:var(--accent); font:inherit; font-size:var(--fs-xs); text-decoration:underline; cursor:pointer; padding:4px 0 4px 6px; }
     .rw-link[hidden] { display:none; }
@@ -637,7 +665,7 @@
       background:color-mix(in srgb, var(--c) 9%, var(--card)); border-bottom:1px solid color-mix(in srgb, var(--c) 20%, var(--card));
       font-size:var(--fs-xs); font-weight:700; text-transform:uppercase; letter-spacing:0.07em; color:var(--c); }
     .ov-total { font-size:var(--fs-base); letter-spacing:0; text-transform:none; font-variant-numeric:tabular-nums; }
-    .ov-total.neg, .ov-now.neg, .ov-num.neg, .ov-td.neg { color:var(--red); }
+    .ov-total.neg, .ov-now.neg, .ov-num.neg, .ov-td.neg { color:var(--neg); }
     .ov-name { font-size:var(--fs-sm); font-weight:600; color:var(--text); }
     .ov-sub { font-size:var(--fs-2xs); font-weight:400; color:var(--muted); margin-top:1px; }
     .ov-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; border-top:1px solid var(--border); }
@@ -712,7 +740,7 @@
     .rec-main > span:first-child { min-width:0; }
     .rec-main .ae-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .rec-amt { font-size:var(--fs-base); font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
-    .rec-amt.inc { color:var(--green); } .rec-amt.trf { color:var(--violet); }
+    .rec-amt.inc { color:var(--income); } .rec-amt.trf { color:var(--violet); }
     .rec-row.paused .ae-name, .rec-row.paused .rec-amt { color:var(--muted); }
     .rec-tag { display:inline-block; font-size:var(--fs-2xs); font-weight:700; letter-spacing:0.05em; text-transform:uppercase;
       padding:1px 6px; border-radius:4px; background:var(--yellow-light); color:var(--yellow); margin-left:6px; vertical-align:1px; }
@@ -1173,10 +1201,10 @@ let ACCT_ROLES = { investment:{account:'',label:'Investments'}, savings:{account
 // Overview groups by account type (EUR only). Non-EUR accounts (pesos) get a
 // group per currency and stay out of EUR totals.
 const TYPE_GROUPS = [
-  { label:'Cash',        color:'#3b82f6', types:['debit','credit_card'] },
-  { label:'Savings',     color:'#06b6d4', types:['savings'] },
-  { label:'Investments', color:'#059669', types:['investment'] },
-  { label:'Home Equity', color:'#8b5cf6', types:['property','mortgage'] },
+  { label:'Cash',        color:'var(--nwg-cash)', types:['debit','credit_card'] },
+  { label:'Savings',     color:'var(--nwg-sav)', types:['savings'] },
+  { label:'Investments', color:'var(--nwg-inv)', types:['investment'] },
+  { label:'Home Equity', color:'var(--nwg-eq)', types:['property','mortgage'] },
 ];
 // <equity-pure>
 // Home equity = house value minus mortgage debt, EUR accounts only (never converted). The debt is taken as a
@@ -1574,7 +1602,7 @@ function applyAccounts(rows) {
     accounts: live.filter(a => a.currency === BASE_CCY && g.types.includes(a.type)).map(a => a.name)
   })).filter(g => g.accounts.length);
   [...new Set(live.filter(a => a.currency !== BASE_CCY).map(a => a.currency))].forEach(ccy => {
-    NW_GROUPS.push({ label: ccy, color: '#64748b', currency: ccy,
+    NW_GROUPS.push({ label: ccy, color: 'var(--nwg-fx)', currency: ccy,
       accounts: live.filter(a => a.currency === ccy).map(a => a.name) });
   });
   MANAGED_ACCTS = ACCOUNTS.filter(a => a.in_net_worth === false && !a.archived);
@@ -1944,7 +1972,7 @@ async function loadDashboard() {
       const total = isEq ? eq.equity : g.accounts.reduce((s, n) => s + (acctMap[n] || 0), 0);
       return `<div class="nw-row">
         <div class="nw-label"><div class="nw-dot" style="background:${g.color}"></div>${escHtml(g.label)}${own ? ' <span style="color:var(--muted);font-size:0.7em;margin-left:6px">(not in net worth)</span>' : ''}${isEq ? ' <span class="nw-eq-sub" style="color:var(--muted);font-size:0.7em;margin-left:6px">house − debt</span>' : ''}</div>
-        <div class="nw-value nw-blur-val" style="${total < 0 ? 'color:var(--red)' : ''}">${fmt(total, 0, g.currency)}</div>
+        <div class="nw-value nw-blur-val" style="${total < 0 ? 'color:var(--neg)' : ''}">${fmt(total, 0, g.currency)}</div>
       </div>`;
     }).join('');
 
@@ -2061,8 +2089,8 @@ async function loadDashboard() {
         : `${hasRed ? '' : '<div class="mv-none ok">✓ All groups within budget</div>'}${overList.length ? `<div class="mv-over">${overList.slice(0, 3).map(overLink).join('')}${overList.length > 3 ? `<span class="mv-more">+${overList.length - 3} more</span>` : ''}</div>` : ''}`;
       const statsBar = `
         <div class="mv-tiles">
-          <div class="kpi mv-t"><div class="kpi-label">Cash income</div><div class="kpi-value green">${fmt(cashIncome,0)}</div></div>
-          <div class="kpi mv-t"><div class="kpi-label">Spent</div><div class="kpi-value red">${fmt(totalExpExclMtg,0)}</div><div class="mv-sub">${fmt(totalExpAll,0)} with mortgage</div></div>
+          <div class="kpi mv-t"><div class="kpi-label">Cash income</div><div class="kpi-value green income">${fmt(cashIncome,0)}</div></div>
+          <div class="kpi mv-t"><div class="kpi-label">Spent</div><div class="kpi-value red spend">${fmt(totalExpExclMtg,0)}</div><div class="mv-sub">${fmt(totalExpAll,0)} with mortgage</div></div>
           <div class="kpi mv-t"><div class="kpi-label">vs Budget</div><div class="kpi-value" style="color:${vsBdgtC}">${vsBudget !== null ? pct(vsBudget) : '—'}</div></div>
         </div>
         <div class="card mv-banner" id="mvBanner">
@@ -2185,8 +2213,8 @@ async function loadDashboard() {
                 </tr>
                 ${mtgRows}` : ''}
                 <tr style="border-top:2px solid var(--border)">
-                  <td style="padding:8px 8px;font-size:var(--fs-sm);font-weight:700;color:var(--green);${STKY};background:var(--card)">Cash Income</td>
-                  <td style="padding:8px 8px;text-align:right;font-weight:700;font-size:var(--fs-sm);color:var(--green);font-variant-numeric:tabular-nums">${fmt(cashIncome,0)}</td>
+                  <td style="padding:8px 8px;font-size:var(--fs-sm);font-weight:700;color:var(--income);${STKY};background:var(--card)">Cash Income</td>
+                  <td style="padding:8px 8px;text-align:right;font-weight:700;font-size:var(--fs-sm);color:var(--income);font-variant-numeric:tabular-nums">${fmt(cashIncome,0)}</td>
                   <td colspan="3" style="padding:8px 8px"></td>
                 </tr>
                 <tr>
@@ -2360,8 +2388,8 @@ async function loadDashboard() {
             groupTotal[mk] += amt;
             if (!amt) return `<td style="${TD};color:var(--muted)">—</td>`;
             const pp   = nmTotal[mk] > 0 ? Math.round(amt / nmTotal[mk] * 100) : 0;
-            const bg   = avg > 0 && amt > avg * 1.5 ? 'rgba(220,38,38,0.1)'
-                       : avg > 0 && amt > avg * 1.2 ? 'rgba(217,119,6,0.1)' : '';
+            const bg   = avg > 0 && amt > avg * 1.5 ? 'var(--heat-high)'
+                       : avg > 0 && amt > avg * 1.2 ? 'var(--heat-mid)' : '';
             return `<td style="${TD};background:${bg}">
               <div style="font-weight:600;font-size:var(--fs-xs);font-variant-numeric:tabular-nums">${fmt(amt,0)}</div>
               <div style="font-size:var(--fs-2xs);color:var(--muted)">${pp}%</div>
@@ -2400,7 +2428,7 @@ async function loadDashboard() {
       const cell = (v, extra = '', blur = false) => `<td style="${TD};font-weight:700;font-size:var(--fs-sm);font-variant-numeric:tabular-nums;${extra}"${blur ? ' class="nw-blur-val"' : ''}>${v ? fmt(v,0) : '—'}</td>`;
       const rowOf = (label, cells, color = '') => footerRow(label, cells, color);
       const posNeg = v => v >= 0 ? 'color:var(--green)' : 'color:var(--red)';
-      const cashCells = activeMonths.map(mk => cell(fl(mk).cash, 'color:var(--green)')).join('');
+      const cashCells = activeMonths.map(mk => cell(fl(mk).cash, 'color:var(--income)')).join('');
       const spendCells = activeMonths.map(mk => cell(fl(mk).spend)).join('');
       const mtgCells = activeMonths.map(mk => cell(fl(mk).mortgage)).join('');
       const netCells = activeMonths.map(mk => { const n = fl(mk).net; return `<td style="${TD};font-weight:700;font-size:var(--fs-sm);${posNeg(n)};font-variant-numeric:tabular-nums">${fmt(n,0)}</td>`; }).join('');
@@ -2425,14 +2453,14 @@ async function loadDashboard() {
 
       el.innerHTML = heroCard + viewToggle + `
         <div class="kpi-row">
-          <div class="kpi"><div class="kpi-label">Income YTD</div><div class="kpi-value green">${fmt(totalInc)}</div></div>
-          <div class="kpi"><div class="kpi-label">Expenses YTD</div><div class="kpi-value red">${fmt(totalExp)}</div></div>
+          <div class="kpi"><div class="kpi-label">Income YTD</div><div class="kpi-value green income">${fmt(totalInc)}</div></div>
+          <div class="kpi"><div class="kpi-label">Expenses YTD</div><div class="kpi-value red spend">${fmt(totalExp)}</div></div>
           <div class="kpi"><div class="kpi-label">Savings Rate</div><div class="kpi-value ${savRate===null?'':savRate>=0?'green':'red'}">${pct(savRate)}</div></div>
         </div>
         <div class="yr-src">
           <div class="yr-src-label">Income YTD came from</div>
           <div class="kpi-row yr-src-row">
-            <div class="kpi"><div class="kpi-label">Cash</div><div class="kpi-value green">${fmt(incY.cash)}</div><div class="yr-src-note">salary &amp; other</div></div>
+            <div class="kpi"><div class="kpi-label">Cash</div><div class="kpi-value green income">${fmt(incY.cash)}</div><div class="yr-src-note">salary &amp; other</div></div>
             <div class="kpi"><div class="kpi-label">Interest</div><div class="kpi-value" style="color:var(--teal)">${incY.interest ? fmt(incY.interest) : '—'}</div><div class="yr-src-note">paid to you</div></div>
             <div class="kpi"><div class="kpi-label">Market</div><div class="kpi-value" style="color:${incY.market < 0 ? 'var(--red)' : 'var(--teal)'}">${incY.market ? fmt(incY.market) : '—'}</div><div class="yr-src-note">on paper</div></div>
           </div>
@@ -2479,7 +2507,7 @@ async function loadDashboard() {
             if (isFut || noData) {
               bg = 'var(--border)'; border = 'var(--border)';
             } else if (isCur) {
-              bg = 'rgba(249,115,22,0.18)'; border = '#f97316';
+              bg = 'var(--dot-now-bg)'; border = 'var(--dot-now)';
             } else {
               const ok = budMonthOk(budLn, budgetHistory, endD, dotSpent[mk2] || {}, CAT_GROUPS);
               bg = ok ? 'var(--green)' : 'var(--red)';
@@ -2525,7 +2553,7 @@ async function loadDashboard() {
 
         <div class="card" id="yrCashFlow" style="padding:16px 0">
           <div class="card-title" style="padding:0 16px 10px">Cash flow · ${activeYear}</div>
-          ${miniTable(rowOf('Cash income', cashCells, 'var(--green)') + rowOf('− Spending (excl. mortgage)', spendCells) + rowOf('− Mortgage', mtgCells) + rowOf('= Net', netCells) + rowOf('Savings rate', savRateCells))}
+          ${miniTable(rowOf('Cash income', cashCells, 'var(--income)') + rowOf('− Spending (excl. mortgage)', spendCells) + rowOf('− Mortgage', mtgCells) + rowOf('= Net', netCells) + rowOf('Savings rate', savRateCells))}
         </div>
 
         <div class="card" id="yrNwChange" style="padding:16px 0">
@@ -2859,14 +2887,14 @@ function wealthDraw() {
   const mk = (id, cfg) => { const cv = document.getElementById(id); if (cv) wealthCharts.push(new Chart(cv, cfg)); };
   const tip = est => ({ callbacks: { label: c => `${c.dataset.label}: ${est && est[c.dataIndex] && c.datasetIndex === 1 ? '≈ ' : ''}${fmt(c.parsed.y, 0, ccy)}` } });
   mk('wealthChart1', { type: 'line', data: { labels: ser.map(p => lbl(p.ym)), datasets: [
-      { label: 'Money put in', data: ser.map(p => p.putIn), borderColor: '#f59e0b', backgroundColor: 'transparent', stepped: true, pointRadius: 0, spanGaps: false },
-      { label: 'Value', data: ser.map(p => p.value), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', fill: false, tension: 0.2, pointRadius: 3, spanGaps: false } ] },
+      { label: 'Money put in', data: ser.map(p => p.putIn), borderColor: cssColor('--ch-putin'), backgroundColor: 'transparent', stepped: true, pointRadius: 0, spanGaps: false },
+      { label: 'Value', data: ser.map(p => p.value), borderColor: cssColor('--ch-value'), backgroundColor: cssColor('--ch-value-wash'), fill: false, tension: 0.2, pointRadius: 3, spanGaps: false } ] },
     options: { ...base, plugins: { ...base.plugins, tooltip: tip(ser.map(p => p.est)) } } });
   const bars = (id, d, label, color, neg) => mk(id, { type: 'bar', data: { labels: d.map(p => mode === 'year' ? MONTHS_ES[+p.label.slice(5, 7) - 1] : p.label),
-      datasets: [{ label, data: d.map(p => p.value), backgroundColor: d.map(p => neg && p.value < 0 ? 'rgba(220,38,38,0.7)' : color), borderRadius: 4 }] },
+      datasets: [{ label, data: d.map(p => p.value), backgroundColor: d.map(p => neg && p.value < 0 ? cssColor('--ch-loss') : color), borderRadius: 4 }] },
     options: { ...base, plugins: { ...base.plugins, legend: { display: false } } } });
-  bars('wealthChart2', int, 'Interest', 'rgba(6,182,212,0.7)', false);
-  bars('wealthChart3', mkt, 'Market change', 'rgba(5,150,105,0.7)', true);
+  bars('wealthChart2', int, 'Interest', cssColor('--ch-interest'), false);
+  bars('wealthChart3', mkt, 'Market change', cssColor('--ch-market'), true);
 }
 
 
@@ -2897,9 +2925,9 @@ function renderMonthChart(flow) {
     data: {
       labels: MONTHS_ES,
       datasets: [
-        { label: 'Cash income', data: MONTHS_ES.map(m => f(m).cash), backgroundColor: 'rgba(5,150,105,0.75)', borderRadius: 4, borderSkipped: false, stack: 'income' },
-        { label: 'Mortgage', data: MONTHS_ES.map(m => f(m).mortgage), backgroundColor: 'rgba(153,27,27,0.85)', borderRadius: 0, borderSkipped: false, stack: 'expense' },
-        { label: 'Spending', data: MONTHS_ES.map(m => f(m).spend), backgroundColor: 'rgba(220,38,38,0.55)', borderRadius: 4, borderSkipped: false, stack: 'expense' }
+        { label: 'Cash income', data: MONTHS_ES.map(m => f(m).cash), backgroundColor: cssColor('--ch-income'), borderRadius: 4, borderSkipped: false, stack: 'income' },
+        { label: 'Mortgage', data: MONTHS_ES.map(m => f(m).mortgage), backgroundColor: cssColor('--ch-mtg'), borderRadius: 0, borderSkipped: false, stack: 'expense' },
+        { label: 'Spending', data: MONTHS_ES.map(m => f(m).spend), backgroundColor: cssColor('--ch-spend'), borderRadius: 4, borderSkipped: false, stack: 'expense' }
       ]
     },
     options: {
@@ -2936,12 +2964,12 @@ function renderNWChart(months, nwByMonth) {
       datasets: [{
         label: 'Net Worth',
         data: months.map(mk => nwByMonth[mk]),
-        borderColor: '#8b5cf6',
-        backgroundColor: 'rgba(139,92,246,0.08)',
+        borderColor: cssColor('--ch-nw'),
+        backgroundColor: cssColor('--ch-nw-wash'),
         fill: true,
         tension: 0.35,
         pointRadius: 4,
-        pointBackgroundColor: '#8b5cf6'
+        pointBackgroundColor: cssColor('--ch-nw')
       }]
     },
     options: {
@@ -2971,15 +2999,15 @@ function renderCumChart(months, cumIncData, cumExpData) {
         {
           label: 'Cash income so far',
           data: cumIncData,
-          borderColor: 'rgba(5,150,105,0.9)',
-          backgroundColor: 'rgba(5,150,105,0.07)',
+          borderColor: cssColor('--ch-cum-in'),
+          backgroundColor: cssColor('--ch-cum-in-wash'),
           fill: true, tension: 0.35, pointRadius: 3
         },
         {
           label: 'Spent so far (incl. mortgage)',
           data: cumExpData,
-          borderColor: 'rgba(220,38,38,0.8)',
-          backgroundColor: 'rgba(220,38,38,0.07)',
+          borderColor: cssColor('--ch-cum-out'),
+          backgroundColor: cssColor('--ch-cum-out-wash'),
           fill: true, tension: 0.35, pointRadius: 3
         }
       ]
@@ -3012,7 +3040,7 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
           type: 'bar',
           label: 'Daily',
           data: days.map((d, i) => d <= daysElapsed ? dailyData[i] : null),
-          backgroundColor: 'rgba(59,130,246,0.45)',
+          backgroundColor: cssColor('--ch-daily'),
           borderRadius: 2,
           yAxisID: 'yBar',
           order: 2
@@ -3021,7 +3049,7 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
           type: 'line',
           label: 'Cumulative',
           data: days.map((d, i) => d <= daysElapsed ? cumData[i] : null),
-          borderColor: 'rgba(220,38,38,0.8)',
+          borderColor: cssColor('--ch-cum-out'),
           backgroundColor: 'transparent',
           borderWidth: 2,
           pointRadius: 0,
@@ -3033,7 +3061,7 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
           type: 'line',
           label: 'Budget',
           data: days.map(() => totalBudget),
-          borderColor: '#f97316',
+          borderColor: cssColor('--ch-budget'),
           borderDash: [5, 4],
           borderWidth: 1.5,
           pointRadius: 0,
@@ -3061,7 +3089,7 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
         },
         yCum: {
           type: 'linear', position: 'right',
-          grid: { color: 'rgba(0,0,0,0.04)' },
+          grid: { color: cssColor('--ch-grid-daily') },
           ticks: { font: { size: 10 }, callback: axisTick }
         },
         x: {
@@ -3078,11 +3106,11 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
 // Overview groups for the Balances tab, in display order (EUR accounts only;
 // other currencies are grouped per currency after these).
 const OVERVIEW_GROUPS = [
-  { label: 'Debit',               color: 'light-dark(#1d4ed8,#7ea6ff)', types: ['debit'] },
-  { label: 'Credit cards',        color: 'light-dark(#b45309,#f5a94d)', types: ['credit_card'] },
-  { label: 'Savings · Apartados', color: 'light-dark(#0e7490,#4cc3df)', types: ['savings'] },
-  { label: 'Investments',         color: 'light-dark(#047857,#3dd6a3)', types: ['investment'] },
-  { label: 'Home equity',         color: 'light-dark(#6d28d9,#b197fc)', types: ['property', 'mortgage'], equity: true },
+  { label: 'Debit',               color: 'var(--acc-debit)', types: ['debit'] },
+  { label: 'Credit cards',        color: 'var(--acc-card)', types: ['credit_card'] },
+  { label: 'Savings · Apartados', color: 'var(--acc-sav)', types: ['savings'] },
+  { label: 'Investments',         color: 'var(--acc-inv)', types: ['investment'] },
+  { label: 'Home equity',         color: 'var(--acc-home)', types: ['property', 'mortgage'], equity: true },
 ];
 function acctSubLine(a) {
   return [a.institution, a.last_updated ? `updated ${a.last_updated}` : 'never synced'].filter(Boolean).join(' · ');
@@ -3193,16 +3221,16 @@ async function loadBalances() {
       accts: live.filter(a => a.currency === BASE_CCY && g.types.includes(a.type)) })).filter(g => g.accts.length);
     const covered = new Set(groups.flatMap(g => g.accts.map(a => a.id)));
     const strays  = live.filter(a => a.currency === BASE_CCY && !covered.has(a.id));
-    if (strays.length) groups.push({ label: 'Other', color: 'light-dark(#475569,#9fb0c8)', currency: BASE_CCY, accts: strays });
+    if (strays.length) groups.push({ label: 'Other', color: 'var(--acc-other)', currency: BASE_CCY, accts: strays });
     [...new Set(live.filter(a => a.currency !== BASE_CCY).map(a => a.currency))].forEach(ccy =>
-      groups.push({ label: ccy === 'MXN' ? 'Pesos' : ccy, color: 'light-dark(#475569,#9fb0c8)', currency: ccy, separate: true,
+      groups.push({ label: ccy === 'MXN' ? 'Pesos' : ccy, color: 'var(--acc-other)', currency: ccy, separate: true,
                     accts: live.filter(a => a.currency === ccy) }));
     const eurCards = groups.filter(g => !g.separate).map(g => acctGroupCard(g, histBal, colMks)).join('');
     // other currencies: Now only (their wider amounts would push Now off-screen on a phone)
     const sepCards = groups.filter(g =>  g.separate).map(g => acctGroupCard(g, histBal, [])).join('');
     // Managed for others (Settings → Appearance switch): own card per currency, own total, after Pesos; never in net worth.
     const mgdCards = !showManagedOn() ? '' : [...new Set(MANAGED_ACCTS.map(a => a.currency))].map(ccy =>
-      acctGroupCard({ label: 'Managed for others', color: 'light-dark(#475569,#9fb0c8)', currency: ccy, separate: true,
+      acctGroupCard({ label: 'Managed for others', color: 'var(--acc-other)', currency: ccy, separate: true,
                       accts: MANAGED_ACCTS.filter(a => a.currency === ccy) }, histBal, [])).join('');
     const groupCards = eurCards + (sepCards ? `<div class="section-label">Other currencies · own totals, not in net worth</div>${sepCards}` : '')
       + (mgdCards ? `<div class="section-label">Managed for others · not in net worth</div>${mgdCards}` : '');
@@ -3365,8 +3393,8 @@ async function loadTransactions(quiet) {   // quiet: redraw over what is there (
       : `${PILL};background:transparent;border-color:var(--border);color:var(--muted)`;
     const typepills = `
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
-        <button onclick="toggleTxType('Income')"   style="${pillStyle('Income',  'var(--green)')}">Income</button>
-        <button onclick="toggleTxType('Expense')"  style="${pillStyle('Expense', 'var(--red)')}">Expenses</button>
+        <button onclick="toggleTxType('Income')"   style="${pillStyle('Income',  'var(--income)')}">Income</button>
+        <button onclick="toggleTxType('Expense')"  style="${pillStyle('Expense', 'var(--spend)')}">Expenses</button>
         <button onclick="toggleTxType('Transfer')" style="${pillStyle('Transfer','var(--purple)')}">Transfers</button>
         ${txTypes.length || txCatF || txAcctF
           ? `<button onclick="txTypes=[];txCatF='';txAcctF='';loadTransactions()" style="${PILL};background:transparent;border-color:var(--border);color:var(--muted);margin-left:auto">✕ Clear</button>`
@@ -3397,7 +3425,7 @@ async function loadTransactions(quiet) {   // quiet: redraw over what is there (
     const rows = txs.map(r => {
       const isInc   = r.type === 'Income';
       const isTrans = r.type === 'Transfer';
-      const barC = isInc ? 'var(--green)' : isTrans ? '#8b5cf6' : 'var(--red)';
+      const barC = isInc ? 'var(--income)' : isTrans ? 'var(--trf)' : 'var(--spend)';
       const amtC = barC;
       const sign = isInc ? '+' : isTrans ? '' : '-';
 
@@ -3410,7 +3438,7 @@ async function loadTransactions(quiet) {   // quiet: redraw over what is there (
       const acctShort = !isTrans ? (ACCT_SHORT[r.from_account] || r.from_account || '—') : '';
 
       const badgeLbl = isInc ? 'INC' : isTrans ? 'TRF' : 'EXP';
-      const badgeBg  = isInc ? 'rgba(5,150,105,0.13)' : isTrans ? 'rgba(139,92,246,0.13)' : 'rgba(220,38,38,0.13)';
+      const badgeBg  = isInc ? 'var(--badge-income)' : isTrans ? 'var(--badge-trf)' : 'var(--badge-spend)';
 
       const label = `Edit ${catLabel}, ${sign}${fmt(+r.amount, 2, r.currency)}, ${dayNum} ${monAbbr}${acctShort ? ', ' + acctShort : ''}${subLabel ? ', ' + subLabel : ''}`;
 
@@ -3442,8 +3470,8 @@ async function loadTransactions(quiet) {   // quiet: redraw over what is there (
       </div>
       ${stripe}
       <div class="mv-tiles" id="txTiles" style="margin-bottom:${flowA.interest || flowA.market ? 4 : 12}px">
-        <div class="kpi mv-t"><div class="kpi-label">Cash income</div><div class="kpi-value green">${fmt(cashIncomeTx,0)}</div></div>
-        <div class="kpi mv-t"><div class="kpi-label">Spent</div><div class="kpi-value red">${fmt(flowA.spend,0)}</div><div class="mv-sub">${fmt(spentAll,0)} with mortgage</div></div>
+        <div class="kpi mv-t"><div class="kpi-label">Cash income</div><div class="kpi-value green income">${fmt(cashIncomeTx,0)}</div></div>
+        <div class="kpi mv-t"><div class="kpi-label">Spent</div><div class="kpi-value red spend">${fmt(flowA.spend,0)}</div><div class="mv-sub">${fmt(spentAll,0)} with mortgage</div></div>
         <div class="kpi mv-t"><div class="kpi-label">Net</div><div class="kpi-value ${net>=0?'green':'red'}">${fmt(net,0)}</div></div>
       </div>
       ${flowA.interest || flowA.market ? `<div class="mv-sub" id="txIM" style="text-align:center;margin:0 0 12px">${[flowA.interest ? `Interest ${fmt(flowA.interest,0)}` : '', flowA.market ? `Market <span style="${flowA.market < 0 ? 'color:var(--red)' : ''}">${fmt(flowA.market,0)}</span>` : ''].filter(Boolean).join(' · ')}</div>` : ''}
@@ -3480,9 +3508,9 @@ async function loadTransactions(quiet) {   // quiet: redraw over what is there (
               <span style="font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted)"><span id="txSelHead">Selection · ${txs.length} ${txs.length === 1 ? 'entry' : 'entries'}</span></span>
               <span style="font-size:var(--fs-2xs);color:var(--muted)">${ctxParts.join(' · ')}</span>
             </div>
-            ${fFlow.spend ? line('Spending', fFlow.spend, 'var(--red)', '-') : ''}
-            ${fFlow.mortgage ? line('Mortgage', fFlow.mortgage, 'var(--red)', '-') : ''}
-            ${fFlow.cash ? line('Income', fFlow.cash, 'var(--green)', '+') : ''}
+            ${fFlow.spend ? line('Spending', fFlow.spend, 'var(--spend)', '-') : ''}
+            ${fFlow.mortgage ? line('Mortgage', fFlow.mortgage, 'var(--spend)', '-') : ''}
+            ${fFlow.cash ? line('Income', fFlow.cash, 'var(--income)', '+') : ''}
             ${fFlow.interest ? line('Interest', Math.abs(fFlow.interest), fFlow.interest < 0 ? 'var(--red)' : 'var(--teal)', fFlow.interest < 0 ? '-' : '+') : ''}
             ${fFlow.market ? line('Market', Math.abs(fFlow.market), fFlow.market < 0 ? 'var(--red)' : 'var(--teal)', fFlow.market < 0 ? '-' : '+') : ''}
             ${fTrf ? line('Transfers', fTrf, 'var(--purple)', '') : ''}
@@ -3954,7 +3982,7 @@ function setBudView(v) { budView = v === 'year' ? 'year' : 'month'; loadBudget()
 const BUD_COLOR = { over: 'var(--red)', amber: 'var(--yellow)', warn: 'var(--yellow)', ok: 'var(--green)', none: 'var(--muted)' };
 const BUD_BTN = 'background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:var(--fs-xs);padding:4px 8px;min-height:36px;font-family:var(--font);white-space:nowrap';
 const budQ = c => escHtml(String(c).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));   // goes inside onclick="…('…')": JS-escape, then HTML-escape
-const budBar = (ratio, col) => `<div style="margin-top:4px;background:var(--border);border-radius:3px;height:4px;overflow:hidden"><div style="width:${Math.min(Math.max(ratio, 0), 1) * 100}%;height:100%;background:${col}"></div></div>`;
+const budBar = (ratio, col) => `<div style="margin-top:4px;background:var(--border);border-radius:3px;height:4px;overflow:hidden"><div style="width:${Math.min(Math.max(ratio, 0), 1) * 100}%;height:100%;background:${col === 'var(--green)' ? 'var(--bar-ok)' : col}"></div></div>`;
 const budDiffText = d => d >= 0 ? `≈ ${fmt(d, 0)} under plan` : `≈ ${fmt(-d, 0)} over plan`;
 async function loadBudget() {
   const el = document.getElementById('budContent');
@@ -4380,7 +4408,7 @@ function rwRenderDyn() {
   const t = V.target, p = V.pace;
   const months = r => (r.capped ? RW_MAX + '+' : r.lasts) + (r.lasts === 1 ? ' month' : ' months');
   const until = r => r.capped ? '10+ years' : r.untilMk ? 'until ' + rwMon(r.untilMk) : 'not next month';
-  const bg = { red: '#dc2626', amber: '#d97706', '': '' }[V.tone];
+  const bg = V.tone ? cssColor('--tone-' + V.tone) : '';
   hero.innerHTML = `<div class="hero-card" id="rwHeroCard" data-tone="${V.tone || 'normal'}" style="${bg ? 'background:' + bg : ''}">
       <div class="rw-head"><div class="hero-label" style="margin:0">Money lasts</div>
         <div class="rw-sw" role="group" aria-label="Scenario">${[['base', 'Base'], ['cautious', 'Cautious']].map(([v, l]) => `<button type="button" data-scen="${v}" class="${sc === v ? 'on' : ''}" aria-pressed="${sc === v}" onclick="rwSet('scen','${v}')">${l}</button>`).join('')}</div>
@@ -4431,7 +4459,7 @@ function rwDrawCharts(V) {
   const D = RW.d, c1 = document.getElementById('runwayCanvas'), c2 = document.getElementById('rwActualCanvas');
   if (runwayChart) { runwayChart.destroy(); runwayChart = null; }
   if (rwActualChart) { rwActualChart.destroy(); rwActualChart = null; }
-  const grid = { color: 'rgba(0,0,0,0.05)' }, leg = { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 }, padding: 10 } };
+  const grid = { color: cssColor('--ch-grid-rw') }, leg = { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 }, padding: 10 } };
   const xs = { grid: { display: false }, ticks: { font: { size: 9 }, maxTicksLimit: 8, maxRotation: 0 } };
   // Chart 1 (19c): one 'Today' point, then the months from the one after today at target and at recent pace; only the first withdrawal gets a marker.
   const tr = V.target.rows, pr = V.pace.rows, nf = Math.max(tr.length, pr.length);
@@ -4443,8 +4471,8 @@ function rwDrawCharts(V) {
   const line = (label, color, data, extra = {}) => ({ label, data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.15, fill: false, spanGaps: true, ...extra });
   if (c1) runwayChart = new Chart(c1, {
     type: 'line',
-    data: { labels, datasets: [line('At target', '#3b82f6', atT, { pointRadius: atT.map((_, i) => i === 0 ? 4 : 0) }), line('At recent pace', '#d97706', atP, { borderDash: [5, 4] }),
-      line('First withdrawal', '#059669', wd, { showLine: false, pointRadius: 6, pointHoverRadius: 8 })] },
+    data: { labels, datasets: [line('At target', cssColor('--ch-target'), atT, { pointRadius: atT.map((_, i) => i === 0 ? 4 : 0) }), line('At recent pace', cssColor('--ch-pace'), atP, { borderDash: [5, 4] }),
+      line('First withdrawal', cssColor('--ch-first'), wd, { showLine: false, pointRadius: 6, pointHoverRadius: 8 })] },
     options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
       plugins: { legend: leg, tooltip: { callbacks: { label: c => c.raw == null ? null : ` ${c.dataset.label}: ${fmt(c.raw, 0)}` } } },
       scales: { x: xs, y: { grid, ticks: { font: { size: 9 }, callback: axisTick } } } }
@@ -4458,9 +4486,9 @@ function rwDrawCharts(V) {
   if (c2) rwActualChart = new Chart(c2, {
     type: 'bar',
     data: { labels: lab2, datasets: [
-      { type: 'bar', label: 'Mortgage', data: mort, stack: 's', backgroundColor: mort.map((_, i) => isF(i) ? 'rgba(30,58,138,0.35)' : '#1e3a8a'), order: 2 },
-      { type: 'bar', label: 'Spending', data: spend, stack: 's', backgroundColor: spend.map((_, i) => isF(i) ? 'rgba(59,130,246,0.35)' : '#3b82f6'), order: 2 },
-      { type: 'line', label: 'Target', data: tline, borderColor: '#d97706', backgroundColor: '#d97706', borderWidth: 2, pointRadius: 0, stepped: false, order: 1 }] },
+      { type: 'bar', label: 'Mortgage', data: mort, stack: 's', backgroundColor: mort.map((_, i) => isF(i) ? cssColor('--ch-rw-mtg-next') : cssColor('--ch-rw-mtg')), order: 2 },
+      { type: 'bar', label: 'Spending', data: spend, stack: 's', backgroundColor: spend.map((_, i) => isF(i) ? cssColor('--ch-rw-spend-next') : cssColor('--ch-rw-spend')), order: 2 },
+      { type: 'line', label: 'Target', data: tline, borderColor: cssColor('--ch-line'), backgroundColor: cssColor('--ch-line'), borderWidth: 2, pointRadius: 0, stepped: false, order: 1 }] },
     options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
       plugins: { legend: leg, tooltip: { callbacks: { label: c => c.dataset.label === 'Target' ? ` Target: ${fmt(D.target, 0)} (+ mortgage line)` : ` ${c.dataset.label}: ${fmt(c.raw, 0)}` } } },
       scales: { x: { ...xs, stacked: true }, y: { stacked: true, grid, ticks: { font: { size: 9 }, callback: axisTick } } } }
@@ -4717,8 +4745,8 @@ async function loadMortgage() {
       const isCur = mk === todayMk;
       return `<tr${isCur ? ' style="background:var(--accent)10"' : ''}>
         <td style="${TDL};font-weight:${isCur?'700':'400'}">${mk}${isCur ? ' <span style="font-size:var(--fs-2xs);color:var(--accent-text)">now</span>' : ''}</td>
-        <td style="${TD};color:var(--red)">${i > 0 ? fmt(i,2) : '—'}</td>
-        <td style="${TD};color:var(--green)">${p > 0 ? fmt(p,2) : '—'}</td>
+        <td style="${TD};color:var(--spend)">${i > 0 ? fmt(i,2) : '—'}</td>
+        <td style="${TD};color:var(--income)">${p > 0 ? fmt(p,2) : '—'}</td>
         <td style="${TD}">${fmt(i+p,2)}</td>
         <td style="${TD};color:var(--muted)">${fmt(bal,2)}</td>
       </tr>`;
@@ -4734,8 +4762,8 @@ async function loadMortgage() {
     const projRows = futureRows.map(r => `
       <tr style="opacity:0.65">
         <td style="${TDL};font-style:italic">${r.mk}</td>
-        <td style="${TD};color:var(--red)">${fmt(r.i,2)}</td>
-        <td style="${TD};color:var(--green)">${fmt(r.p,2)}</td>
+        <td style="${TD};color:var(--spend)">${fmt(r.i,2)}</td>
+        <td style="${TD};color:var(--income)">${fmt(r.p,2)}</td>
         <td style="${TD}">${fmt(r.i+r.p,2)}</td>
         <td style="${TD};color:var(--muted)">${fmt(r.bal,2)}</td>
       </tr>`).join('');
@@ -4744,7 +4772,7 @@ async function loadMortgage() {
       <div class="section-label">Property</div>
       <div class="kpi-row" style="margin-bottom:12px">
         <div class="kpi"><div class="kpi-label">House Value</div><div class="kpi-value">${fmt(houseVal,0)}</div></div>
-        <div class="kpi"><div class="kpi-label">Outstanding</div><div class="kpi-value red">${fmt(mtgBal,0)}</div></div>
+        <div class="kpi"><div class="kpi-label">Outstanding</div><div class="kpi-value red debt">${fmt(mtgBal,0)}</div></div>
         <div class="kpi"><div class="kpi-label">Equity</div><div class="kpi-value ${equity>=0?'green':'red'}">${fmt(equity,0)}</div></div>
       </div>
       <div class="card" style="margin-bottom:12px">
@@ -4777,22 +4805,22 @@ async function loadMortgage() {
       <div class="card" style="margin-bottom:12px">
         <div class="account-row">
           <div><div class="account-name">Interest</div><div class="account-updated">cost of borrowing</div></div>
-          <div class="account-balance red">${fmt(lastPay.i,2)}</div>
+          <div class="account-balance red spend">${fmt(lastPay.i,2)}</div>
         </div>
         <div class="account-row" style="border-bottom:none">
           <div><div class="account-name">Principal</div><div class="account-updated">balance reduction</div></div>
-          <div class="account-balance green">${fmt(lastPay.p,2)}</div>
+          <div class="account-balance green income">${fmt(lastPay.p,2)}</div>
         </div>
       </div>` : ''}
       <div class="section-label">YTD · ${activeYear}</div>
       <div class="card" style="margin-bottom:12px">
         <div class="account-row">
           <div><div class="account-name">Interest paid</div></div>
-          <div class="account-balance red">${ytdInt > 0 ? fmt(ytdInt,2) : '—'}</div>
+          <div class="account-balance red spend">${ytdInt > 0 ? fmt(ytdInt,2) : '—'}</div>
         </div>
         <div class="account-row">
           <div><div class="account-name">Principal paid</div></div>
-          <div class="account-balance green">${ytdPri > 0 ? fmt(ytdPri,2) : '—'}</div>
+          <div class="account-balance green income">${ytdPri > 0 ? fmt(ytdPri,2) : '—'}</div>
         </div>
         <div class="account-row" style="border-bottom:none">
           <div><div class="account-name" style="font-weight:700">Total payments</div></div>
@@ -5205,7 +5233,7 @@ function renderImportPreview(filename, total, newCount, balances) {
   const balRows = balances.map(b => `
     <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:var(--fs-base)">
       <span>${escHtml(b.name)}</span>
-      <span style="font-weight:600;${b.balance<0?'color:var(--red)':''}">${fmt(b.balance, 2, b.currency)}</span>
+      <span style="font-weight:600;${b.balance<0?'color:var(--neg)':''}">${fmt(b.balance, 2, b.currency)}</span>
     </div>`).join('');
 
   document.getElementById('importPreview').innerHTML = `
@@ -5319,7 +5347,7 @@ async function loadImportLog() {
           <div style="font-size:var(--fs-2xs);color:var(--muted)">${escHtml(a.last_updated || 'never updated')} · ${sub}</div>
         </div>
         <div style="display:flex;align-items:center;gap:10px">
-          <div style="font-size:var(--fs-base);font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'}">${fmt(Math.abs(bal),0)}</div>
+          <div style="font-size:var(--fs-base);font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--neg)':'var(--text)'}">${fmt(Math.abs(bal),0)}</div>
           <button onclick="switchTab('mortgage')"
             style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--accent);cursor:pointer;font-size:var(--fs-xs);padding:4px 8px;font-family:var(--font)">→ Mortgage</button>
         </div>
@@ -5470,8 +5498,8 @@ function catUseRank(cats, counts) {                     // most used first; ties
 let ACCT_USE = {};   // hand-typed expenses per account, same window
 let CAT_USE = { Expense: {}, Income: {} };   // worked out once per app start (loadCategoryMeta), so circles never jump while you enter things
 let CATS_SEEN = null;   // { Expense:Set, Income:Set } categories used per type
-const CAT_TONE = ['light-dark(#c2410c,#fb8c5a)', 'light-dark(#0e7490,#4cc3df)', 'light-dark(#6d28d9,#b197fc)'];   // CAT_GROUPS order
-const TONE_OTHER = 'light-dark(#475569,#9fb0c8)', TONE_INCOME = 'light-dark(#047857,#3dd6a3)';
+const CAT_TONE = ['var(--cat-1)', 'var(--cat-2)', 'var(--cat-3)'];   // CAT_GROUPS order
+const TONE_OTHER = 'var(--cat-other)', TONE_INCOME = 'var(--cat-income)';
 
 function lsGet(k)    { try { return localStorage.getItem(k); } catch(e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch(e) {} }
@@ -6219,7 +6247,14 @@ function runwayApply() {
   if (typeof navFade === 'function') navFade();
 }
 const themeMode = () => { const t = lsGet(THEME_KEY); return t === 'light' || t === 'dark' ? t : 'auto'; };
-function chartGrid() { return isDark() ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)'; }
+function chartGrid() { return cssColor('--ch-grid'); }
+// The colour a CSS variable resolves to right now (light / dark and the chosen look included): what a canvas can be given.
+function cssColor(name) {
+  const e = document.createElement('i');
+  e.hidden = true; e.style.color = `var(${name})`; document.documentElement.appendChild(e);
+  const v = getComputedStyle(e).color; e.remove();
+  return v;
+}
 function chartTheme() {   // charts follow the page's palette (called before every chart is built)
   if (!window.Chart || !Chart.defaults) return;
   Chart.defaults.color = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() || '#64748b';
