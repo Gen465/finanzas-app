@@ -4094,10 +4094,195 @@ async function bankLine(browser) {
   await ctx.close();
 }
 
+// ── Round 5: Settings → Appearance → Look (five skins: colours, type and shape only) ──
+const LOOK_IDS = ['current', 'a', 'b', 'c', 'd'];
+const LOOK_NOW = new Date(2026, 10, 15, 10, 0, 0);
+// Every screen of the app; visit(name, root) is called on each ('.app', or the open sheet)
+async function lookScreens(page, visit) {
+  const tab = async (t, sel) => { await page.click(`.nav-btn[data-tab="${t}"]`); await page.waitForSelector(sel); };
+  const see = async (name, root = '.app') => { await page.evaluate(() => document.fonts.ready); await page.mouse.move(0, 0); await page.waitForTimeout(450); await visit(name, root); };
+  const closeSheet = async () => { await page.click('.sheet-x'); await page.waitForFunction(() => !document.getElementById('sheet').classList.contains('open')); await page.waitForTimeout(300); };
+  await see('add');
+  await page.click('#addContent .cat >> nth=0'); await page.waitForSelector('#sheet.open'); await see('entry', '#sheet'); await closeSheet();
+  await tab('dashboard', '#mvBanner'); await page.evaluate(() => document.querySelectorAll('#dashContent details').forEach(d => { d.open = true; })); await see('month');
+  await page.click('.view-btn:text-is("Year")'); await page.waitForSelector('#yrCashFlow'); await see('year');
+  await page.click('.view-btn:has-text("Wealth")'); await page.waitForSelector('#wealthCombined'); await see('wealth');
+  await tab('transactions', '.tx-row'); await see('activity');
+  await page.click('.tx-row >> nth=0'); await page.waitForSelector('#sheet.open'); await see('edit', '#sheet'); await closeSheet();
+  await tab('budget', '#budMonthLabel'); await see('budget');
+  await page.click('#budSwitch [data-bv="year"]'); await page.waitForSelector('#budYearLabel'); await see('budget year');
+  await openInbox(page); await see('inbox');
+  await tab('balances', '#balContent .hero-card'); await see('balances');
+  await tab('runway', '#rwHeroCard'); await see('runway');
+  await tab('mortgage', '#mtgContent .kpi'); await see('mortgage');
+  await tab('settings', '#secCard'); await page.waitForSelector('#recEditor .rec-new'); await see('settings');
+}
+// What is on the screen: its text, every text under 4.5:1 against what is behind it, what sticks out, how far things scroll sideways, button sizes
+const lookMeasure = (page, root, contrast) => page.evaluate(([root, contrast]) => {
+  const top = document.querySelector(root);
+  const cv = document.createElement('canvas'); cv.width = cv.height = 1;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  const rgba = c => { g.clearRect(0, 0, 1, 1); g.fillStyle = '#000'; g.fillStyle = c; g.fillRect(0, 0, 1, 1); const d = g.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const over = (f, b) => [0, 1, 2].map(i => f[i] * f[3] + b[i] * (1 - f[3]));
+  const lum = c => { const [r, gg, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * gg + 0.0722 * b; };
+  const behind = el => {   // the colour under an element: its own and its ancestors' fills, painted from the page up
+    const fills = [];
+    for (let p = el; p; p = p.parentElement) { const c = rgba(getComputedStyle(p).backgroundColor); if (c[3] > 0) fills.push(c); if (c[3] === 1) break; }
+    let out = rgba(getComputedStyle(document.body).backgroundColor).slice(0, 3);
+    for (let i = fills.length - 1; i >= 0; i--) out = over(fills[i], out);
+    return out;
+  };
+  const shown = el => { for (let p = el; p; p = p.parentElement) { const s = getComputedStyle(p); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity === 0) return false; }
+    const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
+  const low = [];
+  if (contrast) {
+    top.querySelectorAll('*').forEach(el => {
+      const field = el.matches('input:not([type=checkbox]):not([type=file]), select, textarea');
+      const own = field ? (el.value || el.placeholder || '') : [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+      if (!/[\p{L}\p{N}←→‹›✕✓+−-]/u.test(own) || el.tagName === 'OPTION' || el.closest('svg') || el.closest(':disabled') || !shown(el)) return;
+      if (el.closest('details:not([open])') && !el.closest('summary')) return;
+      const cs = getComputedStyle(el), bg = behind(el);
+      let alpha = 1; for (let p = el; p; p = p.parentElement) alpha *= +getComputedStyle(p).opacity;
+      const fg = rgba(field && !el.value && el.placeholder ? getComputedStyle(el, '::placeholder').color : cs.color); fg[3] *= alpha;
+      const a = lum(over(fg, bg)), b = lum(bg), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      if (ratio < 4.5) low.push(`${own.slice(0, 24)} [${el.tagName}.${el.className}] ${ratio.toFixed(2)}`);
+    });
+  }
+  const W = window.innerWidth, out = [], scroll = [];
+  const inScroller = el => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX)) return true; return false; };
+  top.querySelectorAll('*').forEach(el => {
+    if (el.closest('svg') && el.tagName !== 'svg') return;
+    if (!shown(el)) return;
+    const r = el.getBoundingClientRect();
+    if ((r.right > W + 1 || r.left < -1) && !inScroller(el) && getComputedStyle(el).position !== 'fixed') out.push(el.tagName + '.' + el.className);
+    if (/auto|scroll/.test(getComputedStyle(el).overflowX) && el.tagName !== 'MAIN') scroll.push(Math.max(0, el.scrollWidth - el.clientWidth));
+  });
+  const buttons = [...top.querySelectorAll('button')].filter(shown).map(b => { const r = b.getBoundingClientRect(); return { name: (b.getAttribute('aria-label') || b.textContent).replace(/\s+/g, ' ').trim().slice(0, 40), w: r.width, h: r.height }; });
+  return { text: top.innerText.replace(/\s+/g, ' ').trim(), low: [...new Set(low)], out, scroll, page: document.documentElement.scrollWidth, buttons };
+}, [root, contrast]);
+
+async function looks(browser) {
+  console.log('\n— Round 5: Look (Settings → Appearance)');
+  {
+    const { page, ctx, errors } = await newPage(browser, { now: LOOK_NOW, colorScheme: 'light' });
+    // what <html> carries when <body> first exists = before the first paint
+    await ctx.addInitScript(() => new MutationObserver((m, o) => { if (document.body) { window.__atBody = document.documentElement.dataset.look || 'none'; o.disconnect(); } }).observe(document, { childList: true, subtree: true }));
+    const settings = async () => { await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#lookSeg'); };
+    const state = () => page.evaluate(() => ({ look: document.documentElement.dataset.look || 'none', stored: localStorage.getItem('fin.look'), at: window.__atBody,
+      on: [...document.querySelectorAll('#lookSeg button')].filter(b => b.getAttribute('aria-pressed') === 'true' && b.classList.contains('on')).map(b => b.dataset.lookSet).join(),
+      meta: [...document.querySelectorAll('meta[name="theme-color"]')].map(m => m.content).join(), fonts: [...document.querySelectorAll('link[id^="lookFont-"]')].map(l => l.getAttribute('href')).join(),
+      bg: getComputedStyle(document.body).backgroundColor }));
+    await page.waitForSelector('#addContent .cat-grid'); await page.reload(); await page.waitForSelector('#addContent .cat-grid'); await settings();
+    let s = await state();
+    ok(s.look === 'none' && s.on === 'current' && s.fonts === '' && s.meta === '#1e40af,#2f5fd6', 'starts on Current: no data-look, no font file, today\'s header colours');
+    ok((await page.$$eval('#lookSeg button', b => b.map(x => x.textContent.trim() + ':' + (x.getBoundingClientRect().height >= 44)).join())) === 'Current:true,Quiet:true,Control room:true,The Monthly:true,Combined:true', 'five choices, one per row, at least 44 px high');
+    ok(/Changes colours and type only\. Saved on this device\./.test(await page.textContent('#lookBox')), 'the line of help');
+    const META = { a: '#ffffff,#0f1112', b: '#0b3b43,#0b2d33', c: '#2a1030,#2b1532', d: '#ffffff,#0a1a1d' }, FONT = { a: 'a', b: 'b', c: 'c', d: 'b' };
+    for (const id of ['a', 'b', 'c', 'd']) {
+      await page.click(`#lookSeg [data-look-set="${id}"]`);
+      s = await state();
+      ok(s.look === id && s.on === id && s.stored === id && s.meta === META[id] && s.fonts.includes(`fonts/fonts-${FONT[id]}.css`), `${id}: chosen at once, pressed, remembered, header colour and font (${JSON.stringify(s)})`);
+      await page.reload(); await page.waitForSelector('#addContent .cat-grid');
+      s = await state();
+      ok(s.look === id && s.at === id && s.fonts === `fonts/fonts-${FONT[id]}.css`, `${id}: kept after a reload, set before <body>, only its font file`);
+      await settings();
+      await page.click('#themeSeg [data-theme-set="dark"]'); const dark = await state();
+      await page.click('#themeSeg [data-theme-set="light"]'); const light = await state();
+      await page.click('#themeSeg [data-theme-set="auto"]');
+      ok(dark.look === id && light.look === id && dark.bg !== light.bg && dark.meta === `${META[id].split(',')[1]},${META[id].split(',')[1]}` && light.meta === `${META[id].split(',')[0]},${META[id].split(',')[0]}`, `${id}: stays through Dark and Light, each with its own colours`);
+    }
+    ok(await page.evaluate(() => document.fonts.check('600 16px Geist') && document.fonts.check('600 16px Serif4')), 'the fonts load (within the Content-Security-Policy)');
+    await page.focus('#lookSeg [data-look-set="a"]'); await page.keyboard.press('Enter'); const byEnter = (await state()).look;
+    await page.keyboard.press('Tab'); await page.keyboard.press('Space');
+    ok(byEnter === 'a' && (await state()).look === 'b', 'keyboard: Enter and Space choose, Tab moves on');
+    await page.click('#lookSeg [data-look-set="current"]');
+    s = await state();
+    ok(s.look === 'none' && s.stored === null && s.meta === '#1e40af,#2f5fd6', 'Current again: attribute and stored value gone');
+    for (const bad of ['zz', 'constructor', '']) {
+      await page.evaluate(v => localStorage.setItem('fin.look', v), bad); await page.reload(); await page.waitForSelector('#addContent .cat-grid'); await settings();
+      s = await state();
+      ok(s.look === 'none' && s.at === 'none' && s.on === 'current', `a stored value of "${bad}" falls back to Current`);
+    }
+    // charts take the new colours as soon as the look changes
+    await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('#dailyCanvas'); await settle(page);
+    const colour = () => page.evaluate(() => dailyChart && dailyChart.config.data.datasets[0].backgroundColor);
+    const before = await colour();
+    await page.evaluate(() => lookApply('c')); await page.waitForFunction(b => dailyChart && dailyChart.config.data.datasets[0].backgroundColor !== b, before);
+    const inC = await colour();
+    await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForFunction(b => dailyChart && dailyChart.config.data.datasets[0].backgroundColor !== b, inC);
+    await page.evaluate(() => lookApply('current')); await page.emulateMedia({ colorScheme: 'light' }); await page.waitForFunction(b => dailyChart && dailyChart.config.data.datasets[0].backgroundColor === b, before);
+    ok(before !== inC, `a chart on screen is redrawn on a change of look, and of phone theme under a look (${before} → ${inC})`);
+    ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+    await ctx.close();
+  }
+  // every screen × every look × light / dark × phone / desktop
+  for (const width of [390, 1440]) for (const scheme of ['light', 'dark']) {
+    const run = async look => {
+      const { page, ctx, errors } = await newPage(browser, { now: LOOK_NOW, colorScheme: scheme, viewport: { width, height: width === 390 ? 844 : 900 }, hasTouch: width === 390, reducedMotion: 'reduce' });
+      await ctx.addInitScript(l => { if (l !== 'current') localStorage.setItem('fin.look', l); }, look);
+      await page.reload(); await page.waitForSelector('#addContent .cat-grid');
+      const seen = {};
+      await lookScreens(page, async (name, root) => { seen[name] = await lookMeasure(page, root, look !== 'current'); if (width === 390) await shot(page, `look-${look}-${scheme}-${name.replace(' ', '-')}`); });
+      return { look, seen, errors, ctx };
+    };
+    const [base, ...rest] = await Promise.all(LOOK_IDS.map(run));
+    await base.ctx.close();
+    for (const { look, seen, errors, ctx } of rest) {
+      const bad = { text: [], low: [], wide: [], small: [] };
+      for (const [name, m] of Object.entries(seen)) {
+        const c = base.seen[name];
+        if (m.text !== c.text) { let i = 0; while (m.text[i] === c.text[i]) i++; bad.text.push(`${name}: "${m.text.slice(i - 20, i + 40)}" / current "${c.text.slice(i - 20, i + 40)}"`); }
+        m.low.forEach(l => bad.low.push(`${name}: ${l}`));
+        if (m.out.some(o => !c.out.includes(o))) bad.wide.push(`${name}: off screen ${m.out.filter(o => !c.out.includes(o)).slice(0, 3)}`);
+        if (m.page > c.page) bad.wide.push(`${name}: page ${m.page} > ${c.page}`);
+        m.scroll.forEach((v, i) => { if (v > (c.scroll[i] || 0) + 1) bad.wide.push(`${name}: scroller ${i} by ${v} > ${c.scroll[i]}`); });
+        m.buttons.forEach((b, i) => { const o = c.buttons[i];   // a button as wide as its own words follows the font: down to a thumb (44 px) is not "smaller"
+          if (!o || o.name !== b.name) bad.small.push(`${name}: button ${i} is "${b.name}", current "${o && o.name}"`);
+          else if (b.h < o.h - 1.5 || (b.w < o.w - 1.5 && b.w < 44)) bad.small.push(`${name}: "${b.name}" ${Math.round(b.w)}×${Math.round(b.h)} < ${Math.round(o.w)}×${Math.round(o.h)}`); });
+      }
+      const tag = `${look} ${scheme} ${width}px`;
+      ok(Object.keys(seen).length === 14 && !bad.text.length, `${tag}: same text as Current on 14 screens${bad.text.length ? ' — ' + bad.text.slice(0, 3).join(' | ') : ''}`);
+      ok(!bad.low.length, `${tag}: no text under 4.5:1${bad.low.length ? ' — ' + bad.low.length + ': ' + bad.low.slice(0, 12).join(' | ') : ''}`);
+      ok(!bad.wide.length, `${tag}: nothing wider than in Current${bad.wide.length ? ' — ' + bad.wide.slice(0, 8).join(' | ') : ''}`);
+      ok(!bad.small.length, `${tag}: buttons not smaller than in Current${bad.small.length ? ' — ' + bad.small.length + ': ' + bad.small.slice(0, 10).join(' | ') : ''}`);
+      ok(errors.length === 0, `${tag}: no JS errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await ctx.close();
+    }
+  }
+  // the states the walk does not pass through: sign-in, toast and undo, menus, forms, the Runway sheet, the review queue, expected entries
+  for (const scheme of ['light', 'dark']) for (const look of LOOK_IDS.slice(1)) {
+    const low = [], errs = [];
+    const open = async (now, seed) => {
+      const p = await newPage(browser, { now, seed, colorScheme: scheme, reducedMotion: 'reduce' });
+      await p.ctx.addInitScript(l => localStorage.setItem('fin.look', l), look);
+      await p.page.reload(); await p.page.waitForSelector('#addContent .cat-grid');
+      return p;
+    };
+    const see = async (page, name, root) => { await page.evaluate(() => document.fonts.ready); await page.mouse.move(0, 0); await page.waitForTimeout(450); await shot(page, `look-${look}-${scheme}-x-${name}`); (await lookMeasure(page, root, true)).low.forEach(l => low.push(`${name}: ${l}`)); };
+    const done = async p => { errs.push(...p.errors); await p.ctx.close(); };
+    let p = await open(NOW_RQ, seedReconWorld), page = p.page;
+    await page.evaluate(() => { toast('A message'); showUndo('Entry saved', 'x'); }); await page.waitForTimeout(400); await see(page, 'toast', '#toast'); await see(page, 'undo', '#undoBar');
+    await openInbox(page); await page.click('#rqBox .rq-run'); await page.waitForSelector('.rq-card'); await page.waitForFunction(() => !document.querySelector('.rq-run').disabled);
+    await page.evaluate(() => { hideUndo(); document.getElementById('toast').classList.remove('show'); document.querySelectorAll('#inboxContent details').forEach(d => { d.open = true; }); }); await see(page, 'review', '.app');
+    await page.click('.nav-btn[data-tab="settings"]'); await openAccounts(page); await see(page, 'accounts', '.app');
+    await page.click('#acctEditor [data-edit="a-deb1"]'); await page.waitForSelector('#aeName'); await see(page, 'account', '.app');
+    await page.click('.nav-btn[data-tab="dashboard"]'); await page.waitForSelector('#mvBanner'); await page.click('#yearBtn'); await see(page, 'year-menu', '#yearMenu'); await page.click('#yearBtn');
+    await page.click('.nav-btn[data-tab="runway"]'); await page.waitForSelector('#rwGear'); await page.click('#rwGear'); await page.waitForSelector('#rwSheet.open'); await see(page, 'runway-sheet', '#rwSheet');
+    await page.evaluate(() => { document.body.classList.add('locked'); showLogin(); }); await see(page, 'sign-in', '#authGate');
+    await done(p);
+    p = await open(NOW_GEN, seedGen); page = p.page;
+    await page.click('.nav-btn[data-tab="transactions"]'); await page.waitForSelector('#exCard'); await see(page, 'expected', '.app');
+    await page.click('.nav-btn[data-tab="settings"]'); await page.waitForSelector('#recNew'); await see(page, 'rules', '.app');
+    await page.click('#recNew'); await page.waitForSelector('.rec-form'); await see(page, 'rule-form', '.app');
+    await done(p);
+    ok(!low.length && !errs.length, `${look} ${scheme}: sign-in, toasts, forms, review queue and expected entries stay readable${low.length ? ' — ' + low.length + ': ' + [...new Set(low)].slice(0, 12).join(' | ') : ''}${errs.length ? ' — ' + errs.join(' | ') : ''}`);
+  }
+}
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
-  const suites = { round4, openingYear, typedAmounts, newDay, yearButton, step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, round2, editEntry, bankLine, offlineShell, ...(globalThis.EXTRA_SUITES || {}) };
+  const suites = { round4, openingYear, typedAmounts, newDay, yearButton, step1, step2, step3, recurringUI, generation, expectedUI, neverCounted, importDedup, pagedReads, bankAccounts, inbox, inboxAbn, inboxFiled, inboxDesktopImport, inboxReparseOneDrive, reconQueue, balanceCheck, proposalsNeverCount, mortgageSplit, inboxLayout, appearance, addScreen, tabOrder, settingsLayout, pageClip, accountPage, yearSources, monthView, activityTab, flexGroups, budgetPlan, plannedBills, runwayV2, yearTables, wealthView, finaxCard, valueUpdate, managedAccounts, dbAsleep, tabs, reduced, scriptsLazy, xssSweep, balanceGaps, round2, editEntry, bankLine, offlineShell, looks, ...(globalThis.EXTRA_SUITES || {}) };
   for (const [name, fn] of Object.entries(suites)) if (!only.length || only.includes(name)) {
     try { await fn(browser); } catch (e) { ok(false, `${name} crashed: ${e.message.split('\n')[0]}`); }
   }
