@@ -1152,6 +1152,13 @@
     /* narrower type must not make a control smaller */
     :root[data-look] .pk-row button { min-width:46px; }
     @media (min-width:600px) { :root[data-look] .cat .name { min-height:2.4em; } }
+    /* Balances on a phone: closer columns, so the looks' wider type never cuts more of "Now" than Current does */
+    @media (max-width:599px) { :root[data-look] .ov-table :is(td, th):not(:first-child) { padding-left:4px; }
+      :root[data-look] .ov-table :is(td, th):not(:last-child) { padding-right:4px; } }
+    /* the fonts of b, c and d can be wider than the phone's own: tighter table cells, so that no table gets wider than in Current */
+    @media (max-width:599px) { :root:is([data-look="b"], [data-look="c"], [data-look="d"]) :is(td, th) { letter-spacing:-0.02em !important; }
+      :root:is([data-look="b"], [data-look="c"], [data-look="d"]) :is(#tab-mortgage, #tab-dashboard) :is(td, th) { padding-left:4px !important; padding-right:4px !important; }
+      :root:is([data-look="b"], [data-look="c"], [data-look="d"]) #tab-runway :is(td, th) { padding-left:2px !important; padding-right:2px !important; } }
     :root[data-look="c"] .nav-btn { letter-spacing:0.02em; }
     /* the eye on the filled net worth card */
     :root[data-look="b"] .hero-card button[title="Hide/show"], :root[data-look="c"] .hero-card button[title="Hide/show"] { color:#fff !important; filter:grayscale(1) brightness(1.6); }
