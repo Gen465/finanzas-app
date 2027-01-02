@@ -10,7 +10,24 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
   <meta name="theme-color" content="#1e40af" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#2f5fd6" media="(prefers-color-scheme: dark)">
-  <script>try { var t = localStorage.getItem('fin.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
+  <script>
+  // Theme and look are set before the first paint. head = header colour (light, dark), for the phone's status bar.
+  var LOOKS = { current: { head: ['#1e40af', '#2f5fd6'] }, a: { head: ['#ffffff', '#0f1112'], font: 'a' }, b: { head: ['#0b3b43', '#0b2d33'], font: 'b' },
+    c: { head: ['#2a1030', '#2b1532'], font: 'c' }, d: { head: ['#ffffff', '#0a1a1d'], font: 'b' } };
+  function lookFont(id) {   // a font file is only fetched when its look is chosen (b and d share one)
+    var f = LOOKS[id].font; if (!f || document.getElementById('lookFont-' + f)) return;
+    var l = document.createElement('link'); l.id = 'lookFont-' + f; l.rel = 'stylesheet'; l.href = 'fonts/fonts-' + f + '.css'; document.head.appendChild(l);
+  }
+  function lookMeta(id, theme) {   // theme: 'light' | 'dark' | anything else = follow the phone
+    var h = LOOKS[id].head;
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.content = h[(theme === 'dark' || (theme !== 'light' && m.media.indexOf('dark') >= 0)) ? 1 : 0]; });
+  }
+  try {
+    var t = localStorage.getItem('fin.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    var k = localStorage.getItem('fin.look');
+    if (k && k !== 'current' && Object.prototype.hasOwnProperty.call(LOOKS, k)) { document.documentElement.dataset.look = k; lookFont(k); lookMeta(k, t); }
+  } catch (e) {}
+  </script>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -54,6 +71,31 @@
       --violet: light-dark(#7c3aed, #b197fc);   /* transfers */
       --teal: #06b6d4; --purple: #8b5cf6;       /* valuation / transfer accents */
       --accent-wash: rgba(30,64,175,0.04);
+      /* roles: ordinary spending / income / debt, apart from "over" (--red) and "ok" (--green) */
+      --spend: var(--red); --income: var(--green); --neg: var(--red); --bar-ok: var(--green);
+      --header-bg: var(--accent); --header-ink: white;
+      --hero-bg: var(--accent); --hero-ink: white;
+      --sw-bg: rgba(255,255,255,0.2); --sw-ink: #fff; --sw-on-bg: #fff; --sw-on-ink: #111827;
+      --tone-red: #dc2626; --tone-amber: #d97706;   /* Runway: hero fill and tile marks */
+      --heat-high: rgba(220,38,38,0.1); --heat-mid: rgba(217,119,6,0.1);
+      --dot-now: #f97316; --dot-now-bg: rgba(249,115,22,0.18);
+      --badge-income: rgba(5,150,105,0.13); --badge-trf: rgba(139,92,246,0.13); --badge-spend: rgba(220,38,38,0.13); --trf: #8b5cf6;
+      /* Dashboard net worth dots, Balances group colours, category group colours */
+      --nwg-cash: #3b82f6; --nwg-sav: #06b6d4; --nwg-inv: #059669; --nwg-eq: #8b5cf6; --nwg-fx: #64748b;
+      --acc-debit: light-dark(#1d4ed8,#7ea6ff); --acc-card: light-dark(#b45309,#f5a94d); --acc-sav: light-dark(#0e7490,#4cc3df);
+      --acc-inv: light-dark(#047857,#3dd6a3); --acc-home: light-dark(#6d28d9,#b197fc); --acc-other: light-dark(#475569,#9fb0c8);
+      --cat-1: light-dark(#c2410c,#fb8c5a); --cat-2: light-dark(#0e7490,#4cc3df); --cat-3: light-dark(#6d28d9,#b197fc);
+      --cat-other: light-dark(#475569,#9fb0c8); --cat-income: light-dark(#047857,#3dd6a3);
+      /* charts (read through cssColor: a canvas does not understand var()) */
+      --ch-grid: light-dark(rgba(0,0,0,0.05), rgba(255,255,255,0.08)); --ch-grid-rw: rgba(0,0,0,0.05); --ch-grid-daily: rgba(0,0,0,0.04);
+      --ch-value: #3b82f6; --ch-value-wash: rgba(59,130,246,0.1); --ch-putin: #f59e0b; --ch-loss: rgba(220,38,38,0.7);
+      --ch-interest: rgba(6,182,212,0.7); --ch-market: rgba(5,150,105,0.7);
+      --ch-income: rgba(5,150,105,0.75); --ch-mtg: rgba(153,27,27,0.85); --ch-spend: rgba(220,38,38,0.55);
+      --ch-nw: #8b5cf6; --ch-nw-wash: rgba(139,92,246,0.08);
+      --ch-cum-in: rgba(5,150,105,0.9); --ch-cum-in-wash: rgba(5,150,105,0.07); --ch-cum-out: rgba(220,38,38,0.8); --ch-cum-out-wash: rgba(220,38,38,0.07);
+      --ch-daily: rgba(59,130,246,0.45); --ch-budget: #f97316;
+      --ch-target: #3b82f6; --ch-pace: #d97706; --ch-first: #059669; --ch-line: #d97706;
+      --ch-rw-mtg: #1e3a8a; --ch-rw-mtg-next: rgba(30,58,138,0.35); --ch-rw-spend: #3b82f6; --ch-rw-spend-next: rgba(59,130,246,0.35);
       --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     }
     /* Appearance: Auto follows the phone; Light / Dark (Settings → Appearance) set data-theme on <html> */
@@ -101,8 +143,8 @@
 
     /* ── Header ── */
     header {
-      background: var(--accent);
-      color: white;
+      background: var(--header-bg);
+      color: var(--header-ink);
       padding: 16px 20px 12px;
       padding-top: calc(16px + env(safe-area-inset-top, 0px));
       position: sticky;
@@ -130,7 +172,7 @@
     .year-pill {
       background: var(--glass-18);
       border: 1px solid var(--glass-30);
-      color: white;
+      color: var(--header-ink);
       border-radius: 20px;
       padding: 4px 14px;
       font-size: var(--fs-sm);
@@ -275,6 +317,9 @@
     .yr-ret-sub { flex-basis: 100%; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
     .green { color: var(--green); }
     .red   { color: var(--red); }
+    .income { color: var(--income); }
+    .spend  { color: var(--spend); }
+    .debt   { color: var(--neg); }
     .blue  { color: var(--accent-2); }
 
     /* ── Section label ── */
@@ -311,11 +356,11 @@
 
     /* ── Net worth hero card ── */
     .hero-card {
-      background: var(--accent);
+      background: var(--hero-bg);
       border-radius: var(--radius);
       padding: 20px;
       margin-bottom: 12px;
-      color: white;
+      color: var(--hero-ink);
     }
     .hero-label {
       font-size: var(--fs-2xs);
@@ -389,7 +434,7 @@
       cursor: pointer; transition: opacity 0.15s; -webkit-tap-highlight-color: transparent;
     }
     .btn:active { opacity: 0.78; }
-    .btn-primary  { background: var(--accent); color: white; }
+    .btn-primary  { background: var(--accent); color: var(--on-accent); }
     .btn-secondary { background: var(--bg); border: 1px solid var(--border); color: var(--text); }
     .btn-block { width: 100%; margin-top: 10px; }
 
@@ -432,7 +477,7 @@
       cursor:pointer; background:var(--card); color:var(--muted);
       transition:all 0.15s; -webkit-tap-highlight-color:transparent;
     }
-    .view-btn.active { background:var(--accent); color:white; border-color:var(--accent); }
+    .view-btn.active { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
 
     /* ── Month nav ── */
     .month-nav {
@@ -534,20 +579,20 @@
     /* ── Runway (item 19) ── */
     .rw-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
     .rw-gear { width:36px; height:36px; border-radius:50%; border:none; background:var(--bg); color:var(--muted); font-size:var(--fs-md); cursor:pointer; }
-    .rw-sw { display:inline-flex; background:rgba(255,255,255,0.2); border-radius:999px; padding:2px; margin-left:auto; margin-right:8px; }
-    .rw-sw button { border:none; background:none; color:#fff; font:inherit; font-size:var(--fs-xs); font-weight:600; padding:5px 12px; border-radius:999px; cursor:pointer; min-height:30px; }
-    .rw-sw button.on { background:#fff; color:#111827; }
+    .rw-sw { display:inline-flex; background:var(--sw-bg); border-radius:999px; padding:2px; margin-left:auto; margin-right:8px; }
+    .rw-sw button { border:none; background:none; color:var(--sw-ink); font:inherit; font-size:var(--fs-xs); font-weight:600; padding:5px 12px; border-radius:999px; cursor:pointer; min-height:30px; }
+    .rw-sw button.on { background:var(--sw-on-bg); color:var(--sw-on-ink); }
     .rw-line { font-size:var(--fs-sm); margin-top:6px; line-height:1.4; }
     .rw-mut { color:var(--muted); font-size:var(--fs-xs); }
     .rw-fixed { font-size:var(--fs-sm); color:var(--muted); margin:-2px 0 6px; font-variant-numeric:tabular-nums; }
     .rw-total { color:var(--text); font-weight:700; margin-bottom:12px; }
     .rw-tiles { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; margin-top:4px; }
     .rw-tile { border:1.5px solid var(--border); border-radius:12px; padding:8px 6px; text-align:center; min-width:0; background:var(--card); }
-    .rw-tile[data-tone="red"] { border-color:#dc2626; } .rw-tile[data-tone="amber"] { border-color:#d97706; }
+    .rw-tile[data-tone="red"] { border-color:var(--tone-red); } .rw-tile[data-tone="amber"] { border-color:var(--tone-amber); }
     .rw-tile-h { font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; color:var(--muted); }
     .rw-tile-p { font-size:var(--fs-sm); font-weight:600; font-variant-numeric:tabular-nums; margin-top:2px; } .rw-tile-p small { color:var(--muted); font-weight:400; }
     .rw-tile-r { font-size:var(--fs-md); font-weight:800; margin-top:4px; }
-    .rw-tile[data-tone="red"] .rw-tile-r { color:#dc2626; } .rw-tile[data-tone="amber"] .rw-tile-r { color:#d97706; }
+    .rw-tile[data-tone="red"] .rw-tile-r { color:var(--tone-red); } .rw-tile[data-tone="amber"] .rw-tile-r { color:var(--tone-amber); }
     .rw-tile-u, .rw-tile-n { font-size:var(--fs-2xs); color:var(--muted); margin-top:2px; line-height:1.3; }
     .rw-link { border:none; background:none; color:var(--accent); font:inherit; font-size:var(--fs-xs); text-decoration:underline; cursor:pointer; padding:4px 0 4px 6px; }
     .rw-link[hidden] { display:none; }
@@ -637,7 +682,7 @@
       background:color-mix(in srgb, var(--c) 9%, var(--card)); border-bottom:1px solid color-mix(in srgb, var(--c) 20%, var(--card));
       font-size:var(--fs-xs); font-weight:700; text-transform:uppercase; letter-spacing:0.07em; color:var(--c); }
     .ov-total { font-size:var(--fs-base); letter-spacing:0; text-transform:none; font-variant-numeric:tabular-nums; }
-    .ov-total.neg, .ov-now.neg, .ov-num.neg, .ov-td.neg { color:var(--red); }
+    .ov-total.neg, .ov-now.neg, .ov-num.neg, .ov-td.neg { color:var(--neg); }
     .ov-name { font-size:var(--fs-sm); font-weight:600; color:var(--text); }
     .ov-sub { font-size:var(--fs-2xs); font-weight:400; color:var(--muted); margin-top:1px; }
     .ov-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; border-top:1px solid var(--border); }
@@ -712,7 +757,7 @@
     .rec-main > span:first-child { min-width:0; }
     .rec-main .ae-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .rec-amt { font-size:var(--fs-base); font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
-    .rec-amt.inc { color:var(--green); } .rec-amt.trf { color:var(--violet); }
+    .rec-amt.inc { color:var(--income); } .rec-amt.trf { color:var(--violet); }
     .rec-row.paused .ae-name, .rec-row.paused .rec-amt { color:var(--muted); }
     .rec-tag { display:inline-block; font-size:var(--fs-2xs); font-weight:700; letter-spacing:0.05em; text-transform:uppercase;
       padding:1px 6px; border-radius:4px; background:var(--yellow-light); color:var(--yellow); margin-left:6px; vertical-align:1px; }
@@ -932,6 +977,223 @@
   .db-retry{margin-top:12px;min-height:44px;padding:0 22px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
 .db-asleep .db-retry{background:var(--accent);border-color:transparent;color:var(--on-accent)}
 </style>
+  <!-- Looks (Settings → Appearance → Look): colours, type and shape only. `current` has no data-look and matches nothing here. -->
+  <style id="looks">
+    /* the swatches in Settings: page, text, accent of each look */
+    .looks { display:grid; gap:6px; }
+    .looks button { display:flex; align-items:center; gap:10px; width:100%; min-height:44px; padding:0 12px; text-align:left; border-radius:10px;
+      border:1px solid var(--border); background:var(--card); color:var(--text); font:inherit; font-size:var(--fs-base); font-weight:600; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    .looks button.on { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); background:var(--accent-light); }
+    .looks button:focus-visible { outline:3px solid var(--accent-2); outline-offset:2px; }
+    .look-sw { display:flex; flex:none; border:1px solid var(--muted); border-radius:4px; overflow:hidden; }
+    .look-sw i { width:16px; height:20px; }
+    .look-sw i:nth-child(1) { background:var(--s1); } .look-sw i:nth-child(2) { background:var(--s2); } .look-sw i:nth-child(3) { background:var(--s3); }
+    [data-look-set="current"] { --s1:light-dark(#f1f5f9,#0b1220); --s2:light-dark(#0f172a,#e6eaf2); --s3:light-dark(#1e40af,#2f5fd6); }
+    [data-look-set="a"] { --s1:light-dark(#fff,#0f1112); --s2:light-dark(#121517,#f0f2f2); --s3:light-dark(#bd3216,#ff8d6e); }
+    [data-look-set="b"] { --s1:light-dark(#e6edee,#061619); --s2:light-dark(#0b3b43,#e6f1f2); --s3:light-dark(#0a6875,#6cc5d1); }
+    [data-look-set="c"] { --s1:light-dark(#f5f0f5,#190e1d); --s2:light-dark(#2a1030,#f3e9f4); --s3:light-dark(#8b1d5c,#e58abb); }
+    [data-look-set="d"] { --s1:light-dark(#fff,#0a1a1d); --s2:light-dark(#0b2328,#e6f1f2); --s3:light-dark(#0a6875,#6cc5d1); }
+    .nav-line { display:none; width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+
+    /* ── A · Quiet ── white, black ink, no boxes; the only colour is the exception */
+    :root[data-look="a"] {
+      --bg:light-dark(#fff,#0f1112); --card:light-dark(#fff,#0f1112); --fs:light-dark(#f2f4f4,#1a1d1e);
+      --border:light-dark(#e4e7e8,#272b2d); --text:light-dark(#121517,#f0f2f2); --muted:light-dark(#545c60,#a2aaad);
+      --accent:var(--text); --accent-text:var(--text); --accent-2:light-dark(#5b6367,#9da5a8); --accent-light:light-dark(#eef0f1,#212527); --accent-wash:var(--fs);
+      --on-accent:light-dark(#fff,#0f1112); --on-accent-soft:light-dark(#d3d8da,#33393c); --on-fill:var(--on-accent);
+      --red:light-dark(#b32e13,#ff8d6e); --red-light:light-dark(#fbebe7,#331a14); --yellow:light-dark(#7d5200,#e0b45c); --yellow-light:light-dark(#f8f0dd,#2e2613);
+      --green:var(--text); --green-light:light-dark(#eef1f1,#1f2426); --teal:var(--text); --violet:var(--muted); --purple:var(--muted); --trf:var(--muted);
+      --spend:var(--text); --income:var(--text); --neg:var(--text); --bar-ok:var(--text);
+      --radius:4px; --font:Hanken, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; --font-num:var(--font);
+      --header-bg:var(--bg); --header-ink:var(--text); --header-sub:var(--muted);
+      --glass-18:transparent; --glass-28:var(--fs); --glass-30:light-dark(#d5d9db,#3a4043); --dot-ok:var(--text); --dot-err:var(--red);
+      --toast-bg:light-dark(#121517,#f0f2f2); --toast-ink:light-dark(#fff,#121517); --toast-link:light-dark(#d3d8da,#3c4346); --toast-press:rgba(128,128,128,.2);
+      --hero-bg:var(--bg); --hero-ink:var(--text); --hero-sub:var(--muted);
+      --sw-bg:var(--fs); --sw-ink:var(--muted); --sw-on-bg:var(--text); --sw-on-ink:var(--bg);
+      --tone-red:light-dark(#b32e13,#a8321a); --tone-amber:light-dark(#7d5200,#7d5200);
+      --heat-high:light-dark(rgba(179,46,19,.1),rgba(255,141,110,.14)); --heat-mid:light-dark(rgba(125,82,0,.1),rgba(224,180,92,.14));
+      --dot-now:var(--text); --dot-now-bg:var(--fs); --badge-income:var(--fs); --badge-trf:var(--fs); --badge-spend:var(--fs);
+      --nwg-cash:var(--text); --nwg-sav:light-dark(#5b6367,#9da5a8); --nwg-inv:light-dark(#8b9498,#6c7578); --nwg-eq:light-dark(#c3cacd,#474e52); --nwg-fx:var(--muted);
+      --acc-debit:var(--text); --acc-card:var(--text); --acc-sav:var(--text); --acc-inv:var(--text); --acc-home:var(--text); --acc-other:var(--muted);
+      --cat-1:var(--text); --cat-2:var(--text); --cat-3:var(--text); --cat-other:var(--text); --cat-income:var(--text);
+      --ch-grid:light-dark(#eceeef,#1f2325); --ch-grid-rw:var(--ch-grid); --ch-grid-daily:var(--ch-grid);
+      --ch-value:var(--text); --ch-value-wash:transparent; --ch-putin:light-dark(#8b9498,#7e878b); --ch-loss:var(--red);
+      --ch-interest:light-dark(#8b9498,#7e878b); --ch-market:var(--text); --ch-income:var(--text); --ch-mtg:light-dark(#c3cacd,#474e52); --ch-spend:light-dark(#8b9498,#7e878b);
+      --ch-nw:var(--text); --ch-nw-wash:light-dark(rgba(18,21,23,.05),rgba(240,242,242,.07));
+      --ch-cum-in:var(--text); --ch-cum-in-wash:transparent; --ch-cum-out:light-dark(#8b9498,#7e878b); --ch-cum-out-wash:transparent;
+      --ch-daily:light-dark(#c3cacd,#474e52); --ch-budget:var(--muted);
+      --ch-target:var(--text); --ch-pace:light-dark(#8b9498,#7e878b); --ch-first:var(--red); --ch-line:var(--muted);
+      --ch-rw-mtg:light-dark(#121517,#c3c9cb); --ch-rw-mtg-next:light-dark(rgba(18,21,23,.35),rgba(195,201,203,.35)); --ch-rw-spend:light-dark(#8b9498,#7e878b); --ch-rw-spend-next:light-dark(rgba(139,148,152,.4),rgba(126,135,139,.4));
+    }
+
+    /* ── B · Control room ── petrol band, pale page, white panels */
+    :root[data-look="b"] {
+      --bg:light-dark(#e6edee,#061619); --card:light-dark(#fff,#0e272c); --fs:light-dark(#edf3f3,#15333a);
+      --border:light-dark(#d9e3e4,#1f3f46); --text:light-dark(#0b2328,#e6f1f2); --muted:light-dark(#455d63,#9ab5ba);
+      --accent:light-dark(#0a6875,#6cc5d1); --accent-text:light-dark(#0a6875,#8fd6df); --accent-2:light-dark(#2c7a86,#8fc6ce); --accent-light:light-dark(#dcebed,#16424a); --accent-wash:var(--fs);
+      --on-accent:light-dark(#fff,#062a30); --on-accent-soft:light-dark(#dcebed,#0b3b43); --on-fill:var(--on-accent);
+      --red:light-dark(#b21343,#ff86a6); --red-light:light-dark(#fbe7ed,#3a1826); --yellow:light-dark(#864b00,#e8b366); --yellow-light:light-dark(#fbf0dc,#33260f);
+      --green:var(--text); --green-light:light-dark(#e3eff0,#15383f); --teal:var(--text);
+      --violet:light-dark(#5b47b8,#b0a2f5); --purple:var(--violet); --trf:var(--violet);
+      --spend:var(--text); --income:light-dark(#00646e,#6cd0da); --neg:var(--text); --bar-ok:var(--accent);
+      --radius:12px; --font:Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; --font-num:var(--font);
+      --header-bg:light-dark(#0b3b43,#0b2d33); --header-ink:#fff; --header-sub:#b7d6da; --dot-ok:#59d6a0; --dot-err:#ff8fab;
+      --toast-bg:light-dark(#0b2328,#e6f1f2); --toast-ink:light-dark(#fff,#0b2328); --toast-link:light-dark(#9fe3e8,#0a5560); --toast-press:rgba(128,128,128,.2);
+      --hero-bg:light-dark(#0b3b43,#11434c); --hero-ink:#fff; --hero-sub:#b7d6da;
+      --sw-bg:rgba(255,255,255,.12); --sw-ink:#fff; --sw-on-bg:#fff; --sw-on-ink:#0b2f36;
+      --tone-red:light-dark(#b21343,#9c1a40); --tone-amber:light-dark(#864b00,#7a4700);
+      --heat-high:light-dark(rgba(178,19,67,.1),rgba(255,134,166,.15)); --heat-mid:light-dark(rgba(134,75,0,.1),rgba(232,179,102,.15));
+      --dot-now:var(--accent); --dot-now-bg:var(--accent-light); --badge-income:var(--fs); --badge-trf:var(--fs); --badge-spend:var(--fs);
+      --nwg-cash:light-dark(#0b3b43,#e0f1f3); --nwg-sav:light-dark(#2c7a86,#8fc6ce); --nwg-inv:light-dark(#6fb0b8,#4b8f99); --nwg-eq:light-dark(#b9dade,#28616b); --nwg-fx:var(--muted);
+      --acc-debit:light-dark(#0a6875,#6cc5d1); --acc-card:light-dark(#b85c12,#d07a2e); --acc-sav:light-dark(#008594,#1c97a4); --acc-inv:light-dark(#6a55c9,#8a78e0); --acc-home:light-dark(#5d7277,#7f979c); --acc-other:var(--muted);
+      --cat-1:light-dark(#984807,#eda265); --cat-2:light-dark(#00646e,#55ccd7); --cat-3:light-dark(#5441ad,#b3a6f7); --cat-other:var(--muted); --cat-income:var(--income);
+      --ch-grid:light-dark(#e3ebec,#1d3d44); --ch-grid-rw:var(--ch-grid); --ch-grid-daily:var(--ch-grid);
+      --ch-value:var(--accent); --ch-value-wash:light-dark(rgba(10,104,117,.12),rgba(108,197,209,.14)); --ch-putin:light-dark(#b85c12,#d07a2e); --ch-loss:var(--red);
+      --ch-interest:light-dark(#6fb0b8,#4b8f99); --ch-market:var(--accent); --ch-income:light-dark(#6fb0b8,#8fc6ce); --ch-mtg:light-dark(#b9dade,#28616b); --ch-spend:light-dark(#0b3b43,#3f8f9b);
+      --ch-nw:var(--accent); --ch-nw-wash:light-dark(rgba(10,104,117,.13),rgba(108,197,209,.13));
+      --ch-cum-in:var(--accent); --ch-cum-in-wash:light-dark(rgba(10,104,117,.08),rgba(108,197,209,.08)); --ch-cum-out:light-dark(#b85c12,#d07a2e); --ch-cum-out-wash:transparent;
+      --ch-daily:light-dark(rgba(10,104,117,.45),rgba(108,197,209,.45)); --ch-budget:var(--muted);
+      --ch-target:var(--accent); --ch-pace:light-dark(#b85c12,#d07a2e); --ch-first:light-dark(#6a55c9,#b0a2f5); --ch-line:var(--text);
+      --ch-rw-mtg:light-dark(#0b3b43,#28616b); --ch-rw-mtg-next:light-dark(rgba(11,59,67,.35),rgba(40,97,107,.5)); --ch-rw-spend:var(--accent); --ch-rw-spend-next:light-dark(rgba(10,104,117,.35),rgba(108,197,209,.35));
+    }
+
+    /* ── C · The Monthly ── pale tint, aubergine ink, wine accent, serif numerals */
+    :root[data-look="c"] {
+      --bg:light-dark(#f5f0f5,#190e1d); --card:light-dark(#f5f0f5,#190e1d); --fs:light-dark(#e9dfeb,#2b1a31);
+      --border:light-dark(#d8cbda,#3b2942); --text:light-dark(#2a1030,#f3e9f4); --muted:light-dark(#5f4a65,#bba8c0);
+      --accent:light-dark(#8b1d5c,#e58abb); --accent-text:var(--accent); --accent-2:light-dark(#6a5670,#b6a2bb); --accent-light:var(--fs); --accent-wash:var(--fs);
+      --on-accent:light-dark(#fff,#190e1d); --on-accent-soft:light-dark(#f3dfea,#3a1e43); --on-fill:var(--on-accent);
+      --red:light-dark(#9a3005,#ff9a63); --red-light:light-dark(#f8e3da,#3a1c10); --yellow:light-dark(#754c00,#e3b35a); --yellow-light:light-dark(#f3e8d2,#33260f);
+      --green:var(--text); --green-light:var(--fs); --teal:var(--text); --violet:var(--muted); --purple:var(--muted); --trf:var(--muted);
+      --spend:var(--text); --income:var(--accent); --neg:var(--text); --bar-ok:var(--accent);
+      --radius:0px; --font:Franklin, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; --font-num:Serif4, Georgia, serif;
+      --header-bg:light-dark(#2a1030,#2b1532); --header-ink:#f7eff7; --header-sub:#cdb6d0; --dot-ok:#e9a9cd; --dot-err:#ff9a63;
+      --toast-bg:light-dark(#2a1030,#f3e9f4); --toast-ink:light-dark(#f7eff7,#2a1030); --toast-link:light-dark(#f0a8cd,#8b1d5c); --toast-press:rgba(128,128,128,.2);
+      --hero-bg:light-dark(#2a1030,#3a1e43); --hero-ink:#f7eff7; --hero-sub:#cdb6d0;
+      --sw-bg:rgba(255,255,255,.12); --sw-ink:#f7eff7; --sw-on-bg:#f7eff7; --sw-on-ink:#2a1030;
+      --tone-red:light-dark(#9a3005,#8c2c05); --tone-amber:light-dark(#754c00,#6e4700);
+      --heat-high:light-dark(rgba(154,48,5,.11),rgba(255,154,99,.15)); --heat-mid:light-dark(rgba(117,76,0,.11),rgba(227,179,90,.15));
+      --dot-now:var(--accent); --dot-now-bg:var(--fs); --badge-income:var(--fs); --badge-trf:var(--fs); --badge-spend:var(--fs);
+      --nwg-cash:var(--accent); --nwg-sav:light-dark(#6a5670,#b6a2bb); --nwg-inv:light-dark(#cdb6d0,#6d5075); --nwg-eq:var(--text); --nwg-fx:var(--muted);
+      --acc-debit:var(--text); --acc-card:var(--text); --acc-sav:var(--text); --acc-inv:var(--text); --acc-home:var(--text); --acc-other:var(--muted);
+      --cat-1:var(--accent); --cat-2:var(--accent); --cat-3:var(--accent); --cat-other:var(--accent); --cat-income:var(--accent);
+      --ch-grid:light-dark(#e4d9e6,#2f1e36); --ch-grid-rw:var(--ch-grid); --ch-grid-daily:var(--ch-grid);
+      --ch-value:var(--accent); --ch-value-wash:light-dark(rgba(139,29,92,.1),rgba(229,138,187,.12)); --ch-putin:light-dark(#6a5670,#b6a2bb); --ch-loss:var(--red);
+      --ch-interest:light-dark(#b79dbb,#6d5075); --ch-market:var(--accent); --ch-income:var(--text); --ch-mtg:light-dark(#cdb6d0,#553b5d); --ch-spend:var(--accent);
+      --ch-nw:var(--accent); --ch-nw-wash:light-dark(rgba(139,29,92,.1),rgba(229,138,187,.12));
+      --ch-cum-in:var(--text); --ch-cum-in-wash:transparent; --ch-cum-out:var(--accent); --ch-cum-out-wash:light-dark(rgba(139,29,92,.08),rgba(229,138,187,.09));
+      --ch-daily:light-dark(rgba(139,29,92,.4),rgba(229,138,187,.4)); --ch-budget:var(--text);
+      --ch-target:var(--accent); --ch-pace:light-dark(#6a5670,#b6a2bb); --ch-first:var(--text); --ch-line:var(--text);
+      --ch-rw-mtg:light-dark(#2a1030,#8c6f95); --ch-rw-mtg-next:light-dark(rgba(42,16,48,.35),rgba(140,111,149,.45)); --ch-rw-spend:var(--accent); --ch-rw-spend-next:light-dark(rgba(139,29,92,.35),rgba(229,138,187,.35));
+    }
+
+    /* ── D · Combined ── white; petrol only for what you can press and for charts */
+    :root[data-look="d"] {
+      --bg:light-dark(#fff,#0a1a1d); --card:light-dark(#fff,#0a1a1d); --fs:light-dark(#eff4f4,#132c31);
+      --border:light-dark(#dfe7e8,#1f3a40); --text:light-dark(#0b2328,#e6f1f2); --muted:light-dark(#4b6267,#9ab4b9);
+      --accent:light-dark(#0a6875,#6cc5d1); --accent-text:var(--accent); --accent-2:light-dark(#2c7a86,#8fc6ce); --accent-light:light-dark(#e3eff0,#15383f); --accent-wash:var(--fs);
+      --on-accent:light-dark(#fff,#08272c); --on-accent-soft:light-dark(#dcebed,#0b3b43); --on-fill:var(--on-accent);
+      --red:light-dark(#b21343,#ff86a6); --red-light:light-dark(#fbe7ed,#3a1826); --yellow:light-dark(#864b00,#e8b366); --yellow-light:light-dark(#fbf0dc,#33260f);
+      --green:var(--text); --green-light:var(--fs); --teal:var(--text); --violet:var(--muted); --purple:var(--muted); --trf:var(--muted);
+      --spend:var(--text); --income:var(--text); --neg:var(--text); --bar-ok:var(--accent);
+      --radius:9px; --font:Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; --font-num:var(--font);
+      --header-bg:var(--bg); --header-ink:var(--text); --header-sub:var(--muted);
+      --glass-18:transparent; --glass-28:var(--fs); --glass-30:light-dark(#d5dfe0,#2c4a51); --dot-ok:var(--accent); --dot-err:var(--red);
+      --toast-bg:light-dark(#0b2328,#e6f1f2); --toast-ink:light-dark(#fff,#0b2328); --toast-link:light-dark(#9fe3e8,#0a5560); --toast-press:rgba(128,128,128,.2);
+      --hero-bg:var(--bg); --hero-ink:var(--text); --hero-sub:var(--muted);
+      --sw-bg:var(--fs); --sw-ink:var(--muted); --sw-on-bg:var(--accent); --sw-on-ink:var(--on-accent);
+      --tone-red:light-dark(#b21343,#9c1a40); --tone-amber:light-dark(#864b00,#7a4700);
+      --heat-high:light-dark(rgba(178,19,67,.1),rgba(255,134,166,.15)); --heat-mid:light-dark(rgba(134,75,0,.1),rgba(232,179,102,.15));
+      --dot-now:var(--accent); --dot-now-bg:var(--fs); --badge-income:var(--fs); --badge-trf:var(--fs); --badge-spend:var(--fs);
+      --nwg-cash:light-dark(#0b3b43,#e0f1f3); --nwg-sav:light-dark(#2c7a86,#8fc6ce); --nwg-inv:light-dark(#6fb0b8,#4b8f99); --nwg-eq:light-dark(#b9dade,#28616b); --nwg-fx:var(--muted);
+      --acc-debit:var(--text); --acc-card:var(--text); --acc-sav:var(--text); --acc-inv:var(--text); --acc-home:var(--text); --acc-other:var(--muted);
+      --cat-1:var(--accent); --cat-2:var(--accent); --cat-3:var(--accent); --cat-other:var(--accent); --cat-income:var(--accent);
+      --ch-grid:light-dark(#e7eeef,#1c363c); --ch-grid-rw:var(--ch-grid); --ch-grid-daily:var(--ch-grid);
+      --ch-value:var(--accent); --ch-value-wash:light-dark(rgba(10,104,117,.09),rgba(108,197,209,.1)); --ch-putin:light-dark(#7d9297,#7f979c); --ch-loss:var(--red);
+      --ch-interest:light-dark(#6fb0b8,#4b8f99); --ch-market:var(--accent); --ch-income:light-dark(#6fb0b8,#8fc6ce); --ch-mtg:light-dark(#b9dade,#28616b); --ch-spend:light-dark(#0b3b43,#3f8f9b);
+      --ch-nw:var(--accent); --ch-nw-wash:light-dark(rgba(10,104,117,.09),rgba(108,197,209,.1));
+      --ch-cum-in:light-dark(#6fb0b8,#4b8f99); --ch-cum-in-wash:transparent; --ch-cum-out:var(--accent); --ch-cum-out-wash:light-dark(rgba(10,104,117,.09),rgba(108,197,209,.1));
+      --ch-daily:light-dark(rgba(10,104,117,.4),rgba(108,197,209,.4)); --ch-budget:var(--text);
+      --ch-target:var(--accent); --ch-pace:light-dark(#7d9297,#7f979c); --ch-first:var(--text); --ch-line:var(--text);
+      --ch-rw-mtg:light-dark(#0b3b43,#28616b); --ch-rw-mtg-next:light-dark(rgba(11,59,67,.35),rgba(40,97,107,.5)); --ch-rw-spend:var(--accent); --ch-rw-spend-next:light-dark(rgba(10,104,117,.35),rgba(108,197,209,.35));
+    }
+
+    /* ── shared by the four looks ── */
+    :where(:root[data-look]) :where(button, select, input) { color:var(--text); }
+    :root[data-look] body { -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums; }
+    :root[data-look] header h1 span { opacity:1; color:var(--header-sub); }
+    :root[data-look] .nav-btn { position:relative; }
+    :root[data-look] .nav-icon { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }   /* still read out: the button keeps its name */
+    :root[data-look] .nav-line { display:block; }
+    :root[data-look] .btn:not(.btn-primary):not(.btn-secondary) { background:var(--fs); color:var(--text); }
+    :root[data-look] :is(.btn, .view-btn, .chip, .ex-btn, .rq-run, .sheet-save, .sheet-del, .db-retry, .wh-upd, .xfer-btn, .month-step, .looks button, .outbox button) { border-radius:var(--radius); }
+    :root[data-look] :is(.note-in, .auth-box, .auth-box input, .ib-note, .rq-side, .rq-fix, .rw-tile, .outbox, .amt, .key, .seg, .seg button) { border-radius:var(--radius); }
+    :root[data-look] .sheet { border-radius:calc(var(--radius) + 4px) calc(var(--radius) + 4px) 0 0; }
+    :root[data-look] :is(.seg) { background:var(--fs); }
+    :root[data-look] .seg button.on { box-shadow:0 0 0 1px var(--border); }
+    :root[data-look] :is(.key, .amt, .sheet-x, .rw-gear, .rq-side, .ae-form, .ex-card) { background:var(--fs); }
+    :root[data-look] .amt.on { background:var(--card); }
+    :root[data-look] .key:active { background:var(--border); }
+    /* text that is only faded today gets a colour of its own: 4.5:1 on every look */
+    :root[data-look] :is(.hero-label, .hero-sub) { opacity:1; color:var(--hero-sub); }
+    :root[data-look] #rwHeroCard :is(.hero-label, .hero-sub) { color:var(--hero-sub); }
+    :root[data-look] .hero-card :is(#nwBlurBtn, button[title="Hide/show"]) { opacity:1 !important; }
+    :root[data-look] .hero-card[data-tone="red"], :root[data-look] .hero-card[data-tone="amber"] {
+      color:#fff; --hero-sub:#fff; --sw-bg:rgba(255,255,255,.18); --sw-ink:#fff; --sw-on-bg:#fff; --sw-on-ink:#111; border-color:transparent; }
+    :root[data-look] .rw-gear { color:var(--muted); }
+    :root[data-look] .rw-tile[data-tone="red"] { border-color:var(--red); } :root[data-look] .rw-tile[data-tone="red"] .rw-tile-r { color:var(--red); }
+    :root[data-look] .rw-tile[data-tone="amber"] { border-color:var(--yellow); } :root[data-look] .rw-tile[data-tone="amber"] .rw-tile-r { color:var(--yellow); }
+    :root[data-look] #rwTable tr[data-row="future"] { opacity:1 !important; color:var(--muted); }
+    :root[data-look] #tab-mortgage tr[style*="opacity:0.65"] { opacity:1 !important; color:var(--muted); }
+    :root[data-look] #tab-transactions button[style*="opacity:0.55"] { opacity:1 !important; border-style:dashed !important; }
+    :root[data-look] .rec-sw[aria-checked="true"] i { background:var(--accent); }
+
+    :root[data-look] :is(input, textarea)::placeholder { color:var(--muted); opacity:1; }
+    /* narrower type must not make a control smaller */
+    :root[data-look] .pk-row button { min-width:46px; }
+    @media (min-width:600px) { :root[data-look] .cat .name { min-height:2.4em; } }
+    :root[data-look="c"] .nav-btn { letter-spacing:0.02em; }
+    /* the eye on the filled net worth card */
+    :root[data-look="b"] .hero-card button[title="Hide/show"], :root[data-look="c"] .hero-card button[title="Hide/show"] { color:#fff !important; filter:grayscale(1) brightness(1.6); }
+
+    /* ── shapes ── */
+    :root[data-look] :is(.ib-drop, .ex-card) { border-radius:var(--radius); }
+    :root[data-look] .card, :root[data-look] .kpi, :root[data-look] .add-total, :root[data-look] .yr-ret { box-shadow:none; }
+    :root[data-look="a"] :is(.card, .kpi, .add-total, .yr-ret):not(.ib-drop, .ex-card) { border-color:var(--border) transparent transparent; border-radius:0; }
+    :root[data-look="b"] :is(.card, .kpi, .add-total, .yr-ret):not(.ib-drop, .ex-card) { border-color:transparent; }
+    :root[data-look="c"] :is(.card, .add-total):not(.ib-drop, .ex-card) { border-width:3px 1px 1px; border-color:var(--text) transparent transparent; border-radius:0; }
+    :root[data-look="c"] :is(.kpi, .yr-ret) { border-color:var(--text) transparent transparent; border-radius:0; }
+    :root[data-look="d"] :is(.card, .kpi, .add-total, .yr-ret):not(.ib-drop, .ex-card) { border-color:var(--text) transparent transparent; border-radius:0; }
+    :root[data-look="a"] .hero-card { border-top:1px solid var(--border); border-radius:0; padding:16px; }
+    :root[data-look="d"] .hero-card { border-top:1px solid var(--text); border-radius:0; padding:16px; }
+    :root[data-look="a"] header, :root[data-look="d"] header { border-bottom:1px solid var(--border); }
+    :root[data-look] .year-pill { border-radius:var(--radius); }
+    :root[data-look="a"] .conn-dot.ok, :root[data-look="d"] .conn-dot.ok { background:var(--dot-ok); }
+    :root[data-look] :is(header h1, .card-title, .section-label, .sheet-title h3, .month-name) { letter-spacing:0; }
+    :root[data-look] .cat .dot { background:transparent; color:var(--muted); }
+    :root[data-look] .cat.spent .dot { background:var(--fs); color:var(--c); }
+    :root[data-look="a"] .cat .dot { border-radius:var(--radius); }
+    :root[data-look="a"] .cat.spent .dot { box-shadow:inset 0 0 0 1px var(--text); }
+    :root[data-look="b"] .cat .dot { border-radius:var(--radius); background:var(--card); color:var(--c); }
+    :root[data-look="b"] .cat.spent .dot { background:color-mix(in srgb, var(--c) 13%, var(--card)); box-shadow:inset 0 0 0 2px var(--c); }
+    :root[data-look="c"] .cat .dot { border-radius:0; border-bottom:1px solid var(--border); }
+    :root[data-look="c"] .cat.spent .dot { border-bottom:3px solid var(--accent); }
+    :root[data-look="d"] .cat .dot { border-radius:var(--radius); background:var(--fs); }
+    :root[data-look="d"] .cat.spent .dot { box-shadow:inset 0 0 0 1px var(--accent); }
+    :root[data-look] .sheet-title h3 .swatch { border-radius:3px; }
+    /* Balances group headers: neutral, the group's colour is a small marker (b) or not used */
+    :root[data-look] .ov-head { background:var(--card); color:var(--text); border-bottom-color:var(--border); }
+    :root[data-look="b"] .ov-head > :first-child::before { content:''; display:inline-block; width:10px; height:10px; border-radius:3px; background:var(--c); margin-right:8px; }
+    :root[data-look] .ov-foot { background:var(--fs); } :root[data-look] .ov-foot :is(.ov-name, .ov-num) { color:var(--text); }
+    :root[data-look] .ov-table tfoot td { background:var(--fs); color:var(--text); border-top-color:var(--border); }
+    :root[data-look] .ov-foot .ov-num.neg, :root[data-look] .ov-table tfoot td.neg { color:var(--neg); }
+
+    /* ── c: titles and amounts in Source Serif 4 ── */
+    :root[data-look="c"] :is(h1, h2, h3, .card-title, .section-label, .month-name, .ib-fold-t, .month-nav span, .hero-value, .kpi-value, .mv-big, .add-total .val, .amt .num, .nw-value, .ov-num, .ov-total, .ov-td,
+      .account-balance, .rec-amt, .ex-amt, .rq-open-n, .rw-tile-r, .yr-ret-val, .budget-nums, .bp-row b, .cat .amt-in, .cat .dot, .nw-blur-val, .tx-row > div:last-child > span:last-child, td:not(:first-child)) { font-family:var(--font-num) !important; font-optical-sizing:auto; font-variant-numeric:lining-nums tabular-nums; }
+    :root[data-look="c"] header h1 span { font-family:var(--font); }
+    :root[data-look="c"] :is(.card-title, .section-label) { color:var(--text); }
+  </style>
 </head>
 <body class="locked">
 <div class="auth-gate" id="authGate" aria-live="polite">
@@ -1022,6 +1284,17 @@
           <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
         </div>
         <p class="bk-help" style="margin:10px 0 14px">Auto follows your phone's setting.</p>
+        <div id="lookBox" style="margin-bottom:14px">
+          <div class="fld-lbl" id="lookLbl" style="margin-top:0">Look</div>
+          <div class="looks" id="lookSeg" role="group" aria-labelledby="lookLbl">
+            <button type="button" data-look-set="current" aria-pressed="false"><span class="look-sw" aria-hidden="true"><i></i><i></i><i></i></span>Current</button>
+            <button type="button" data-look-set="a" aria-pressed="false"><span class="look-sw" aria-hidden="true"><i></i><i></i><i></i></span>Quiet</button>
+            <button type="button" data-look-set="b" aria-pressed="false"><span class="look-sw" aria-hidden="true"><i></i><i></i><i></i></span>Control room</button>
+            <button type="button" data-look-set="c" aria-pressed="false"><span class="look-sw" aria-hidden="true"><i></i><i></i><i></i></span>The Monthly</button>
+            <button type="button" data-look-set="d" aria-pressed="false"><span class="look-sw" aria-hidden="true"><i></i><i></i><i></i></span>Combined</button>
+          </div>
+          <p class="bk-help" style="margin-top:8px">Changes colours and type only. Saved on this device.</p>
+        </div>
         <label class="ae-check" style="margin:0"><input type="checkbox" id="runwayToggle"> Show the Runway tab</label>
         <p class="bk-help" style="margin-top:6px">Off by default. Turn it back on any time; nothing is lost.</p>
         <label class="ae-check" style="margin:14px 0 0"><input type="checkbox" id="managedToggle"> Show accounts I manage for others</label>
@@ -1080,31 +1353,31 @@
 
   <nav>
     <button class="nav-btn active" data-tab="add">
-      <span class="nav-icon">➕</span>Add
+      <span class="nav-icon">➕</span><svg class="nav-line" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>Add
     </button>
     <button class="nav-btn" data-tab="dashboard">
-      <span class="nav-icon">📊</span>Dashboard
+      <span class="nav-icon">📊</span><svg class="nav-line" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20V11M10 20V4M16 20v-6M21 20H3"/></svg>Dashboard
     </button>
     <button class="nav-btn" data-tab="transactions">
-      <span class="nav-icon">💸</span>Activity
+      <span class="nav-icon">💸</span><svg class="nav-line" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 6h12M8 12h12M8 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg>Activity
     </button>
     <button class="nav-btn" data-tab="budget">
-      <span class="nav-icon">🎯</span>Budget
+      <span class="nav-icon">🎯</span><svg class="nav-line" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.2"/><path d="M12 12h.01"/></svg>Budget
     </button>
     <button class="nav-btn" data-tab="balances">
-      <span class="nav-icon">💰</span>Balances
+      <span class="nav-icon">💰</span><svg class="nav-line" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7.500h14.500A1.500 1.5 0 0 1 20 9v9a1.500 1.5 0 0 1-1.5 1.500h-13A1.500 1.5 0 0 1 4 18V6.500A1.500 1.5 0 0 1 5.5 5H17"/><path d="M16 13.500h.01"/></svg>Balances
     </button>
     <button class="nav-btn" data-tab="mortgage">
-      <span class="nav-icon">🏠</span>Mortgage
+      <span class="nav-icon">🏠</span><svg class="nav-line" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.500 11.500L12 4l8.500 7.5"/><path d="M6 10v10h12V10"/><path d="M10 20v-5.500h4V20"/></svg>Mortgage
     </button>
     <button class="nav-btn" data-tab="runway" hidden>
-      <span class="nav-icon">📉</span>Runway
+      <span class="nav-icon">📉</span><svg class="nav-line" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 19h16M5 5v14"/><path d="M5 7c5 0 7 9 15 9"/></svg>Runway
     </button>
     <button class="nav-btn" data-tab="inbox">
-      <span class="nav-icon">📥</span>Inbox
+      <span class="nav-icon">📥</span><svg class="nav-line" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 13l2.500-8h11L20 13v6H4z"/><path d="M4 13h4.500l1 2.500h5l1-2.500H20"/></svg>Inbox
     </button>
     <button class="nav-btn" data-tab="settings">
-      <span class="nav-icon">⚙️</span>Settings
+      <span class="nav-icon">⚙️</span><svg class="nav-line" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings
     </button>
   </nav>
 
@@ -1173,10 +1446,10 @@ let ACCT_ROLES = { investment:{account:'',label:'Investments'}, savings:{account
 // Overview groups by account type (EUR only). Non-EUR accounts (pesos) get a
 // group per currency and stay out of EUR totals.
 const TYPE_GROUPS = [
-  { label:'Cash',        color:'#3b82f6', types:['debit','credit_card'] },
-  { label:'Savings',     color:'#06b6d4', types:['savings'] },
-  { label:'Investments', color:'#059669', types:['investment'] },
-  { label:'Home Equity', color:'#8b5cf6', types:['property','mortgage'] },
+  { label:'Cash',        color:'var(--nwg-cash)', types:['debit','credit_card'] },
+  { label:'Savings',     color:'var(--nwg-sav)', types:['savings'] },
+  { label:'Investments', color:'var(--nwg-inv)', types:['investment'] },
+  { label:'Home Equity', color:'var(--nwg-eq)', types:['property','mortgage'] },
 ];
 // <equity-pure>
 // Home equity = house value minus mortgage debt, EUR accounts only (never converted). The debt is taken as a
@@ -1574,7 +1847,7 @@ function applyAccounts(rows) {
     accounts: live.filter(a => a.currency === BASE_CCY && g.types.includes(a.type)).map(a => a.name)
   })).filter(g => g.accounts.length);
   [...new Set(live.filter(a => a.currency !== BASE_CCY).map(a => a.currency))].forEach(ccy => {
-    NW_GROUPS.push({ label: ccy, color: '#64748b', currency: ccy,
+    NW_GROUPS.push({ label: ccy, color: 'var(--nwg-fx)', currency: ccy,
       accounts: live.filter(a => a.currency === ccy).map(a => a.name) });
   });
   MANAGED_ACCTS = ACCOUNTS.filter(a => a.in_net_worth === false && !a.archived);
@@ -1776,7 +2049,12 @@ document.addEventListener('DOMContentLoaded', () => {
   if (mt) { mt.checked = showManagedOn(); mt.addEventListener('change', () => { lsSet(MANAGED_KEY, mt.checked ? '1' : '0'); if (activeTab === 'dashboard') loadDashboard(); else if (activeTab === 'balances') loadBalances(); }); }
   const seg = document.getElementById('themeSeg');
   if (seg) seg.addEventListener('click', ev => { const b = ev.target.closest('[data-theme-set]'); if (b) themeApply(b.dataset.themeSet, true); });
-  if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (themeMode() === 'auto') themeApply('auto', false); });
+  if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (themeMode() === 'auto') { themeApply('auto', false); if (lookId() !== 'current') chartRepaint(); } });
+  lookButtons();
+  const looks = document.getElementById('lookSeg');
+  if (looks) looks.addEventListener('click', ev => { const b = ev.target.closest('[data-look-set]'); if (b) lookApply(b.dataset.lookSet); });
+  // a chart drawn before its font arrived is drawn again with it
+  if (document.fonts) document.fonts.addEventListener('loadingdone', () => { navFade(); if (lookId() !== 'current' && window.Chart) Object.values(Chart.instances || {}).forEach(c => c.update('none')); });
 });
 document.addEventListener('DOMContentLoaded', () => { const n = document.querySelector('nav'); if (n) { n.addEventListener('scroll', navFade, { passive: true }); window.addEventListener('resize', navFade); navFade(); } });
 function switchTab(tab) {
@@ -1944,7 +2222,7 @@ async function loadDashboard() {
       const total = isEq ? eq.equity : g.accounts.reduce((s, n) => s + (acctMap[n] || 0), 0);
       return `<div class="nw-row">
         <div class="nw-label"><div class="nw-dot" style="background:${g.color}"></div>${escHtml(g.label)}${own ? ' <span style="color:var(--muted);font-size:0.7em;margin-left:6px">(not in net worth)</span>' : ''}${isEq ? ' <span class="nw-eq-sub" style="color:var(--muted);font-size:0.7em;margin-left:6px">house − debt</span>' : ''}</div>
-        <div class="nw-value nw-blur-val" style="${total < 0 ? 'color:var(--red)' : ''}">${fmt(total, 0, g.currency)}</div>
+        <div class="nw-value nw-blur-val" style="${total < 0 ? 'color:var(--neg)' : ''}">${fmt(total, 0, g.currency)}</div>
       </div>`;
     }).join('');
 
@@ -2061,8 +2339,8 @@ async function loadDashboard() {
         : `${hasRed ? '' : '<div class="mv-none ok">✓ All groups within budget</div>'}${overList.length ? `<div class="mv-over">${overList.slice(0, 3).map(overLink).join('')}${overList.length > 3 ? `<span class="mv-more">+${overList.length - 3} more</span>` : ''}</div>` : ''}`;
       const statsBar = `
         <div class="mv-tiles">
-          <div class="kpi mv-t"><div class="kpi-label">Cash income</div><div class="kpi-value green">${fmt(cashIncome,0)}</div></div>
-          <div class="kpi mv-t"><div class="kpi-label">Spent</div><div class="kpi-value red">${fmt(totalExpExclMtg,0)}</div><div class="mv-sub">${fmt(totalExpAll,0)} with mortgage</div></div>
+          <div class="kpi mv-t"><div class="kpi-label">Cash income</div><div class="kpi-value green income">${fmt(cashIncome,0)}</div></div>
+          <div class="kpi mv-t"><div class="kpi-label">Spent</div><div class="kpi-value red spend">${fmt(totalExpExclMtg,0)}</div><div class="mv-sub">${fmt(totalExpAll,0)} with mortgage</div></div>
           <div class="kpi mv-t"><div class="kpi-label">vs Budget</div><div class="kpi-value" style="color:${vsBdgtC}">${vsBudget !== null ? pct(vsBudget) : '—'}</div></div>
         </div>
         <div class="card mv-banner" id="mvBanner">
@@ -2185,8 +2463,8 @@ async function loadDashboard() {
                 </tr>
                 ${mtgRows}` : ''}
                 <tr style="border-top:2px solid var(--border)">
-                  <td style="padding:8px 8px;font-size:var(--fs-sm);font-weight:700;color:var(--green);${STKY};background:var(--card)">Cash Income</td>
-                  <td style="padding:8px 8px;text-align:right;font-weight:700;font-size:var(--fs-sm);color:var(--green);font-variant-numeric:tabular-nums">${fmt(cashIncome,0)}</td>
+                  <td style="padding:8px 8px;font-size:var(--fs-sm);font-weight:700;color:var(--income);${STKY};background:var(--card)">Cash Income</td>
+                  <td style="padding:8px 8px;text-align:right;font-weight:700;font-size:var(--fs-sm);color:var(--income);font-variant-numeric:tabular-nums">${fmt(cashIncome,0)}</td>
                   <td colspan="3" style="padding:8px 8px"></td>
                 </tr>
                 <tr>
@@ -2360,8 +2638,8 @@ async function loadDashboard() {
             groupTotal[mk] += amt;
             if (!amt) return `<td style="${TD};color:var(--muted)">—</td>`;
             const pp   = nmTotal[mk] > 0 ? Math.round(amt / nmTotal[mk] * 100) : 0;
-            const bg   = avg > 0 && amt > avg * 1.5 ? 'rgba(220,38,38,0.1)'
-                       : avg > 0 && amt > avg * 1.2 ? 'rgba(217,119,6,0.1)' : '';
+            const bg   = avg > 0 && amt > avg * 1.5 ? 'var(--heat-high)'
+                       : avg > 0 && amt > avg * 1.2 ? 'var(--heat-mid)' : '';
             return `<td style="${TD};background:${bg}">
               <div style="font-weight:600;font-size:var(--fs-xs);font-variant-numeric:tabular-nums">${fmt(amt,0)}</div>
               <div style="font-size:var(--fs-2xs);color:var(--muted)">${pp}%</div>
@@ -2400,7 +2678,7 @@ async function loadDashboard() {
       const cell = (v, extra = '', blur = false) => `<td style="${TD};font-weight:700;font-size:var(--fs-sm);font-variant-numeric:tabular-nums;${extra}"${blur ? ' class="nw-blur-val"' : ''}>${v ? fmt(v,0) : '—'}</td>`;
       const rowOf = (label, cells, color = '') => footerRow(label, cells, color);
       const posNeg = v => v >= 0 ? 'color:var(--green)' : 'color:var(--red)';
-      const cashCells = activeMonths.map(mk => cell(fl(mk).cash, 'color:var(--green)')).join('');
+      const cashCells = activeMonths.map(mk => cell(fl(mk).cash, 'color:var(--income)')).join('');
       const spendCells = activeMonths.map(mk => cell(fl(mk).spend)).join('');
       const mtgCells = activeMonths.map(mk => cell(fl(mk).mortgage)).join('');
       const netCells = activeMonths.map(mk => { const n = fl(mk).net; return `<td style="${TD};font-weight:700;font-size:var(--fs-sm);${posNeg(n)};font-variant-numeric:tabular-nums">${fmt(n,0)}</td>`; }).join('');
@@ -2425,14 +2703,14 @@ async function loadDashboard() {
 
       el.innerHTML = heroCard + viewToggle + `
         <div class="kpi-row">
-          <div class="kpi"><div class="kpi-label">Income YTD</div><div class="kpi-value green">${fmt(totalInc)}</div></div>
-          <div class="kpi"><div class="kpi-label">Expenses YTD</div><div class="kpi-value red">${fmt(totalExp)}</div></div>
+          <div class="kpi"><div class="kpi-label">Income YTD</div><div class="kpi-value green income">${fmt(totalInc)}</div></div>
+          <div class="kpi"><div class="kpi-label">Expenses YTD</div><div class="kpi-value red spend">${fmt(totalExp)}</div></div>
           <div class="kpi"><div class="kpi-label">Savings Rate</div><div class="kpi-value ${savRate===null?'':savRate>=0?'green':'red'}">${pct(savRate)}</div></div>
         </div>
         <div class="yr-src">
           <div class="yr-src-label">Income YTD came from</div>
           <div class="kpi-row yr-src-row">
-            <div class="kpi"><div class="kpi-label">Cash</div><div class="kpi-value green">${fmt(incY.cash)}</div><div class="yr-src-note">salary &amp; other</div></div>
+            <div class="kpi"><div class="kpi-label">Cash</div><div class="kpi-value green income">${fmt(incY.cash)}</div><div class="yr-src-note">salary &amp; other</div></div>
             <div class="kpi"><div class="kpi-label">Interest</div><div class="kpi-value" style="color:var(--teal)">${incY.interest ? fmt(incY.interest) : '—'}</div><div class="yr-src-note">paid to you</div></div>
             <div class="kpi"><div class="kpi-label">Market</div><div class="kpi-value" style="color:${incY.market < 0 ? 'var(--red)' : 'var(--teal)'}">${incY.market ? fmt(incY.market) : '—'}</div><div class="yr-src-note">on paper</div></div>
           </div>
@@ -2479,7 +2757,7 @@ async function loadDashboard() {
             if (isFut || noData) {
               bg = 'var(--border)'; border = 'var(--border)';
             } else if (isCur) {
-              bg = 'rgba(249,115,22,0.18)'; border = '#f97316';
+              bg = 'var(--dot-now-bg)'; border = 'var(--dot-now)';
             } else {
               const ok = budMonthOk(budLn, budgetHistory, endD, dotSpent[mk2] || {}, CAT_GROUPS);
               bg = ok ? 'var(--green)' : 'var(--red)';
@@ -2525,7 +2803,7 @@ async function loadDashboard() {
 
         <div class="card" id="yrCashFlow" style="padding:16px 0">
           <div class="card-title" style="padding:0 16px 10px">Cash flow · ${activeYear}</div>
-          ${miniTable(rowOf('Cash income', cashCells, 'var(--green)') + rowOf('− Spending (excl. mortgage)', spendCells) + rowOf('− Mortgage', mtgCells) + rowOf('= Net', netCells) + rowOf('Savings rate', savRateCells))}
+          ${miniTable(rowOf('Cash income', cashCells, 'var(--income)') + rowOf('− Spending (excl. mortgage)', spendCells) + rowOf('− Mortgage', mtgCells) + rowOf('= Net', netCells) + rowOf('Savings rate', savRateCells))}
         </div>
 
         <div class="card" id="yrNwChange" style="padding:16px 0">
@@ -2859,14 +3137,14 @@ function wealthDraw() {
   const mk = (id, cfg) => { const cv = document.getElementById(id); if (cv) wealthCharts.push(new Chart(cv, cfg)); };
   const tip = est => ({ callbacks: { label: c => `${c.dataset.label}: ${est && est[c.dataIndex] && c.datasetIndex === 1 ? '≈ ' : ''}${fmt(c.parsed.y, 0, ccy)}` } });
   mk('wealthChart1', { type: 'line', data: { labels: ser.map(p => lbl(p.ym)), datasets: [
-      { label: 'Money put in', data: ser.map(p => p.putIn), borderColor: '#f59e0b', backgroundColor: 'transparent', stepped: true, pointRadius: 0, spanGaps: false },
-      { label: 'Value', data: ser.map(p => p.value), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', fill: false, tension: 0.2, pointRadius: 3, spanGaps: false } ] },
+      { label: 'Money put in', data: ser.map(p => p.putIn), borderColor: cssColor('--ch-putin'), backgroundColor: 'transparent', stepped: true, pointRadius: 0, spanGaps: false },
+      { label: 'Value', data: ser.map(p => p.value), borderColor: cssColor('--ch-value'), backgroundColor: cssColor('--ch-value-wash'), fill: false, tension: 0.2, pointRadius: 3, spanGaps: false } ] },
     options: { ...base, plugins: { ...base.plugins, tooltip: tip(ser.map(p => p.est)) } } });
   const bars = (id, d, label, color, neg) => mk(id, { type: 'bar', data: { labels: d.map(p => mode === 'year' ? MONTHS_ES[+p.label.slice(5, 7) - 1] : p.label),
-      datasets: [{ label, data: d.map(p => p.value), backgroundColor: d.map(p => neg && p.value < 0 ? 'rgba(220,38,38,0.7)' : color), borderRadius: 4 }] },
+      datasets: [{ label, data: d.map(p => p.value), backgroundColor: d.map(p => neg && p.value < 0 ? cssColor('--ch-loss') : color), borderRadius: 4 }] },
     options: { ...base, plugins: { ...base.plugins, legend: { display: false } } } });
-  bars('wealthChart2', int, 'Interest', 'rgba(6,182,212,0.7)', false);
-  bars('wealthChart3', mkt, 'Market change', 'rgba(5,150,105,0.7)', true);
+  bars('wealthChart2', int, 'Interest', cssColor('--ch-interest'), false);
+  bars('wealthChart3', mkt, 'Market change', cssColor('--ch-market'), true);
 }
 
 
@@ -2897,9 +3175,9 @@ function renderMonthChart(flow) {
     data: {
       labels: MONTHS_ES,
       datasets: [
-        { label: 'Cash income', data: MONTHS_ES.map(m => f(m).cash), backgroundColor: 'rgba(5,150,105,0.75)', borderRadius: 4, borderSkipped: false, stack: 'income' },
-        { label: 'Mortgage', data: MONTHS_ES.map(m => f(m).mortgage), backgroundColor: 'rgba(153,27,27,0.85)', borderRadius: 0, borderSkipped: false, stack: 'expense' },
-        { label: 'Spending', data: MONTHS_ES.map(m => f(m).spend), backgroundColor: 'rgba(220,38,38,0.55)', borderRadius: 4, borderSkipped: false, stack: 'expense' }
+        { label: 'Cash income', data: MONTHS_ES.map(m => f(m).cash), backgroundColor: cssColor('--ch-income'), borderRadius: 4, borderSkipped: false, stack: 'income' },
+        { label: 'Mortgage', data: MONTHS_ES.map(m => f(m).mortgage), backgroundColor: cssColor('--ch-mtg'), borderRadius: 0, borderSkipped: false, stack: 'expense' },
+        { label: 'Spending', data: MONTHS_ES.map(m => f(m).spend), backgroundColor: cssColor('--ch-spend'), borderRadius: 4, borderSkipped: false, stack: 'expense' }
       ]
     },
     options: {
@@ -2936,12 +3214,12 @@ function renderNWChart(months, nwByMonth) {
       datasets: [{
         label: 'Net Worth',
         data: months.map(mk => nwByMonth[mk]),
-        borderColor: '#8b5cf6',
-        backgroundColor: 'rgba(139,92,246,0.08)',
+        borderColor: cssColor('--ch-nw'),
+        backgroundColor: cssColor('--ch-nw-wash'),
         fill: true,
         tension: 0.35,
         pointRadius: 4,
-        pointBackgroundColor: '#8b5cf6'
+        pointBackgroundColor: cssColor('--ch-nw')
       }]
     },
     options: {
@@ -2971,15 +3249,15 @@ function renderCumChart(months, cumIncData, cumExpData) {
         {
           label: 'Cash income so far',
           data: cumIncData,
-          borderColor: 'rgba(5,150,105,0.9)',
-          backgroundColor: 'rgba(5,150,105,0.07)',
+          borderColor: cssColor('--ch-cum-in'),
+          backgroundColor: cssColor('--ch-cum-in-wash'),
           fill: true, tension: 0.35, pointRadius: 3
         },
         {
           label: 'Spent so far (incl. mortgage)',
           data: cumExpData,
-          borderColor: 'rgba(220,38,38,0.8)',
-          backgroundColor: 'rgba(220,38,38,0.07)',
+          borderColor: cssColor('--ch-cum-out'),
+          backgroundColor: cssColor('--ch-cum-out-wash'),
           fill: true, tension: 0.35, pointRadius: 3
         }
       ]
@@ -3012,7 +3290,7 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
           type: 'bar',
           label: 'Daily',
           data: days.map((d, i) => d <= daysElapsed ? dailyData[i] : null),
-          backgroundColor: 'rgba(59,130,246,0.45)',
+          backgroundColor: cssColor('--ch-daily'),
           borderRadius: 2,
           yAxisID: 'yBar',
           order: 2
@@ -3021,7 +3299,7 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
           type: 'line',
           label: 'Cumulative',
           data: days.map((d, i) => d <= daysElapsed ? cumData[i] : null),
-          borderColor: 'rgba(220,38,38,0.8)',
+          borderColor: cssColor('--ch-cum-out'),
           backgroundColor: 'transparent',
           borderWidth: 2,
           pointRadius: 0,
@@ -3033,7 +3311,7 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
           type: 'line',
           label: 'Budget',
           data: days.map(() => totalBudget),
-          borderColor: '#f97316',
+          borderColor: cssColor('--ch-budget'),
           borderDash: [5, 4],
           borderWidth: 1.5,
           pointRadius: 0,
@@ -3061,7 +3339,7 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
         },
         yCum: {
           type: 'linear', position: 'right',
-          grid: { color: 'rgba(0,0,0,0.04)' },
+          grid: { color: cssColor('--ch-grid-daily') },
           ticks: { font: { size: 10 }, callback: axisTick }
         },
         x: {
@@ -3078,11 +3356,11 @@ function renderDailyChart(days, dailyData, cumData, daysElapsed, totalBudget, da
 // Overview groups for the Balances tab, in display order (EUR accounts only;
 // other currencies are grouped per currency after these).
 const OVERVIEW_GROUPS = [
-  { label: 'Debit',               color: 'light-dark(#1d4ed8,#7ea6ff)', types: ['debit'] },
-  { label: 'Credit cards',        color: 'light-dark(#b45309,#f5a94d)', types: ['credit_card'] },
-  { label: 'Savings · Apartados', color: 'light-dark(#0e7490,#4cc3df)', types: ['savings'] },
-  { label: 'Investments',         color: 'light-dark(#047857,#3dd6a3)', types: ['investment'] },
-  { label: 'Home equity',         color: 'light-dark(#6d28d9,#b197fc)', types: ['property', 'mortgage'], equity: true },
+  { label: 'Debit',               color: 'var(--acc-debit)', types: ['debit'] },
+  { label: 'Credit cards',        color: 'var(--acc-card)', types: ['credit_card'] },
+  { label: 'Savings · Apartados', color: 'var(--acc-sav)', types: ['savings'] },
+  { label: 'Investments',         color: 'var(--acc-inv)', types: ['investment'] },
+  { label: 'Home equity',         color: 'var(--acc-home)', types: ['property', 'mortgage'], equity: true },
 ];
 function acctSubLine(a) {
   return [a.institution, a.last_updated ? `updated ${a.last_updated}` : 'never synced'].filter(Boolean).join(' · ');
@@ -3193,16 +3471,16 @@ async function loadBalances() {
       accts: live.filter(a => a.currency === BASE_CCY && g.types.includes(a.type)) })).filter(g => g.accts.length);
     const covered = new Set(groups.flatMap(g => g.accts.map(a => a.id)));
     const strays  = live.filter(a => a.currency === BASE_CCY && !covered.has(a.id));
-    if (strays.length) groups.push({ label: 'Other', color: 'light-dark(#475569,#9fb0c8)', currency: BASE_CCY, accts: strays });
+    if (strays.length) groups.push({ label: 'Other', color: 'var(--acc-other)', currency: BASE_CCY, accts: strays });
     [...new Set(live.filter(a => a.currency !== BASE_CCY).map(a => a.currency))].forEach(ccy =>
-      groups.push({ label: ccy === 'MXN' ? 'Pesos' : ccy, color: 'light-dark(#475569,#9fb0c8)', currency: ccy, separate: true,
+      groups.push({ label: ccy === 'MXN' ? 'Pesos' : ccy, color: 'var(--acc-other)', currency: ccy, separate: true,
                     accts: live.filter(a => a.currency === ccy) }));
     const eurCards = groups.filter(g => !g.separate).map(g => acctGroupCard(g, histBal, colMks)).join('');
     // other currencies: Now only (their wider amounts would push Now off-screen on a phone)
     const sepCards = groups.filter(g =>  g.separate).map(g => acctGroupCard(g, histBal, [])).join('');
     // Managed for others (Settings → Appearance switch): own card per currency, own total, after Pesos; never in net worth.
     const mgdCards = !showManagedOn() ? '' : [...new Set(MANAGED_ACCTS.map(a => a.currency))].map(ccy =>
-      acctGroupCard({ label: 'Managed for others', color: 'light-dark(#475569,#9fb0c8)', currency: ccy, separate: true,
+      acctGroupCard({ label: 'Managed for others', color: 'var(--acc-other)', currency: ccy, separate: true,
                       accts: MANAGED_ACCTS.filter(a => a.currency === ccy) }, histBal, [])).join('');
     const groupCards = eurCards + (sepCards ? `<div class="section-label">Other currencies · own totals, not in net worth</div>${sepCards}` : '')
       + (mgdCards ? `<div class="section-label">Managed for others · not in net worth</div>${mgdCards}` : '');
@@ -3365,8 +3643,8 @@ async function loadTransactions(quiet) {   // quiet: redraw over what is there (
       : `${PILL};background:transparent;border-color:var(--border);color:var(--muted)`;
     const typepills = `
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
-        <button onclick="toggleTxType('Income')"   style="${pillStyle('Income',  'var(--green)')}">Income</button>
-        <button onclick="toggleTxType('Expense')"  style="${pillStyle('Expense', 'var(--red)')}">Expenses</button>
+        <button onclick="toggleTxType('Income')"   style="${pillStyle('Income',  'var(--income)')}">Income</button>
+        <button onclick="toggleTxType('Expense')"  style="${pillStyle('Expense', 'var(--spend)')}">Expenses</button>
         <button onclick="toggleTxType('Transfer')" style="${pillStyle('Transfer','var(--purple)')}">Transfers</button>
         ${txTypes.length || txCatF || txAcctF
           ? `<button onclick="txTypes=[];txCatF='';txAcctF='';loadTransactions()" style="${PILL};background:transparent;border-color:var(--border);color:var(--muted);margin-left:auto">✕ Clear</button>`
@@ -3397,7 +3675,7 @@ async function loadTransactions(quiet) {   // quiet: redraw over what is there (
     const rows = txs.map(r => {
       const isInc   = r.type === 'Income';
       const isTrans = r.type === 'Transfer';
-      const barC = isInc ? 'var(--green)' : isTrans ? '#8b5cf6' : 'var(--red)';
+      const barC = isInc ? 'var(--income)' : isTrans ? 'var(--trf)' : 'var(--spend)';
       const amtC = barC;
       const sign = isInc ? '+' : isTrans ? '' : '-';
 
@@ -3410,7 +3688,7 @@ async function loadTransactions(quiet) {   // quiet: redraw over what is there (
       const acctShort = !isTrans ? (ACCT_SHORT[r.from_account] || r.from_account || '—') : '';
 
       const badgeLbl = isInc ? 'INC' : isTrans ? 'TRF' : 'EXP';
-      const badgeBg  = isInc ? 'rgba(5,150,105,0.13)' : isTrans ? 'rgba(139,92,246,0.13)' : 'rgba(220,38,38,0.13)';
+      const badgeBg  = isInc ? 'var(--badge-income)' : isTrans ? 'var(--badge-trf)' : 'var(--badge-spend)';
 
       const label = `Edit ${catLabel}, ${sign}${fmt(+r.amount, 2, r.currency)}, ${dayNum} ${monAbbr}${acctShort ? ', ' + acctShort : ''}${subLabel ? ', ' + subLabel : ''}`;
 
@@ -3442,8 +3720,8 @@ async function loadTransactions(quiet) {   // quiet: redraw over what is there (
       </div>
       ${stripe}
       <div class="mv-tiles" id="txTiles" style="margin-bottom:${flowA.interest || flowA.market ? 4 : 12}px">
-        <div class="kpi mv-t"><div class="kpi-label">Cash income</div><div class="kpi-value green">${fmt(cashIncomeTx,0)}</div></div>
-        <div class="kpi mv-t"><div class="kpi-label">Spent</div><div class="kpi-value red">${fmt(flowA.spend,0)}</div><div class="mv-sub">${fmt(spentAll,0)} with mortgage</div></div>
+        <div class="kpi mv-t"><div class="kpi-label">Cash income</div><div class="kpi-value green income">${fmt(cashIncomeTx,0)}</div></div>
+        <div class="kpi mv-t"><div class="kpi-label">Spent</div><div class="kpi-value red spend">${fmt(flowA.spend,0)}</div><div class="mv-sub">${fmt(spentAll,0)} with mortgage</div></div>
         <div class="kpi mv-t"><div class="kpi-label">Net</div><div class="kpi-value ${net>=0?'green':'red'}">${fmt(net,0)}</div></div>
       </div>
       ${flowA.interest || flowA.market ? `<div class="mv-sub" id="txIM" style="text-align:center;margin:0 0 12px">${[flowA.interest ? `Interest ${fmt(flowA.interest,0)}` : '', flowA.market ? `Market <span style="${flowA.market < 0 ? 'color:var(--red)' : ''}">${fmt(flowA.market,0)}</span>` : ''].filter(Boolean).join(' · ')}</div>` : ''}
@@ -3480,9 +3758,9 @@ async function loadTransactions(quiet) {   // quiet: redraw over what is there (
               <span style="font-size:var(--fs-2xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted)"><span id="txSelHead">Selection · ${txs.length} ${txs.length === 1 ? 'entry' : 'entries'}</span></span>
               <span style="font-size:var(--fs-2xs);color:var(--muted)">${ctxParts.join(' · ')}</span>
             </div>
-            ${fFlow.spend ? line('Spending', fFlow.spend, 'var(--red)', '-') : ''}
-            ${fFlow.mortgage ? line('Mortgage', fFlow.mortgage, 'var(--red)', '-') : ''}
-            ${fFlow.cash ? line('Income', fFlow.cash, 'var(--green)', '+') : ''}
+            ${fFlow.spend ? line('Spending', fFlow.spend, 'var(--spend)', '-') : ''}
+            ${fFlow.mortgage ? line('Mortgage', fFlow.mortgage, 'var(--spend)', '-') : ''}
+            ${fFlow.cash ? line('Income', fFlow.cash, 'var(--income)', '+') : ''}
             ${fFlow.interest ? line('Interest', Math.abs(fFlow.interest), fFlow.interest < 0 ? 'var(--red)' : 'var(--teal)', fFlow.interest < 0 ? '-' : '+') : ''}
             ${fFlow.market ? line('Market', Math.abs(fFlow.market), fFlow.market < 0 ? 'var(--red)' : 'var(--teal)', fFlow.market < 0 ? '-' : '+') : ''}
             ${fTrf ? line('Transfers', fTrf, 'var(--purple)', '') : ''}
@@ -3954,7 +4232,7 @@ function setBudView(v) { budView = v === 'year' ? 'year' : 'month'; loadBudget()
 const BUD_COLOR = { over: 'var(--red)', amber: 'var(--yellow)', warn: 'var(--yellow)', ok: 'var(--green)', none: 'var(--muted)' };
 const BUD_BTN = 'background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:var(--fs-xs);padding:4px 8px;min-height:36px;font-family:var(--font);white-space:nowrap';
 const budQ = c => escHtml(String(c).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));   // goes inside onclick="…('…')": JS-escape, then HTML-escape
-const budBar = (ratio, col) => `<div style="margin-top:4px;background:var(--border);border-radius:3px;height:4px;overflow:hidden"><div style="width:${Math.min(Math.max(ratio, 0), 1) * 100}%;height:100%;background:${col}"></div></div>`;
+const budBar = (ratio, col) => `<div style="margin-top:4px;background:var(--border);border-radius:3px;height:4px;overflow:hidden"><div style="width:${Math.min(Math.max(ratio, 0), 1) * 100}%;height:100%;background:${col === 'var(--green)' ? 'var(--bar-ok)' : col}"></div></div>`;
 const budDiffText = d => d >= 0 ? `≈ ${fmt(d, 0)} under plan` : `≈ ${fmt(-d, 0)} over plan`;
 async function loadBudget() {
   const el = document.getElementById('budContent');
@@ -4380,7 +4658,7 @@ function rwRenderDyn() {
   const t = V.target, p = V.pace;
   const months = r => (r.capped ? RW_MAX + '+' : r.lasts) + (r.lasts === 1 ? ' month' : ' months');
   const until = r => r.capped ? '10+ years' : r.untilMk ? 'until ' + rwMon(r.untilMk) : 'not next month';
-  const bg = { red: '#dc2626', amber: '#d97706', '': '' }[V.tone];
+  const bg = V.tone ? cssColor('--tone-' + V.tone) : '';
   hero.innerHTML = `<div class="hero-card" id="rwHeroCard" data-tone="${V.tone || 'normal'}" style="${bg ? 'background:' + bg : ''}">
       <div class="rw-head"><div class="hero-label" style="margin:0">Money lasts</div>
         <div class="rw-sw" role="group" aria-label="Scenario">${[['base', 'Base'], ['cautious', 'Cautious']].map(([v, l]) => `<button type="button" data-scen="${v}" class="${sc === v ? 'on' : ''}" aria-pressed="${sc === v}" onclick="rwSet('scen','${v}')">${l}</button>`).join('')}</div>
@@ -4431,7 +4709,7 @@ function rwDrawCharts(V) {
   const D = RW.d, c1 = document.getElementById('runwayCanvas'), c2 = document.getElementById('rwActualCanvas');
   if (runwayChart) { runwayChart.destroy(); runwayChart = null; }
   if (rwActualChart) { rwActualChart.destroy(); rwActualChart = null; }
-  const grid = { color: 'rgba(0,0,0,0.05)' }, leg = { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 }, padding: 10 } };
+  const grid = { color: cssColor('--ch-grid-rw') }, leg = { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 }, padding: 10 } };
   const xs = { grid: { display: false }, ticks: { font: { size: 9 }, maxTicksLimit: 8, maxRotation: 0 } };
   // Chart 1 (19c): one 'Today' point, then the months from the one after today at target and at recent pace; only the first withdrawal gets a marker.
   const tr = V.target.rows, pr = V.pace.rows, nf = Math.max(tr.length, pr.length);
@@ -4443,8 +4721,8 @@ function rwDrawCharts(V) {
   const line = (label, color, data, extra = {}) => ({ label, data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.15, fill: false, spanGaps: true, ...extra });
   if (c1) runwayChart = new Chart(c1, {
     type: 'line',
-    data: { labels, datasets: [line('At target', '#3b82f6', atT, { pointRadius: atT.map((_, i) => i === 0 ? 4 : 0) }), line('At recent pace', '#d97706', atP, { borderDash: [5, 4] }),
-      line('First withdrawal', '#059669', wd, { showLine: false, pointRadius: 6, pointHoverRadius: 8 })] },
+    data: { labels, datasets: [line('At target', cssColor('--ch-target'), atT, { pointRadius: atT.map((_, i) => i === 0 ? 4 : 0) }), line('At recent pace', cssColor('--ch-pace'), atP, { borderDash: [5, 4] }),
+      line('First withdrawal', cssColor('--ch-first'), wd, { showLine: false, pointRadius: 6, pointHoverRadius: 8 })] },
     options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
       plugins: { legend: leg, tooltip: { callbacks: { label: c => c.raw == null ? null : ` ${c.dataset.label}: ${fmt(c.raw, 0)}` } } },
       scales: { x: xs, y: { grid, ticks: { font: { size: 9 }, callback: axisTick } } } }
@@ -4458,9 +4736,9 @@ function rwDrawCharts(V) {
   if (c2) rwActualChart = new Chart(c2, {
     type: 'bar',
     data: { labels: lab2, datasets: [
-      { type: 'bar', label: 'Mortgage', data: mort, stack: 's', backgroundColor: mort.map((_, i) => isF(i) ? 'rgba(30,58,138,0.35)' : '#1e3a8a'), order: 2 },
-      { type: 'bar', label: 'Spending', data: spend, stack: 's', backgroundColor: spend.map((_, i) => isF(i) ? 'rgba(59,130,246,0.35)' : '#3b82f6'), order: 2 },
-      { type: 'line', label: 'Target', data: tline, borderColor: '#d97706', backgroundColor: '#d97706', borderWidth: 2, pointRadius: 0, stepped: false, order: 1 }] },
+      { type: 'bar', label: 'Mortgage', data: mort, stack: 's', backgroundColor: mort.map((_, i) => isF(i) ? cssColor('--ch-rw-mtg-next') : cssColor('--ch-rw-mtg')), order: 2 },
+      { type: 'bar', label: 'Spending', data: spend, stack: 's', backgroundColor: spend.map((_, i) => isF(i) ? cssColor('--ch-rw-spend-next') : cssColor('--ch-rw-spend')), order: 2 },
+      { type: 'line', label: 'Target', data: tline, borderColor: cssColor('--ch-line'), backgroundColor: cssColor('--ch-line'), borderWidth: 2, pointRadius: 0, stepped: false, order: 1 }] },
     options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
       plugins: { legend: leg, tooltip: { callbacks: { label: c => c.dataset.label === 'Target' ? ` Target: ${fmt(D.target, 0)} (+ mortgage line)` : ` ${c.dataset.label}: ${fmt(c.raw, 0)}` } } },
       scales: { x: { ...xs, stacked: true }, y: { stacked: true, grid, ticks: { font: { size: 9 }, callback: axisTick } } } }
@@ -4717,8 +4995,8 @@ async function loadMortgage() {
       const isCur = mk === todayMk;
       return `<tr${isCur ? ' style="background:var(--accent)10"' : ''}>
         <td style="${TDL};font-weight:${isCur?'700':'400'}">${mk}${isCur ? ' <span style="font-size:var(--fs-2xs);color:var(--accent-text)">now</span>' : ''}</td>
-        <td style="${TD};color:var(--red)">${i > 0 ? fmt(i,2) : '—'}</td>
-        <td style="${TD};color:var(--green)">${p > 0 ? fmt(p,2) : '—'}</td>
+        <td style="${TD};color:var(--spend)">${i > 0 ? fmt(i,2) : '—'}</td>
+        <td style="${TD};color:var(--income)">${p > 0 ? fmt(p,2) : '—'}</td>
         <td style="${TD}">${fmt(i+p,2)}</td>
         <td style="${TD};color:var(--muted)">${fmt(bal,2)}</td>
       </tr>`;
@@ -4734,8 +5012,8 @@ async function loadMortgage() {
     const projRows = futureRows.map(r => `
       <tr style="opacity:0.65">
         <td style="${TDL};font-style:italic">${r.mk}</td>
-        <td style="${TD};color:var(--red)">${fmt(r.i,2)}</td>
-        <td style="${TD};color:var(--green)">${fmt(r.p,2)}</td>
+        <td style="${TD};color:var(--spend)">${fmt(r.i,2)}</td>
+        <td style="${TD};color:var(--income)">${fmt(r.p,2)}</td>
         <td style="${TD}">${fmt(r.i+r.p,2)}</td>
         <td style="${TD};color:var(--muted)">${fmt(r.bal,2)}</td>
       </tr>`).join('');
@@ -4744,7 +5022,7 @@ async function loadMortgage() {
       <div class="section-label">Property</div>
       <div class="kpi-row" style="margin-bottom:12px">
         <div class="kpi"><div class="kpi-label">House Value</div><div class="kpi-value">${fmt(houseVal,0)}</div></div>
-        <div class="kpi"><div class="kpi-label">Outstanding</div><div class="kpi-value red">${fmt(mtgBal,0)}</div></div>
+        <div class="kpi"><div class="kpi-label">Outstanding</div><div class="kpi-value red debt">${fmt(mtgBal,0)}</div></div>
         <div class="kpi"><div class="kpi-label">Equity</div><div class="kpi-value ${equity>=0?'green':'red'}">${fmt(equity,0)}</div></div>
       </div>
       <div class="card" style="margin-bottom:12px">
@@ -4777,22 +5055,22 @@ async function loadMortgage() {
       <div class="card" style="margin-bottom:12px">
         <div class="account-row">
           <div><div class="account-name">Interest</div><div class="account-updated">cost of borrowing</div></div>
-          <div class="account-balance red">${fmt(lastPay.i,2)}</div>
+          <div class="account-balance red spend">${fmt(lastPay.i,2)}</div>
         </div>
         <div class="account-row" style="border-bottom:none">
           <div><div class="account-name">Principal</div><div class="account-updated">balance reduction</div></div>
-          <div class="account-balance green">${fmt(lastPay.p,2)}</div>
+          <div class="account-balance green income">${fmt(lastPay.p,2)}</div>
         </div>
       </div>` : ''}
       <div class="section-label">YTD · ${activeYear}</div>
       <div class="card" style="margin-bottom:12px">
         <div class="account-row">
           <div><div class="account-name">Interest paid</div></div>
-          <div class="account-balance red">${ytdInt > 0 ? fmt(ytdInt,2) : '—'}</div>
+          <div class="account-balance red spend">${ytdInt > 0 ? fmt(ytdInt,2) : '—'}</div>
         </div>
         <div class="account-row">
           <div><div class="account-name">Principal paid</div></div>
-          <div class="account-balance green">${ytdPri > 0 ? fmt(ytdPri,2) : '—'}</div>
+          <div class="account-balance green income">${ytdPri > 0 ? fmt(ytdPri,2) : '—'}</div>
         </div>
         <div class="account-row" style="border-bottom:none">
           <div><div class="account-name" style="font-weight:700">Total payments</div></div>
@@ -5205,7 +5483,7 @@ function renderImportPreview(filename, total, newCount, balances) {
   const balRows = balances.map(b => `
     <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:var(--fs-base)">
       <span>${escHtml(b.name)}</span>
-      <span style="font-weight:600;${b.balance<0?'color:var(--red)':''}">${fmt(b.balance, 2, b.currency)}</span>
+      <span style="font-weight:600;${b.balance<0?'color:var(--neg)':''}">${fmt(b.balance, 2, b.currency)}</span>
     </div>`).join('');
 
   document.getElementById('importPreview').innerHTML = `
@@ -5319,7 +5597,7 @@ async function loadImportLog() {
           <div style="font-size:var(--fs-2xs);color:var(--muted)">${escHtml(a.last_updated || 'never updated')} · ${sub}</div>
         </div>
         <div style="display:flex;align-items:center;gap:10px">
-          <div style="font-size:var(--fs-base);font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--red)':'var(--text)'}">${fmt(Math.abs(bal),0)}</div>
+          <div style="font-size:var(--fs-base);font-weight:700;font-variant-numeric:tabular-nums;color:${isNeg?'var(--neg)':'var(--text)'}">${fmt(Math.abs(bal),0)}</div>
           <button onclick="switchTab('mortgage')"
             style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--accent);cursor:pointer;font-size:var(--fs-xs);padding:4px 8px;font-family:var(--font)">→ Mortgage</button>
         </div>
@@ -5470,8 +5748,8 @@ function catUseRank(cats, counts) {                     // most used first; ties
 let ACCT_USE = {};   // hand-typed expenses per account, same window
 let CAT_USE = { Expense: {}, Income: {} };   // worked out once per app start (loadCategoryMeta), so circles never jump while you enter things
 let CATS_SEEN = null;   // { Expense:Set, Income:Set } categories used per type
-const CAT_TONE = ['light-dark(#c2410c,#fb8c5a)', 'light-dark(#0e7490,#4cc3df)', 'light-dark(#6d28d9,#b197fc)'];   // CAT_GROUPS order
-const TONE_OTHER = 'light-dark(#475569,#9fb0c8)', TONE_INCOME = 'light-dark(#047857,#3dd6a3)';
+const CAT_TONE = ['var(--cat-1)', 'var(--cat-2)', 'var(--cat-3)'];   // CAT_GROUPS order
+const TONE_OTHER = 'var(--cat-other)', TONE_INCOME = 'var(--cat-income)';
 
 function lsGet(k)    { try { return localStorage.getItem(k); } catch(e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch(e) {} }
@@ -6202,11 +6480,30 @@ function themeApply(mode, save) {   // mode: 'auto' | 'light' | 'dark'
   const root = document.documentElement;
   if (mode === 'light' || mode === 'dark') root.dataset.theme = mode; else { delete root.dataset.theme; mode = 'auto'; }
   if (save) { if (mode === 'auto') { try { localStorage.removeItem(THEME_KEY); } catch(e) {} } else lsSet(THEME_KEY, mode); }
-  const col = isDark() ? '#2f5fd6' : '#1e40af';             // status bar = header colour
-  document.querySelectorAll('meta[name="theme-color"]').forEach(m => { m.content = mode === 'auto' ? (m.media.includes('dark') ? '#2f5fd6' : '#1e40af') : col; });
+  lookMeta(lookId(), mode);                                   // status bar = header colour
   document.querySelectorAll('#themeSeg button').forEach(b => { const on = b.dataset.themeSet === mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   chartTheme();
 }
+// ── Look (Settings → Appearance): colours and type only, on this device. data-look on <html>, none for 'current'.
+const LOOK_KEY = 'fin.look';
+const lookId = () => document.documentElement.dataset.look || 'current';
+function lookButtons() {
+  document.querySelectorAll('#lookSeg button').forEach(b => { const on = b.dataset.lookSet === lookId(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+}
+function lookApply(id) {
+  if (!Object.prototype.hasOwnProperty.call(LOOKS, id)) id = 'current';
+  const root = document.documentElement;
+  if (id === 'current') { delete root.dataset.look; try { localStorage.removeItem(LOOK_KEY); } catch(e) {} }
+  else { root.dataset.look = id; lsSet(LOOK_KEY, id); }
+  lookFont(id);
+  themeApply(themeMode(), false);
+  lookButtons();
+  chartRepaint();
+}
+function chartRepaint() {   // a chart keeps the colours it was built with: rebuild the screen on show (the others rebuild when opened)
+  if (activeTab === 'dashboard') loadDashboard(); else if (activeTab === 'runway') loadRunway();
+}
+let CHART_FONT = null;   // Chart.js's own font, for 'current'
 const MANAGED_KEY = 'fin.showManaged';   // this phone only; accounts managed for others stay hidden until switched on in Settings
 const showManagedOn = () => lsGet(MANAGED_KEY) === '1';
 const RUNWAY_KEY = 'fin.showRunway';   // this phone only; the Runway tab is off until you switch it on in Settings
@@ -6219,10 +6516,22 @@ function runwayApply() {
   if (typeof navFade === 'function') navFade();
 }
 const themeMode = () => { const t = lsGet(THEME_KEY); return t === 'light' || t === 'dark' ? t : 'auto'; };
-function chartGrid() { return isDark() ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)'; }
+function chartGrid() { return cssColor('--ch-grid'); }
+// The colour a CSS variable resolves to right now (light / dark and the chosen look included): what a canvas can be given.
+function cssColor(name) {
+  const e = document.createElement('i');
+  e.hidden = true; e.style.color = `var(${name})`; document.documentElement.appendChild(e);
+  const v = getComputedStyle(e).color; e.remove();
+  return v;
+}
 function chartTheme() {   // charts follow the page's palette (called before every chart is built)
   if (!window.Chart || !Chart.defaults) return;
-  Chart.defaults.color = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() || '#64748b';
+  const css = getComputedStyle(document.documentElement), muted = css.getPropertyValue('--muted').trim();
+  Chart.defaults.color = muted.startsWith('light-dark') ? cssColor('--muted') : muted || '#64748b';
+  if (Chart.defaults.font) {
+    if (CHART_FONT === null) CHART_FONT = Chart.defaults.font.family;
+    Chart.defaults.font.family = lookId() === 'current' ? CHART_FONT : css.getPropertyValue('--font').trim();
+  }
   Chart.defaults.locale = 'en-US';   // ticks and tooltips Chart.js writes itself: the same separators as fmt
 }
 const reducedMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;

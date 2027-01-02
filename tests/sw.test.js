@@ -4,7 +4,7 @@ const root = path.resolve(__dirname, '..');
 const src = fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const mod = { exports: {} };
 new Function('module', 'self', 'caches', src)(mod, undefined, {});   // no listeners without a real worker scope
-const { swRoute, CDN, CACHE } = mod.exports;
+const { swRoute, CDN, SHELL, FONTS, CACHE } = mod.exports;
 let failed = 0, passed = 0;
 const t = (name, fn) => { try { fn(); passed++; console.log('PASS  ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); } };
 const eq = assert.strictEqual;
@@ -28,4 +28,15 @@ t('every jsDelivr URL used in index.html is in the CDN list', () => {
   CDN.forEach(u => assert(used.includes(u), 'in sw.js but not used by index.html: ' + u));
 });
 t('cache name is versioned', () => assert(/^fin-shell-v\d+$/.test(CACHE)));
+t('font: the three look fonts, cache first on first use, never at install', () => {
+  for (const f of ['fonts/fonts-a.css', 'fonts/fonts-b.css', 'fonts/fonts-c.css']) { eq(r(S + f), 'font', f); assert(!SHELL.includes(f), 'precached: ' + f); }
+  eq(r(S + 'fonts/fonts-a.css?v=2'), 'pass'); eq(r(S + 'fonts/other.css'), 'pass'); eq(r(S + 'fonts/fonts-a.css', 'POST'), 'pass');
+});
+t('font: the list matches the files in fonts/ and what index.html asks for; data URIs only', () => {
+  assert.deepStrictEqual(fs.readdirSync(path.join(root, 'fonts')).sort(), FONTS.map(f => f.slice(6)).sort());
+  assert(html.includes("'fonts/fonts-' + f + '.css'"));
+  for (const id of ['a', 'b', 'c']) assert(html.includes(`font: '${id}'`), 'no look asks for font ' + id);
+  FONTS.forEach(f => assert(!/url\((?!data:)/.test(fs.readFileSync(path.join(root, f), 'utf8')), 'outside url in ' + f));
+});
+t('the cache was bumped for the looks', () => assert(+CACHE.split('-v')[1] >= 2));
 console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);
